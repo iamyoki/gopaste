@@ -44,16 +44,24 @@ func appWithPaster(dataDir string, paster clip.Paster) func(*core.Scope) {
 		}
 
 		cb := ui.NewClipboard(cx)
+		secrets := ui.NewScopeSecrets(cx)
+		syncer := github.NewSyncerWithConfig(secrets, store, github.Config{})
 		svc := clip.NewService(clip.ServiceOptions{
 			Store:     store,
 			Clipboard: cb,
 			OCR:       platform.NewOCR(),
 			Paster:    paster,
-			Syncer:    github.NewSyncer(nil),
+			Syncer:    syncer,
 			Policy:    initialPolicy,
 			Now:       cx.WallTime,
 		})
 
-		ui.NewApp(svc, ui.WithClipboard(cb), ui.WithPaster(paster), ui.WithSettingsStore(store)).Mount(cx)
+		ui.NewApp(svc,
+			ui.WithClipboard(cb),
+			ui.WithPaster(paster),
+			ui.WithSettingsStore(store),
+			ui.WithSecrets(secrets),
+			ui.WithSyncer(syncer),
+		).Mount(cx)
 	}
 }

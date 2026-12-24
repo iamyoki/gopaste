@@ -64,6 +64,10 @@ var Parameters = map[string][]string{
 	"SettingsHotkeySaved":       {"shortcut"},
 	"SettingsHotkeyTaken":       {"shortcut"},
 	"SettingsHotkeyUnsupported": {"shortcut"},
+	"SyncStatusWaiting":         {"code"},
+	"SyncStatusConnected":       {"user"},
+	"SyncErrorPrefix":           {"error_"},
+	"UploadFailed":              {"error_"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -77,6 +81,10 @@ type Translation struct {
 	SettingsHotkeySaved       func(shortcut string) string
 	SettingsHotkeyTaken       func(shortcut string) string
 	SettingsHotkeyUnsupported func(shortcut string) string
+	SyncStatusWaiting         func(code string) string
+	SyncStatusConnected       func(user string) string
+	SyncErrorPrefix           func(error_ string) string
+	UploadFailed              func(error_ string) string
 }
 
 var supplyMu sync.Mutex
@@ -127,6 +135,33 @@ const (
 	textAccessibilityDeniedBanner
 	textAccessibilityOpenSettings
 	textAccessibilityDismiss
+	textMenuSync
+	textSyncSectionTitle
+	textSyncSectionFooter
+	textSyncStatusLabel
+	textSyncStatusDisconnected
+	textSyncStatusSyncing
+	textSyncRepoLabel
+	textSyncConnectButton
+	textSyncDisconnectButton
+	textSyncNowButton
+	textSyncEncryptionLabel
+	textSyncEncryptionDetail
+	textSyncPassphraseLabel
+	textSyncPassphrasePlaceholder
+	textSyncPassphraseSave
+	textSyncPassphraseSaved
+	textSyncPassphraseRequired
+	textSyncLastSynced
+	textSyncErrorPublicRepo
+	textSyncErrorDecrypt
+	textSyncErrorAccessDenied
+	textSyncErrorExpired
+	textSyncErrorNotConfigured
+	textActionUploadSource
+	textUploadSucceeded
+	textUploadTooLarge
+	textUploadNotConnected
 	numTexts
 )
 
@@ -175,22 +210,53 @@ var keyOfText = [numTexts]string{
 	"accessibilityDeniedBanner",
 	"accessibilityOpenSettings",
 	"accessibilityDismiss",
+	"menuSync",
+	"syncSectionTitle",
+	"syncSectionFooter",
+	"syncStatusLabel",
+	"syncStatusDisconnected",
+	"syncStatusSyncing",
+	"syncRepoLabel",
+	"syncConnectButton",
+	"syncDisconnectButton",
+	"syncNowButton",
+	"syncEncryptionLabel",
+	"syncEncryptionDetail",
+	"syncPassphraseLabel",
+	"syncPassphrasePlaceholder",
+	"syncPassphraseSave",
+	"syncPassphraseSaved",
+	"syncPassphraseRequired",
+	"syncLastSynced",
+	"syncErrorPublicRepo",
+	"syncErrorDecrypt",
+	"syncErrorAccessDenied",
+	"syncErrorExpired",
+	"syncErrorNotConfigured",
+	"actionUploadSource",
+	"uploadSucceeded",
+	"uploadTooLarge",
+	"uploadNotConnected",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteClear UnpinnedSettingsQuitSearch clips and OCR text...AllTextLinksImagesVideosAudioFilesOpenReveal in FolderCopy something to see it here.PreviewSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.CopyPasteKeep on topAccessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismiss",
+var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteClear UnpinnedSettingsQuitSearch clips and OCR text...AllTextLinksImagesVideosAudioFilesOpenReveal in FolderCopy something to see it here.PreviewSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.CopyPasteKeep on topAccessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismissSyncGitHub SyncSyncs Text, Link, and Image Clips (up to 10 MiB each) as a compacted single-commit Sync Snapshot in a private repository. Tokens and passphrases stay in the OS keychain.StatusDisconnectedSyncing…RepositoryConnect GitHubDisconnectSync NowEncrypt Sync SnapshotClient-side AES-256-GCM encryption (recommended). Turn off for plaintext JSON.Encryption passphraseEnter passphraseSavePassphrase saved to keychain.Enter an encryption passphrase or turn off encryption before syncing.Sync Snapshot up to date.Sync repository must be private to protect Clip History.Could not decrypt Sync Snapshot. Check your encryption passphrase.GitHub authorization was denied.Device code expired. Try connecting again.GitHub OAuth Client ID is not configured.Upload Source FileSource file uploaded to private repository.File exceeds the 25 MiB manual upload limit.Connect GitHub in Settings before uploading source files.",
 	[]uint16{
 		7, 17, 12, 14, 8, 4, 28, 3, 4, 5, 6, 6, 5, 5, 4, 16,
 		30, 7, 8, 15, 91, 15, 26, 5, 13, 52, 22, 74, 9, 8, 4, 35,
-		54, 6, 15, 51, 4, 5, 11, 72, 13, 7,
+		54, 6, 15, 51, 4, 5, 11, 72, 13, 7, 4, 11, 169, 6, 12, 10,
+		10, 14, 10, 8, 21, 78, 21, 16, 4, 29, 69, 25, 56, 66, 32, 42,
+		41, 18, 43, 44, 57,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste清空未置顶设置退出搜索剪贴内容与 OCR Text…全部文本链接图片视频音频文件打开在文件管理器中显示复制任意内容，这里会自动记录。预览设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，已置顶记录不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。复制粘贴置于顶层未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭",
+var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste清空未置顶设置退出搜索剪贴内容与 OCR Text…全部文本链接图片视频音频文件打开在文件管理器中显示复制任意内容，这里会自动记录。预览设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，已置顶记录不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。复制粘贴置于顶层未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭同步GitHub 同步将有效的 Text、Link 与 Image（单图 ≤ 10 MiB）以单提交 Sync Snapshot 形式同步至个人私有仓库，凭证与口令仅保存在系统钥匙串中。状态未连接正在同步…仓库连接 GitHub断开连接立即同步加密 Sync Snapshot默认开启客户端 AES-256-GCM 加密，关闭后使用明文 JSON 模式。加密口令输入加密口令保存加密口令已保存到系统钥匙串。请先设置加密口令，或关闭加密开关后再同步。Sync Snapshot 已同步。同步仓库必须为私有仓库，以防泄露 Clip History。无法解密 Sync Snapshot，请检查加密口令。GitHub 授权已取消。验证码已过期，请重新连接。尚未配置 GitHub OAuth Client ID。手动上传源文件源文件已上传至私有仓库。文件超过 25 MiB 上限，已拒绝上传。请先在设置中连接 GitHub 账号后再上传源文件。",
 	[]uint16{
 		7, 17, 14, 15, 6, 6, 33, 6, 6, 6, 6, 6, 6, 6, 6, 27,
 		45, 6, 6, 15, 102, 15, 29, 6, 12, 71, 12, 77, 12, 12, 6, 33,
-		48, 6, 12, 51, 6, 6, 12, 80, 12, 6,
+		48, 6, 12, 51, 6, 6, 12, 80, 12, 6, 6, 13, 168, 6, 9, 15,
+		6, 13, 12, 12, 20, 79, 12, 18, 6, 42, 63, 26, 64, 53, 25, 39,
+		38, 21, 36, 47, 62,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -268,6 +334,10 @@ func init() {
 		i18n.MessageSpec{Key: "settingsHotkeySaved", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsHotkeyTaken", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsHotkeyUnsupported", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "syncStatusWaiting", Params: []i18n.Param{{Name: "code", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "syncStatusConnected", Params: []i18n.Param{{Name: "user", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "syncErrorPrefix", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "uploadFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -315,6 +385,18 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SettingsHotkeyUnsupported != nil {
 		s.SettingsHotkeyUnsupported = t.SettingsHotkeyUnsupported
+	}
+	if t.SyncStatusWaiting != nil {
+		s.SyncStatusWaiting = t.SyncStatusWaiting
+	}
+	if t.SyncStatusConnected != nil {
+		s.SyncStatusConnected = t.SyncStatusConnected
+	}
+	if t.SyncErrorPrefix != nil {
+		s.SyncErrorPrefix = t.SyncErrorPrefix
+	}
+	if t.UploadFailed != nil {
+		s.UploadFailed = t.UploadFailed
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -882,3 +964,370 @@ func AccessibilityDismiss(cx *core.Scope) string { return textFor(cx, textAccess
 
 // AccessibilityDismiss is the package's AccessibilityDismiss in the language of msgs.
 func (msgs Messages) AccessibilityDismiss() string { return msgs.text(textAccessibilityDismiss) }
+
+// MenuSync says "Sync"
+// in the language the app shows under cx.
+func MenuSync(cx *core.Scope) string { return textFor(cx, textMenuSync) }
+
+// MenuSync is the package's MenuSync in the language of msgs.
+func (msgs Messages) MenuSync() string { return msgs.text(textMenuSync) }
+
+// SyncSectionTitle says "GitHub Sync"
+// in the language the app shows under cx.
+func SyncSectionTitle(cx *core.Scope) string { return textFor(cx, textSyncSectionTitle) }
+
+// SyncSectionTitle is the package's SyncSectionTitle in the language of msgs.
+func (msgs Messages) SyncSectionTitle() string { return msgs.text(textSyncSectionTitle) }
+
+// SyncSectionFooter says "Syncs Text, Link, and Image Clips (up to 10 MiB each) as a compacted single-commit Sync Snapshot in a private repository. Tokens and passphrases stay in the OS keychain."
+// in the language the app shows under cx.
+func SyncSectionFooter(cx *core.Scope) string { return textFor(cx, textSyncSectionFooter) }
+
+// SyncSectionFooter is the package's SyncSectionFooter in the language of msgs.
+func (msgs Messages) SyncSectionFooter() string { return msgs.text(textSyncSectionFooter) }
+
+// SyncStatusLabel says "Status"
+// in the language the app shows under cx.
+func SyncStatusLabel(cx *core.Scope) string { return textFor(cx, textSyncStatusLabel) }
+
+// SyncStatusLabel is the package's SyncStatusLabel in the language of msgs.
+func (msgs Messages) SyncStatusLabel() string { return msgs.text(textSyncStatusLabel) }
+
+// SyncStatusDisconnected says "Disconnected"
+// in the language the app shows under cx.
+func SyncStatusDisconnected(cx *core.Scope) string { return textFor(cx, textSyncStatusDisconnected) }
+
+// SyncStatusDisconnected is the package's SyncStatusDisconnected in the language of msgs.
+func (msgs Messages) SyncStatusDisconnected() string { return msgs.text(textSyncStatusDisconnected) }
+
+// SyncStatusWaiting says "Waiting for authorization — code {code} copied"
+// in the language the app shows under cx.
+func SyncStatusWaiting(cx *core.Scope, code string) string { return For(cx).SyncStatusWaiting(code) }
+
+// SyncStatusWaiting is the package's SyncStatusWaiting in the language of msgs.
+func (msgs Messages) SyncStatusWaiting(code string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SyncStatusWaiting(code))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "syncStatusWaiting", code); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SyncStatusWaiting; f != nil {
+					return f(code)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "syncStatusWaiting", code); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SyncStatusWaiting; f != nil {
+					return f(code)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Waiting for authorization — code " + msgs.arg(code) + " copied"
+		case "zh-Hans":
+			return "等待浏览器授权 — 已复制验证码 " + code
+		}
+	}
+}
+
+// SyncStatusConnected says "Connected as @{user}"
+// in the language the app shows under cx.
+func SyncStatusConnected(cx *core.Scope, user string) string {
+	return For(cx).SyncStatusConnected(user)
+}
+
+// SyncStatusConnected is the package's SyncStatusConnected in the language of msgs.
+func (msgs Messages) SyncStatusConnected(user string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SyncStatusConnected(user))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "syncStatusConnected", user); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SyncStatusConnected; f != nil {
+					return f(user)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "syncStatusConnected", user); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SyncStatusConnected; f != nil {
+					return f(user)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Connected as @" + msgs.arg(user)
+		case "zh-Hans":
+			return "已连接：@" + user
+		}
+	}
+}
+
+// SyncStatusSyncing says "Syncing…"
+// in the language the app shows under cx.
+func SyncStatusSyncing(cx *core.Scope) string { return textFor(cx, textSyncStatusSyncing) }
+
+// SyncStatusSyncing is the package's SyncStatusSyncing in the language of msgs.
+func (msgs Messages) SyncStatusSyncing() string { return msgs.text(textSyncStatusSyncing) }
+
+// SyncRepoLabel says "Repository"
+// in the language the app shows under cx.
+func SyncRepoLabel(cx *core.Scope) string { return textFor(cx, textSyncRepoLabel) }
+
+// SyncRepoLabel is the package's SyncRepoLabel in the language of msgs.
+func (msgs Messages) SyncRepoLabel() string { return msgs.text(textSyncRepoLabel) }
+
+// SyncConnectButton says "Connect GitHub"
+// in the language the app shows under cx.
+func SyncConnectButton(cx *core.Scope) string { return textFor(cx, textSyncConnectButton) }
+
+// SyncConnectButton is the package's SyncConnectButton in the language of msgs.
+func (msgs Messages) SyncConnectButton() string { return msgs.text(textSyncConnectButton) }
+
+// SyncDisconnectButton says "Disconnect"
+// in the language the app shows under cx.
+func SyncDisconnectButton(cx *core.Scope) string { return textFor(cx, textSyncDisconnectButton) }
+
+// SyncDisconnectButton is the package's SyncDisconnectButton in the language of msgs.
+func (msgs Messages) SyncDisconnectButton() string { return msgs.text(textSyncDisconnectButton) }
+
+// SyncNowButton says "Sync Now"
+// in the language the app shows under cx.
+func SyncNowButton(cx *core.Scope) string { return textFor(cx, textSyncNowButton) }
+
+// SyncNowButton is the package's SyncNowButton in the language of msgs.
+func (msgs Messages) SyncNowButton() string { return msgs.text(textSyncNowButton) }
+
+// SyncEncryptionLabel says "Encrypt Sync Snapshot"
+// in the language the app shows under cx.
+func SyncEncryptionLabel(cx *core.Scope) string { return textFor(cx, textSyncEncryptionLabel) }
+
+// SyncEncryptionLabel is the package's SyncEncryptionLabel in the language of msgs.
+func (msgs Messages) SyncEncryptionLabel() string { return msgs.text(textSyncEncryptionLabel) }
+
+// SyncEncryptionDetail says "Client-side AES-256-GCM encryption (recommended). Turn off for plaintext JSON."
+// in the language the app shows under cx.
+func SyncEncryptionDetail(cx *core.Scope) string { return textFor(cx, textSyncEncryptionDetail) }
+
+// SyncEncryptionDetail is the package's SyncEncryptionDetail in the language of msgs.
+func (msgs Messages) SyncEncryptionDetail() string { return msgs.text(textSyncEncryptionDetail) }
+
+// SyncPassphraseLabel says "Encryption passphrase"
+// in the language the app shows under cx.
+func SyncPassphraseLabel(cx *core.Scope) string { return textFor(cx, textSyncPassphraseLabel) }
+
+// SyncPassphraseLabel is the package's SyncPassphraseLabel in the language of msgs.
+func (msgs Messages) SyncPassphraseLabel() string { return msgs.text(textSyncPassphraseLabel) }
+
+// SyncPassphrasePlaceholder says "Enter passphrase"
+// in the language the app shows under cx.
+func SyncPassphrasePlaceholder(cx *core.Scope) string {
+	return textFor(cx, textSyncPassphrasePlaceholder)
+}
+
+// SyncPassphrasePlaceholder is the package's SyncPassphrasePlaceholder in the language of msgs.
+func (msgs Messages) SyncPassphrasePlaceholder() string {
+	return msgs.text(textSyncPassphrasePlaceholder)
+}
+
+// SyncPassphraseSave says "Save"
+// in the language the app shows under cx.
+func SyncPassphraseSave(cx *core.Scope) string { return textFor(cx, textSyncPassphraseSave) }
+
+// SyncPassphraseSave is the package's SyncPassphraseSave in the language of msgs.
+func (msgs Messages) SyncPassphraseSave() string { return msgs.text(textSyncPassphraseSave) }
+
+// SyncPassphraseSaved says "Passphrase saved to keychain."
+// in the language the app shows under cx.
+func SyncPassphraseSaved(cx *core.Scope) string { return textFor(cx, textSyncPassphraseSaved) }
+
+// SyncPassphraseSaved is the package's SyncPassphraseSaved in the language of msgs.
+func (msgs Messages) SyncPassphraseSaved() string { return msgs.text(textSyncPassphraseSaved) }
+
+// SyncPassphraseRequired says "Enter an encryption passphrase or turn off encryption before syncing."
+// in the language the app shows under cx.
+func SyncPassphraseRequired(cx *core.Scope) string { return textFor(cx, textSyncPassphraseRequired) }
+
+// SyncPassphraseRequired is the package's SyncPassphraseRequired in the language of msgs.
+func (msgs Messages) SyncPassphraseRequired() string { return msgs.text(textSyncPassphraseRequired) }
+
+// SyncLastSynced says "Sync Snapshot up to date."
+// in the language the app shows under cx.
+func SyncLastSynced(cx *core.Scope) string { return textFor(cx, textSyncLastSynced) }
+
+// SyncLastSynced is the package's SyncLastSynced in the language of msgs.
+func (msgs Messages) SyncLastSynced() string { return msgs.text(textSyncLastSynced) }
+
+// SyncErrorPrefix says "Sync error: {error}"
+// in the language the app shows under cx.
+func SyncErrorPrefix(cx *core.Scope, error_ string) string { return For(cx).SyncErrorPrefix(error_) }
+
+// SyncErrorPrefix is the package's SyncErrorPrefix in the language of msgs.
+func (msgs Messages) SyncErrorPrefix(error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SyncErrorPrefix(error_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "syncErrorPrefix", error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SyncErrorPrefix; f != nil {
+					return f(error_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "syncErrorPrefix", error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SyncErrorPrefix; f != nil {
+					return f(error_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Sync error: " + msgs.arg(error_)
+		case "zh-Hans":
+			return "同步失败：" + error_
+		}
+	}
+}
+
+// SyncErrorPublicRepo says "Sync repository must be private to protect Clip History."
+// in the language the app shows under cx.
+func SyncErrorPublicRepo(cx *core.Scope) string { return textFor(cx, textSyncErrorPublicRepo) }
+
+// SyncErrorPublicRepo is the package's SyncErrorPublicRepo in the language of msgs.
+func (msgs Messages) SyncErrorPublicRepo() string { return msgs.text(textSyncErrorPublicRepo) }
+
+// SyncErrorDecrypt says "Could not decrypt Sync Snapshot. Check your encryption passphrase."
+// in the language the app shows under cx.
+func SyncErrorDecrypt(cx *core.Scope) string { return textFor(cx, textSyncErrorDecrypt) }
+
+// SyncErrorDecrypt is the package's SyncErrorDecrypt in the language of msgs.
+func (msgs Messages) SyncErrorDecrypt() string { return msgs.text(textSyncErrorDecrypt) }
+
+// SyncErrorAccessDenied says "GitHub authorization was denied."
+// in the language the app shows under cx.
+func SyncErrorAccessDenied(cx *core.Scope) string { return textFor(cx, textSyncErrorAccessDenied) }
+
+// SyncErrorAccessDenied is the package's SyncErrorAccessDenied in the language of msgs.
+func (msgs Messages) SyncErrorAccessDenied() string { return msgs.text(textSyncErrorAccessDenied) }
+
+// SyncErrorExpired says "Device code expired. Try connecting again."
+// in the language the app shows under cx.
+func SyncErrorExpired(cx *core.Scope) string { return textFor(cx, textSyncErrorExpired) }
+
+// SyncErrorExpired is the package's SyncErrorExpired in the language of msgs.
+func (msgs Messages) SyncErrorExpired() string { return msgs.text(textSyncErrorExpired) }
+
+// SyncErrorNotConfigured says "GitHub OAuth Client ID is not configured."
+// in the language the app shows under cx.
+func SyncErrorNotConfigured(cx *core.Scope) string { return textFor(cx, textSyncErrorNotConfigured) }
+
+// SyncErrorNotConfigured is the package's SyncErrorNotConfigured in the language of msgs.
+func (msgs Messages) SyncErrorNotConfigured() string { return msgs.text(textSyncErrorNotConfigured) }
+
+// ActionUploadSource says "Upload Source File"
+// in the language the app shows under cx.
+func ActionUploadSource(cx *core.Scope) string { return textFor(cx, textActionUploadSource) }
+
+// ActionUploadSource is the package's ActionUploadSource in the language of msgs.
+func (msgs Messages) ActionUploadSource() string { return msgs.text(textActionUploadSource) }
+
+// UploadSucceeded says "Source file uploaded to private repository."
+// in the language the app shows under cx.
+func UploadSucceeded(cx *core.Scope) string { return textFor(cx, textUploadSucceeded) }
+
+// UploadSucceeded is the package's UploadSucceeded in the language of msgs.
+func (msgs Messages) UploadSucceeded() string { return msgs.text(textUploadSucceeded) }
+
+// UploadTooLarge says "File exceeds the 25 MiB manual upload limit."
+// in the language the app shows under cx.
+func UploadTooLarge(cx *core.Scope) string { return textFor(cx, textUploadTooLarge) }
+
+// UploadTooLarge is the package's UploadTooLarge in the language of msgs.
+func (msgs Messages) UploadTooLarge() string { return msgs.text(textUploadTooLarge) }
+
+// UploadNotConnected says "Connect GitHub in Settings before uploading source files."
+// in the language the app shows under cx.
+func UploadNotConnected(cx *core.Scope) string { return textFor(cx, textUploadNotConnected) }
+
+// UploadNotConnected is the package's UploadNotConnected in the language of msgs.
+func (msgs Messages) UploadNotConnected() string { return msgs.text(textUploadNotConnected) }
+
+// UploadFailed says "Upload failed: {error}"
+// in the language the app shows under cx.
+func UploadFailed(cx *core.Scope, error_ string) string { return For(cx).UploadFailed(error_) }
+
+// UploadFailed is the package's UploadFailed in the language of msgs.
+func (msgs Messages) UploadFailed(error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UploadFailed(error_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "uploadFailed", error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].UploadFailed; f != nil {
+					return f(error_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "uploadFailed", error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].UploadFailed; f != nil {
+					return f(error_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Upload failed: " + msgs.arg(error_)
+		case "zh-Hans":
+			return "上传失败：" + error_
+		}
+	}
+}
