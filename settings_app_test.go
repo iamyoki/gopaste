@@ -62,7 +62,8 @@ func TestSettingsWindowSingleInstanceFromTrayAndMainPanel(t *testing.T) {
 	// Opening from the main panel also reuses the existing window.
 	app.HotKey("alt+v")
 	panel := app.Surface("id:main-panel")
-	panel.Press("id:open-settings-button")
+	panel.Press("id:more-menu-btn")
+	panel.Press("id:menu-settings")
 	if got := countSettingsSurfaces(app); got != 1 {
 		t.Fatalf("expected 1 settings window surface after main panel open, got %d", got)
 	}

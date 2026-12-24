@@ -1,11 +1,18 @@
 package main
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+
+	"gopaste/internal/domain/clip"
+	"gopaste/internal/platform"
+	"gopaste/internal/storage/bbolt"
+	"gopaste/internal/ui"
 )
 
 // TestMain gives the platform the main thread under nsgo test -target.
@@ -20,9 +27,10 @@ func skipIfUnsupportedTarget(t *testing.T) {
 
 func desktopEnv(os core.OS) nsgotest.Option {
 	return nsgotest.Environment(core.Environment{
-		OS:     os,
-		Idiom:  core.IdiomDesktop,
-		Locale: "en-US",
+		OS:        os,
+		Idiom:     core.IdiomDesktop,
+		Locale:    "en-US",
+		Lifecycle: core.LifecycleActive,
 	})
 }
 
@@ -37,7 +45,59 @@ func simulateCopy(app *nsgotest.App, text string, items ...core.ClipboardItem) {
 	app.Advance(300 * time.Millisecond)
 }
 
-func TestTrayAndHotKeyTogglePanel(t *testing.T) {
+func appWithSeededStore(t *testing.T, dataDir string, seeds []clip.Clip, opts ...ui.AppOption) func(*core.Scope) {
+	t.Helper()
+	store, err := bbolt.Open(dataDir)
+	if err != nil {
+		t.Fatalf("bbolt.Open: %v", err)
+	}
+	ctx := context.Background()
+	for _, c := range seeds {
+		if err := store.Save(ctx, c); err != nil {
+			_ = store.Close()
+			t.Fatalf("store.Save(%s): %v", c.ID, err)
+		}
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("store.Close: %v", err)
+	}
+	return func(cx *core.Scope) {
+		s, err := bbolt.Open(dataDir)
+		if err != nil {
+			panic(err)
+		}
+		cx.Cleanup(func() { _ = s.Close() })
+
+		cb := ui.NewClipboard(cx)
+		svc := clip.NewService(clip.ServiceOptions{
+			Store:     s,
+			Clipboard: cb,
+			OCR:       platform.NewOCR(),
+			Paster:    platform.NewPaster(),
+			Now:       cx.WallTime,
+		})
+		allOpts := append([]ui.AppOption{ui.WithClipboard(cb)}, opts...)
+		ui.NewApp(svc, allOpts...).Mount(cx)
+	}
+}
+
+func lastWindowAction(reqs []nsgotest.WindowRequest) nsgotest.WindowAction {
+	if len(reqs) == 0 {
+		return ""
+	}
+	return reqs[len(reqs)-1].Action
+}
+
+func lastWindowRequestOf(reqs []nsgotest.WindowRequest, action nsgotest.WindowAction) (nsgotest.WindowRequest, bool) {
+	for i := len(reqs) - 1; i >= 0; i-- {
+		if reqs[i].Action == action {
+			return reqs[i], true
+		}
+	}
+	return nsgotest.WindowRequest{}, false
+}
+
+func TestTrayAndHotKeyTogglePanelNoDebounce(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
 	cases := []struct {
@@ -55,22 +115,58 @@ func TestTrayAndHotKeyTogglePanel(t *testing.T) {
 
 			_ = app.Tray("index:0")
 
+			// Rapid consecutive toggles must work immediately with zero debounce.
 			app.HotKey(tc.hotkey)
 			panel := app.Surface("id:main-panel")
 			if !panel.Exists("id:search-input") {
 				t.Fatal("expected main panel to render search input after hotkey")
 			}
 			reqs := panel.Window()
-			if len(reqs) == 0 || (reqs[len(reqs)-1].Action != nsgotest.WindowShow && reqs[len(reqs)-1].Action != nsgotest.WindowOrderFront) {
+			if act := lastWindowAction(reqs); act != nsgotest.WindowShow && act != nsgotest.WindowOrderFront {
 				t.Fatalf("expected panel show/orderFront after first hotkey, got %+v", reqs)
 			}
 
 			app.HotKey(tc.hotkey)
 			reqs = panel.Window()
-			if len(reqs) == 0 || reqs[len(reqs)-1].Action != nsgotest.WindowHide {
-				t.Fatalf("expected panel hide after second hotkey, got %+v", reqs)
+			if act := lastWindowAction(reqs); act != nsgotest.WindowHide {
+				t.Fatalf("expected panel hide after second hotkey (no debounce), got %+v", reqs)
+			}
+
+			app.HotKey(tc.hotkey)
+			reqs = panel.Window()
+			if act := lastWindowAction(reqs); act != nsgotest.WindowShow && act != nsgotest.WindowOrderFront {
+				t.Fatalf("expected panel show/orderFront after rapid third hotkey, got %+v", reqs)
 			}
 		})
+	}
+}
+
+func TestV3ShellHidesWindowControlsAndUsesPopoverMaterial(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	app := nsgotest.StartApp(t, App, desktopEnv(core.OSWindows))
+	app.HotKey("alt+v")
+	app.Advance(0)
+
+	panel := app.Surface("id:main-panel")
+	if !panel.Exists("id:sidebar-shell") {
+		t.Fatal("expected V3 SidebarShell (id:sidebar-shell)")
+	}
+	if !panel.Exists("id:always-on-top-btn") {
+		t.Fatal("expected icon-only always-on-top button in sidebar footer")
+	}
+	if !panel.Exists("id:more-menu-btn") {
+		t.Fatal("expected more menu button in sidebar footer")
+	}
+
+	ctrlReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetControls)
+	if !ok || !ctrlReq.Controls.Hidden {
+		t.Fatalf("expected WindowControls Hidden:true, got ok=%v req=%+v", ok, ctrlReq)
+	}
+	if matReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetMaterial); ok {
+		if matReq.Material != core.WindowMaterialPopover {
+			t.Fatalf("expected WindowMaterialPopover, got %v", matReq.Material)
+		}
 	}
 }
 
@@ -134,23 +230,30 @@ func TestBackgroundCaptureTextLinkAndSkipSensitive(t *testing.T) {
 	if !panel.Exists("id:clip-row-0 >> text:win-allowed") {
 		t.Fatal("expected win-allowed at clip-row-0")
 	}
-	if got := panel.Find("id:clip-kind-0").Text; got != "Text" {
-		t.Fatalf("clip-kind-0 = %q, want Text", got)
+	if !panel.Exists("id:detail-kind-badge >> text:Text") {
+		t.Fatalf("expected detail-kind-badge Text for row 0, texts=%v", panel.Texts())
 	}
 	if !panel.Exists("id:clip-row-1 >> text:https://nsgo.dev/docs") {
 		t.Fatal("expected URL at clip-row-1")
 	}
-	if got := panel.Find("id:clip-kind-1").Text; got != "Links" {
-		t.Fatalf("clip-kind-1 = %q, want Links", got)
-	}
 	if !panel.Exists("id:clip-row-2 >> text:plain note") {
 		t.Fatal("expected plain note at clip-row-2")
 	}
-	if got := panel.Find("id:clip-kind-2").Text; got != "Text" {
-		t.Fatalf("clip-kind-2 = %q, want Text", got)
-	}
 	if panel.Exists("id:clip-row-3") {
 		t.Fatal("expected sensitive clips to be skipped (no clip-row-3)")
+	}
+
+	// Selecting the link row shows the Link badge and clickable ui.Link.
+	panel.Press("id:clip-row-1")
+	if !panel.Exists("id:detail-kind-badge >> text:Link") {
+		t.Fatalf("expected detail-kind-badge Link for link row, texts=%v", panel.Texts())
+	}
+	if !panel.Exists("id:detail-link") {
+		t.Fatal("expected clickable ui.Link (id:detail-link) for Link clip")
+	}
+	panel.Press("id:detail-link")
+	if len(app.OpenedURLs) != 1 || app.OpenedURLs[0] != "https://nsgo.dev/docs" {
+		t.Fatalf("OpenedURLs = %v, want [https://nsgo.dev/docs]", app.OpenedURLs)
 	}
 }
 
@@ -179,7 +282,7 @@ func TestDuplicateCapturePromotesToTopWithoutDuplicates(t *testing.T) {
 	}
 }
 
-func TestMainPanelClickAndShiftEnterWriteBackAndHide(t *testing.T) {
+func TestMainPanelSelectCopyPasteAndNoEcho(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
 	app := nsgotest.StartApp(t, App, desktopEnv(core.OSWindows))
@@ -203,20 +306,23 @@ func TestMainPanelClickAndShiftEnterWriteBackAndHide(t *testing.T) {
 	if app.Clipboard != "second-item" {
 		t.Fatalf("after shift+enter clipboard = %q, want second-item", app.Clipboard)
 	}
-	reqs := panel.Window()
-	if len(reqs) == 0 || reqs[len(reqs)-1].Action != nsgotest.WindowHide {
-		t.Fatalf("expected panel hide after shift+enter, got %+v", reqs)
+	if act := lastWindowAction(panel.Window()); act != nsgotest.WindowHide {
+		t.Fatalf("expected panel hide after shift+enter, got %v", act)
 	}
 
+	// Clicking a row selects it in detail pane; clicking Copy button writes back and hides.
 	app.HotKey("alt+v")
 	panel = app.Surface("id:main-panel")
 	panel.Press("id:clip-row-1")
-	if app.Clipboard != "first-item" {
-		t.Fatalf("after click clipboard = %q, want first-item", app.Clipboard)
+	if !panel.Exists("id:copy-btn") || !panel.Exists("id:paste-btn") {
+		t.Fatal("expected copy-btn and paste-btn in detail footer")
 	}
-	reqs = panel.Window()
-	if len(reqs) == 0 || reqs[len(reqs)-1].Action != nsgotest.WindowHide {
-		t.Fatalf("expected panel hide after row click, got %+v", reqs)
+	panel.Press("id:copy-btn")
+	if app.Clipboard != "first-item" {
+		t.Fatalf("after copy-btn clipboard = %q, want first-item", app.Clipboard)
+	}
+	if act := lastWindowAction(panel.Window()); act != nsgotest.WindowHide {
+		t.Fatalf("expected panel hide after copy-btn, got %v", act)
 	}
 
 	// Self-write must not echo first-item back to the top of Clip History.
@@ -258,14 +364,309 @@ func TestHistoryPersistsAcrossAppRestart(t *testing.T) {
 		if !panel.Exists("id:clip-row-0 >> text:https://example.com/saved") {
 			t.Fatal("expected saved URL restored at clip-row-0 after restart")
 		}
-		if got := panel.Find("id:clip-kind-0").Text; got != "Links" {
-			t.Fatalf("restored clip-kind-0 = %q, want Links", got)
+		if !panel.Exists("id:detail-kind-badge >> text:Link") {
+			t.Fatalf("expected restored detail-kind-badge Link, texts=%v", panel.Texts())
 		}
 		if !panel.Exists("id:clip-row-1 >> text:persisted note") {
 			t.Fatal("expected persisted note restored at clip-row-1 after restart")
 		}
-		if got := panel.Find("id:clip-kind-1").Text; got != "Text" {
-			t.Fatalf("restored clip-kind-1 = %q, want Text", got)
+		panel.Press("id:clip-row-1")
+		if !panel.Exists("id:detail-kind-badge >> text:Text") {
+			t.Fatalf("expected restored detail-kind-badge Text for row 1, texts=%v", panel.Texts())
 		}
 	})
+}
+
+func TestDynamicFilterToolbarBilingualSearchAndAutoReset(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	dataDir := t.TempDir()
+	now := time.Now().UTC()
+	seeds := []clip.Clip{
+		{ID: "t1", Kind: clip.KindText, Hash: "h-t1", Text: "GoPaste architecture notes", Source: "VS Code", CreatedAt: now, UpdatedAt: now},
+		{ID: "a1", Kind: clip.KindAudio, Hash: "h-a1", FilePath: `C:\Music\memo.m4a`, FileName: "memo.m4a", FileSize: 1024, Source: "Recorder", CreatedAt: now.Add(-time.Minute), UpdatedAt: now.Add(-time.Minute)},
+		{ID: "i1", Kind: clip.KindImage, Hash: "h-i1", FileName: "invoice.png", Source: "Snipaste", OCRText: "电子发票 298元", CreatedAt: now.Add(-2 * time.Minute), UpdatedAt: now.Add(-2 * time.Minute)},
+	}
+
+	app := nsgotest.StartApp(t, appWithSeededStore(t, dataDir, seeds), desktopEnv(core.OSWindows))
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+
+	// Only non-empty kinds (plus All) appear in the filter bar.
+	for _, present := range []string{"id:filter-all", "id:filter-text", "id:filter-audio", "id:filter-image"} {
+		if !panel.Exists(present) {
+			t.Fatalf("expected filter button %s to exist", present)
+		}
+	}
+	for _, absent := range []string{"id:filter-link", "id:filter-video", "id:filter-file"} {
+		if panel.Exists(absent) {
+			t.Fatalf("expected empty kind filter %s to be hidden", absent)
+		}
+	}
+
+	// Footer shows clip count.
+	if got := panel.Find("id:clip-count").Text; got != "3 clips" {
+		t.Fatalf("clip-count = %q, want 3 clips", got)
+	}
+
+	// Bilingual kind keyword search (ZH "图片" -> image, EN "AUDIO" -> audio, OCR text -> image).
+	panel.Type("id:search-input", "图片")
+	if !panel.Exists("id:clip-row-0 >> text:invoice.png") || panel.Exists("id:clip-row-1") {
+		t.Fatalf("ZH kind search '图片' failed, texts=%v", panel.Texts())
+	}
+	panel.Press("id:search-clear")
+	panel.Type("id:search-input", "AUDIO")
+	if !panel.Exists("id:clip-row-0 >> text:memo.m4a") || panel.Exists("id:clip-row-1") {
+		t.Fatalf("EN kind search 'AUDIO' failed, texts=%v", panel.Texts())
+	}
+	panel.Press("id:search-clear")
+	panel.Type("id:search-input", "电子发票")
+	if !panel.Exists("id:clip-row-0 >> text:invoice.png") || panel.Exists("id:clip-row-1") {
+		t.Fatalf("OCR text search '电子发票' failed, texts=%v", panel.Texts())
+	}
+	panel.Press("id:search-clear")
+
+	// Filter to Audio, delete the only audio clip -> filter auto-resets to All and hides filter-audio.
+	panel.Press("id:filter-audio")
+	if !panel.Exists("id:clip-row-0 >> text:memo.m4a") || panel.Exists("id:clip-row-1") {
+		t.Fatal("expected only audio clip under filter-audio")
+	}
+	panel.Press("id:delete-btn")
+	if panel.Exists("id:filter-audio") {
+		t.Fatal("expected filter-audio to disappear after last audio clip was deleted")
+	}
+	if got := panel.Find("id:clip-count").Text; got != "2 clips" {
+		t.Fatalf("clip-count after delete = %q, want 2 clips", got)
+	}
+	if !panel.Exists("id:clip-row-0") || !panel.Exists("id:clip-row-1") {
+		t.Fatal("expected auto-reset to All showing remaining 2 clips")
+	}
+}
+
+func TestKeyboardNavigationTypeToSearchAndEsc(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	dataDir := t.TempDir()
+	now := time.Now().UTC()
+	seeds := []clip.Clip{
+		{ID: "t1", Kind: clip.KindText, Hash: "h-t1", Text: "alpha text", CreatedAt: now, UpdatedAt: now},
+		{ID: "l1", Kind: clip.KindLink, Hash: "h-l1", Text: "https://example.com", URL: "https://example.com", CreatedAt: now.Add(-time.Minute), UpdatedAt: now.Add(-time.Minute)},
+	}
+
+	app := nsgotest.StartApp(t, appWithSeededStore(t, dataDir, seeds), desktopEnv(core.OSWindows))
+	app.HotKey("alt+v")
+	app.Advance(0)
+	panel := app.Surface("id:main-panel")
+
+	// Search input auto-focuses when panel opens.
+	if !panel.Find("id:search-input").Focused {
+		t.Fatal("expected search-input to be auto-focused on panel show")
+	}
+
+	// Arrow Down moves selection and blurs search to panel focus root.
+	panel.Key("down")
+	if panel.Find("id:search-input").Focused {
+		t.Fatal("expected search-input to blur on Arrow Down")
+	}
+	if !panel.Exists("id:detail-kind-badge >> text:Link") {
+		t.Fatalf("after Arrow Down expected detail badge Link, texts=%v", panel.Texts())
+	}
+
+	// Arrow Right cycles visible Clip Kinds (All -> Text).
+	panel.Key("right")
+	if got := panel.Find("id:clip-count").Text; got != "1 clips" {
+		t.Fatalf("after Arrow Right (Text filter) clip-count = %q, want 1 clips", got)
+	}
+
+	// Arrow Left cycles back to All.
+	panel.Key("left")
+	if got := panel.Find("id:clip-count").Text; got != "2 clips" {
+		t.Fatalf("after Arrow Left (All filter) clip-count = %q, want 2 clips", got)
+	}
+
+	// Type-to-search while panel is focused appends char and refocuses search input.
+	panel.Key("a")
+	if !panel.Find("id:search-input").Focused {
+		t.Fatal("expected search-input to refocus on typing a printable char")
+	}
+	if got := panel.Find("id:search-input").Text; got != "a" {
+		t.Fatalf("search-input text = %q, want 'a'", got)
+	}
+
+	// Esc first clears query without hiding panel.
+	panel.Key("escape")
+	if got := panel.Find("id:search-input").Text; got != "" {
+		t.Fatalf("after first Esc search-input = %q, want empty", got)
+	}
+	if act := lastWindowAction(panel.Window()); act == nsgotest.WindowHide {
+		t.Fatal("expected first Esc with non-empty query NOT to hide panel")
+	}
+
+	// Second Esc with empty query hides panel.
+	panel.Key("escape")
+	if act := lastWindowAction(panel.Window()); act != nsgotest.WindowHide {
+		t.Fatalf("expected second Esc with empty query to hide panel, got %v", act)
+	}
+
+	// Backspace when panel focused removes last char and refocuses search input.
+	app.HotKey("alt+v")
+	app.Advance(0)
+	panel = app.Surface("id:main-panel")
+	panel.Type("id:search-input", "al")
+	panel.Key("down")
+	panel.Key("backspace")
+	if !panel.Find("id:search-input").Focused {
+		t.Fatal("expected search-input to refocus on backspace")
+	}
+	if got := panel.Find("id:search-input").Text; got != "a" {
+		t.Fatalf("after backspace search-input = %q, want 'a'", got)
+	}
+}
+
+func TestPinTogglePersistsAcrossRestartAndClearConfirmKeepsPinned(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	dataDir := t.TempDir()
+	now := time.Now().UTC()
+	seeds := []clip.Clip{
+		{ID: "c1", Kind: clip.KindText, Hash: "h-c1", Text: "newest unpinned", CreatedAt: now, UpdatedAt: now},
+		{ID: "c2", Kind: clip.KindText, Hash: "h-c2", Text: "older clip to pin", CreatedAt: now.Add(-time.Minute), UpdatedAt: now.Add(-time.Minute)},
+	}
+
+	t.Run("pin and clear with cancel then confirm", func(t *testing.T) {
+		app := nsgotest.StartApp(t, appWithSeededStore(t, dataDir, seeds), desktopEnv(core.OSWindows))
+		app.HotKey("alt+v")
+		panel := app.Surface("id:main-panel")
+
+		// Pin the second row -> promotes immediately above unpinned clips.
+		panel.Press("id:pin-btn-1")
+		if !panel.Exists("id:clip-row-0 >> text:older clip to pin") {
+			t.Fatal("expected pinned clip to sort first at clip-row-0")
+		}
+
+		// Open ... menu -> Clear -> Cancel keeps both clips.
+		panel.Press("id:more-menu-btn")
+		panel.Press("id:menu-clear")
+		if !panel.Exists("id:clear-confirm-btn") {
+			t.Fatal("expected confirm dialog after selecting Clear")
+		}
+		panel.Press("id:clear-cancel-btn")
+		if got := panel.Find("id:clip-count").Text; got != "2 clips" {
+			t.Fatalf("after canceling clear clip-count = %q, want 2 clips", got)
+		}
+
+		// Open ... menu -> Clear -> Confirm removes only unpinned and preserves pinned.
+		panel.Press("id:more-menu-btn")
+		panel.Press("id:menu-clear")
+		panel.Press("id:clear-confirm-btn")
+		if got := panel.Find("id:clip-count").Text; got != "1 clips" {
+			t.Fatalf("after confirming clear clip-count = %q, want 1 clips", got)
+		}
+		if !panel.Exists("id:clip-row-0 >> text:older clip to pin") {
+			t.Fatal("expected pinned clip to survive clear")
+		}
+	})
+
+	t.Run("pinned state persists after restart", func(t *testing.T) {
+		app := nsgotest.StartApp(t, appWithSeededStore(t, dataDir, nil), desktopEnv(core.OSWindows))
+		app.HotKey("alt+v")
+		panel := app.Surface("id:main-panel")
+		if !panel.Exists("id:clip-row-0 >> text:older clip to pin") {
+			t.Fatal("expected pinned clip restored after restart")
+		}
+		if got := panel.Find("id:clip-count").Text; got != "1 clips" {
+			t.Fatalf("clip-count after restart = %q, want 1 clips", got)
+		}
+	})
+}
+
+func TestAlwaysOnTopSyncsWithTrayAndGuardsBlurHide(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	app := nsgotest.StartApp(t, App, desktopEnv(core.OSWindows))
+	app.HotKey("alt+v")
+	app.Advance(0)
+	panel := app.Surface("id:main-panel")
+
+	// Hide first while active, then transition to inactive, then open -> untracked guard must NOT hide on show!
+	app.HotKey("alt+v") // hide
+	app.SetEnvironment(core.Environment{
+		OS:        core.OSWindows,
+		Idiom:     core.IdiomDesktop,
+		Locale:    "en-US",
+		Lifecycle: core.LifecycleInactive,
+	})
+	app.HotKey("alt+v") // show while lifecycle is already inactive
+	if act := lastWindowAction(panel.Window()); act == nsgotest.WindowHide {
+		t.Fatal("expected panel NOT to immediately hide when opened while already inactive")
+	}
+
+	// Active -> Inactive hides normally when alwaysOnTop is off and menu is closed.
+	app.SetEnvironment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, Locale: "en-US", Lifecycle: core.LifecycleActive})
+	app.SetEnvironment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, Locale: "en-US", Lifecycle: core.LifecycleInactive})
+	if act := lastWindowAction(panel.Window()); act != nsgotest.WindowHide {
+		t.Fatalf("expected blur-hide on Active->Inactive transition, got %v", act)
+	}
+
+	// Reopen, toggle alwaysOnTop via footer icon button -> sets WindowLevelFloating & prevents blur-hide.
+	app.HotKey("alt+v")
+	app.SetEnvironment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, Locale: "en-US", Lifecycle: core.LifecycleActive})
+	panel.Press("id:always-on-top-btn")
+	if lvl, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetLevel); !ok || lvl.Level != core.WindowLevelFloating {
+		t.Fatalf("expected WindowLevelFloating after always-on-top toggle, got ok=%v req=%+v", ok, lvl)
+	}
+	app.SetEnvironment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, Locale: "en-US", Lifecycle: core.LifecycleInactive})
+	if act := lastWindowAction(panel.Window()); act == nsgotest.WindowHide {
+		t.Fatal("expected panel NOT to blur-hide when alwaysOnTop is enabled")
+	}
+
+	// Tray menu reflects checked state and can toggle it back to normal.
+	app.ClickTray("index:0", core.MouseButtonRight)
+	var foundChecked bool
+	for _, it := range app.PopupMenu {
+		if strings.Contains(it.Label, "Always on top") {
+			foundChecked = it.Checkable && it.Checked
+		}
+	}
+	if !foundChecked {
+		t.Fatalf("expected tray menu 'Always on top' to be checked, got %+v", app.PopupMenu)
+	}
+	app.ChoosePopup("Always on top")
+	if lvl, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetLevel); !ok || lvl.Level != core.WindowLevelNormal {
+		t.Fatalf("expected WindowLevelNormal after toggling off via tray menu, got ok=%v req=%+v", ok, lvl)
+	}
+
+	// Open ... menu -> blur-hide must pause while menu is open.
+	app.SetEnvironment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, Locale: "en-US", Lifecycle: core.LifecycleActive})
+	panel.Press("id:more-menu-btn")
+	app.SetEnvironment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, Locale: "en-US", Lifecycle: core.LifecycleInactive})
+	if act := lastWindowAction(panel.Window()); act == nsgotest.WindowHide {
+		t.Fatal("expected panel NOT to blur-hide while menu is open")
+	}
+}
+
+func TestMenuSyncAndSettingsHooks(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	var syncCalls, settingsCalls int
+	dataDir := t.TempDir()
+	app := nsgotest.StartApp(t, appWithSeededStore(t, dataDir, nil,
+		ui.WithOnSync(func() { syncCalls++ }),
+		ui.WithOnSettings(func() { settingsCalls++ }),
+	), desktopEnv(core.OSWindows))
+
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+
+	panel.Press("id:more-menu-btn")
+	panel.Press("id:menu-sync")
+	if syncCalls != 1 {
+		t.Fatalf("syncCalls = %d, want 1", syncCalls)
+	}
+
+	panel.Press("id:more-menu-btn")
+	panel.Press("id:menu-settings")
+	if settingsCalls != 1 {
+		t.Fatalf("settingsCalls = %d, want 1", settingsCalls)
+	}
 }

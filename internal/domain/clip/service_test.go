@@ -290,6 +290,50 @@ func TestSelectModes(t *testing.T) {
 	}
 }
 
+func TestCaptureAndSelectKindAudioWithSource(t *testing.T) {
+	store := newFakeStore()
+	cb := &fakeClipboard{}
+	svc := NewService(ServiceOptions{Store: store, Clipboard: cb})
+
+	first, stored, err := svc.Capture(context.Background(), CaptureInput{
+		Kind:     KindAudio,
+		FilePath: `C:\Music\memo.m4a`,
+		FileName: "memo.m4a",
+		FileSize: 2048,
+		Source:   "Voice Recorder",
+	})
+	if err != nil || !stored {
+		t.Fatalf("Capture KindAudio failed: stored=%v err=%v", stored, err)
+	}
+	if first.Kind != KindAudio {
+		t.Fatalf("Kind = %q, want %q", first.Kind, KindAudio)
+	}
+	if first.Source != "Voice Recorder" {
+		t.Fatalf("Source = %q, want Voice Recorder", first.Source)
+	}
+	if first.FilePath != `C:\Music\memo.m4a` || first.FileName != "memo.m4a" || first.FileSize != 2048 {
+		t.Fatalf("unexpected audio metadata: %+v", first)
+	}
+
+	// Duplicate audio capture should deduplicate by path hash.
+	dup, stored, err := svc.Capture(context.Background(), CaptureInput{
+		Kind:     KindAudio,
+		FilePath: `C:\Music\memo.m4a`,
+		FileName: "memo.m4a",
+		FileSize: 2048,
+	})
+	if err != nil || !stored || dup.ID != first.ID {
+		t.Fatalf("expected deduplicated audio clip %q, got id=%q stored=%v err=%v", first.ID, dup.ID, stored, err)
+	}
+
+	if _, err := svc.Select(context.Background(), first.ID, SelectCopyOnly); err != nil {
+		t.Fatalf("Select KindAudio: %v", err)
+	}
+	if len(cb.files) != 1 || cb.files[0] != `C:\Music\memo.m4a` {
+		t.Fatalf("Select KindAudio wrote files=%v, want [C:\\Music\\memo.m4a]", cb.files)
+	}
+}
+
 func TestDuplicateLinkTrimsSurroundingWhitespace(t *testing.T) {
 	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 	store := newFakeStore()
