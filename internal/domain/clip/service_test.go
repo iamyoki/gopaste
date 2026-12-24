@@ -1,7 +1,10 @@
 package clip
 
 import (
+	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -109,6 +112,7 @@ func (f *fakeStore) Close() error { return nil }
 
 type fakeClipboard struct {
 	text  string
+	image []byte
 	files []string
 }
 
@@ -117,11 +121,38 @@ func (c *fakeClipboard) WriteText(_ context.Context, text string) error {
 	return nil
 }
 
-func (c *fakeClipboard) WriteImage(_ context.Context, _ []byte) error { return nil }
+func (c *fakeClipboard) WriteImage(_ context.Context, data []byte) error {
+	c.image = append([]byte(nil), data...)
+	return nil
+}
 
 func (c *fakeClipboard) WriteFiles(_ context.Context, paths []string) error {
 	c.files = append([]string(nil), paths...)
 	return nil
+}
+
+type fakeMediaStore struct {
+	blobs map[string][]byte
+	saves int
+}
+
+func newFakeMediaStore() *fakeMediaStore {
+	return &fakeMediaStore{blobs: make(map[string][]byte)}
+}
+
+func (m *fakeMediaStore) SaveMedia(hash string, data []byte) (string, error) {
+	m.saves++
+	path := "media/" + hash + ".png"
+	m.blobs[path] = append([]byte(nil), data...)
+	return path, nil
+}
+
+func (m *fakeMediaStore) ReadMedia(path string) ([]byte, error) {
+	data, ok := m.blobs[path]
+	if !ok {
+		return nil, os.ErrNotExist
+	}
+	return append([]byte(nil), data...), nil
 }
 
 type fakePaster struct {
@@ -299,5 +330,144 @@ func TestDuplicateLinkTrimsSurroundingWhitespace(t *testing.T) {
 	}
 	if cb.text != "https://example.com/path" {
 		t.Fatalf("expected trimmed URL written to clipboard, got %q", cb.text)
+	}
+}
+
+func TestClassifyFilePath(t *testing.T) {
+	cases := []struct {
+		path string
+		want Kind
+	}{
+		{"/tmp/demo.mp4", KindVideo},
+		{"C:\\Videos\\CLIP.MOV", KindVideo},
+		{"/tmp/movie.mkv", KindVideo},
+		{"/tmp/clip.webm", KindVideo},
+		{"/tmp/old.avi", KindVideo},
+		{"/tmp/show.m4v", KindVideo},
+		{"/tmp/song.mp3", KindAudio},
+		{"C:\\Audio\\REC.WAV", KindAudio},
+		{"/tmp/voice.m4a", KindAudio},
+		{"/tmp/lossless.flac", KindAudio},
+		{"/tmp/track.aac", KindAudio},
+		{"/tmp/note.ogg", KindAudio},
+		{"/tmp/call.opus", KindAudio},
+		{"/tmp/legacy.wma", KindAudio},
+		{"/tmp/report.pdf", KindFile},
+		{"/tmp/archive.zip", KindFile},
+		{"/tmp/noext", KindFile},
+	}
+	for _, tc := range cases {
+		if got := ClassifyFilePath(tc.path); got != tc.want {
+			t.Errorf("ClassifyFilePath(%q) = %q, want %q", tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestImageCapturePersistsDeduplicatesAndWritesBack(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 25, 11, 0, 0, 0, time.UTC)
+	media := newFakeMediaStore()
+	cb := &fakeClipboard{}
+	svc := NewService(ServiceOptions{
+		Store:     newFakeStore(),
+		Media:     media,
+		Clipboard: cb,
+		Now:       func() time.Time { return now },
+	})
+
+	img := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3}
+	first, stored, err := svc.Capture(ctx, CaptureInput{Kind: KindImage, ImageData: img})
+	if err != nil || !stored {
+		t.Fatalf("first image Capture: stored=%v err=%v", stored, err)
+	}
+	if first.MediaPath == "" {
+		t.Fatal("expected MediaPath to be populated")
+	}
+	if media.saves != 1 {
+		t.Fatalf("expected 1 media save, got %d", media.saves)
+	}
+
+	if _, err := svc.UpdateOCR(ctx, first.ID, "receipt text"); err != nil {
+		t.Fatalf("UpdateOCR: %v", err)
+	}
+
+	now = now.Add(time.Minute)
+	dup, stored, err := svc.Capture(ctx, CaptureInput{Kind: KindImage, ImageData: img})
+	if err != nil || !stored {
+		t.Fatalf("duplicate image Capture: stored=%v err=%v", stored, err)
+	}
+	if dup.ID != first.ID || dup.MediaPath != first.MediaPath || dup.OCRText != "receipt text" {
+		t.Fatalf("duplicate lost metadata: first=%+v dup=%+v", first, dup)
+	}
+	if media.saves != 1 {
+		t.Fatalf("expected duplicate image not to rewrite media, got %d saves", media.saves)
+	}
+
+	if _, err := svc.Select(ctx, dup.ID, SelectCopyOnly); err != nil {
+		t.Fatalf("Select image: %v", err)
+	}
+	if !bytes.Equal(cb.image, img) {
+		t.Fatalf("clipboard image mismatch: got %v, want %v", cb.image, img)
+	}
+}
+
+func TestFileVideoAudioCaptureRefOnlyAndWriteBack(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	videoPath := filepath.Join(dir, "demo.mp4")
+	audioPath := filepath.Join(dir, "song.mp3")
+	filePath := filepath.Join(dir, "doc.pdf")
+	for _, tc := range []struct {
+		path string
+		data []byte
+	}{
+		{videoPath, []byte("0123456789")},
+		{audioPath, []byte("abcde")},
+		{filePath, []byte("pdf")},
+	} {
+		if err := os.WriteFile(tc.path, tc.data, 0o600); err != nil {
+			t.Fatalf("write %s: %v", tc.path, err)
+		}
+	}
+
+	media := newFakeMediaStore()
+	cb := &fakeClipboard{}
+	svc := NewService(ServiceOptions{
+		Store:     newFakeStore(),
+		Media:     media,
+		Clipboard: cb,
+	})
+
+	cases := []struct {
+		kind Kind
+		path string
+		name string
+		size int64
+	}{
+		{KindVideo, videoPath, "demo.mp4", 10},
+		{KindAudio, audioPath, "song.mp3", 5},
+		{KindFile, filePath, "doc.pdf", 3},
+	}
+
+	for _, tc := range cases {
+		c, stored, err := svc.Capture(ctx, CaptureInput{Kind: tc.kind, FilePath: tc.path})
+		if err != nil || !stored {
+			t.Fatalf("Capture(%s): stored=%v err=%v", tc.kind, stored, err)
+		}
+		if c.Kind != tc.kind || c.FilePath != tc.path || c.FileName != tc.name || c.FileSize != tc.size {
+			t.Fatalf("Capture(%s) got %+v", tc.kind, c)
+		}
+		if c.MediaPath != "" {
+			t.Fatalf("expected ref-only storage for %s, got MediaPath=%q", tc.kind, c.MediaPath)
+		}
+		if _, err := svc.Select(ctx, c.ID, SelectCopyOnly); err != nil {
+			t.Fatalf("Select(%s): %v", tc.kind, err)
+		}
+		if len(cb.files) != 1 || cb.files[0] != tc.path {
+			t.Fatalf("Select(%s) wrote files %v, want [%q]", tc.kind, cb.files, tc.path)
+		}
+	}
+	if media.saves != 0 {
+		t.Fatalf("expected no media saves for file refs, got %d", media.saves)
 	}
 }

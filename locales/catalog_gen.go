@@ -97,7 +97,10 @@ const (
 	textFilterLink
 	textFilterImage
 	textFilterVideo
+	textFilterAudio
 	textFilterFile
+	textActionOpenFile
+	textActionRevealFile
 	textEmptyHistory
 	textPreviewTitle
 	textSettingsTitle
@@ -142,7 +145,10 @@ var keyOfText = [numTexts]string{
 	"filterLink",
 	"filterImage",
 	"filterVideo",
+	"filterAudio",
 	"filterFile",
+	"actionOpenFile",
+	"actionRevealFile",
 	"emptyHistory",
 	"previewTitle",
 	"settingsTitle",
@@ -172,19 +178,19 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteClear UnpinnedSettingsQuitSearch clips and OCR text...AllTextLinksImagesVideosFilesCopy something to see it here.PreviewSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.CopyPasteKeep on topAccessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismiss",
+var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteClear UnpinnedSettingsQuitSearch clips and OCR text...AllTextLinksImagesVideosAudioFilesOpenReveal in FolderCopy something to see it here.PreviewSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.CopyPasteKeep on topAccessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismiss",
 	[]uint16{
-		7, 17, 12, 14, 8, 4, 28, 3, 4, 5, 6, 6, 5, 30, 7, 8,
-		15, 91, 15, 26, 5, 13, 52, 22, 74, 9, 8, 4, 35, 54, 6, 15,
-		51, 4, 5, 11, 72, 13, 7,
+		7, 17, 12, 14, 8, 4, 28, 3, 4, 5, 6, 6, 5, 5, 4, 16,
+		30, 7, 8, 15, 91, 15, 26, 5, 13, 52, 22, 74, 9, 8, 4, 35,
+		54, 6, 15, 51, 4, 5, 11, 72, 13, 7,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste清空未置顶设置退出搜索剪贴内容与 OCR Text…全部文本链接图片视频文件复制任意内容，这里会自动记录。预览设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，已置顶记录不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。复制粘贴置于顶层未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭",
+var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste清空未置顶设置退出搜索剪贴内容与 OCR Text…全部文本链接图片视频音频文件打开在文件管理器中显示复制任意内容，这里会自动记录。预览设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，已置顶记录不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。复制粘贴置于顶层未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭",
 	[]uint16{
-		7, 17, 14, 15, 6, 6, 33, 6, 6, 6, 6, 6, 6, 45, 6, 6,
-		15, 102, 15, 29, 6, 12, 71, 12, 77, 12, 12, 6, 33, 48, 6, 12,
-		51, 6, 6, 12, 80, 12, 6,
+		7, 17, 14, 15, 6, 6, 33, 6, 6, 6, 6, 6, 6, 6, 6, 27,
+		45, 6, 6, 15, 102, 15, 29, 6, 12, 71, 12, 77, 12, 12, 6, 33,
+		48, 6, 12, 51, 6, 6, 12, 80, 12, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -408,12 +414,33 @@ func FilterVideo(cx *core.Scope) string { return textFor(cx, textFilterVideo) }
 // FilterVideo is the package's FilterVideo in the language of msgs.
 func (msgs Messages) FilterVideo() string { return msgs.text(textFilterVideo) }
 
+// FilterAudio says "Audio"
+// in the language the app shows under cx.
+func FilterAudio(cx *core.Scope) string { return textFor(cx, textFilterAudio) }
+
+// FilterAudio is the package's FilterAudio in the language of msgs.
+func (msgs Messages) FilterAudio() string { return msgs.text(textFilterAudio) }
+
 // FilterFile says "Files"
 // in the language the app shows under cx.
 func FilterFile(cx *core.Scope) string { return textFor(cx, textFilterFile) }
 
 // FilterFile is the package's FilterFile in the language of msgs.
 func (msgs Messages) FilterFile() string { return msgs.text(textFilterFile) }
+
+// ActionOpenFile says "Open"
+// in the language the app shows under cx.
+func ActionOpenFile(cx *core.Scope) string { return textFor(cx, textActionOpenFile) }
+
+// ActionOpenFile is the package's ActionOpenFile in the language of msgs.
+func (msgs Messages) ActionOpenFile() string { return msgs.text(textActionOpenFile) }
+
+// ActionRevealFile says "Reveal in Folder"
+// in the language the app shows under cx.
+func ActionRevealFile(cx *core.Scope) string { return textFor(cx, textActionRevealFile) }
+
+// ActionRevealFile is the package's ActionRevealFile in the language of msgs.
+func (msgs Messages) ActionRevealFile() string { return msgs.text(textActionRevealFile) }
 
 // EmptyHistory says "Copy something to see it here."
 // in the language the app shows under cx.

@@ -298,7 +298,9 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	idKey := []byte(id)
-	return db.Update(func(tx *bolt.Tx) error {
+	var removed bool
+	var referenced map[string]struct{}
+	err = db.Update(func(tx *bolt.Tx) error {
 		clips := tx.Bucket(bucketClips)
 		hashes := tx.Bucket(bucketHashes)
 		raw := clips.Get(idKey)
@@ -309,8 +311,20 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 		if err := json.Unmarshal(raw, &rec); err != nil {
 			return fmt.Errorf("bbolt: unmarshal clip: %w", err)
 		}
-		return deleteKeyPair(clips, hashes, newKeyPair(idKey, rec.Hash))
+		if err := deleteKeyPair(clips, hashes, newKeyPair(idKey, rec.Hash)); err != nil {
+			return err
+		}
+		removed = true
+		referenced, err = collectReferencedMedia(clips)
+		return err
 	})
+	if err != nil {
+		return err
+	}
+	if removed {
+		return s.gcOrphanMedia(referenced)
+	}
+	return nil
 }
 
 type keyPair struct {
@@ -351,6 +365,7 @@ func (s *Store) ClearUnpinned(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	var removed int
+	var referenced map[string]struct{}
 	err = db.Update(func(tx *bolt.Tx) error {
 		clips := tx.Bucket(bucketClips)
 		hashes := tx.Bucket(bucketHashes)
@@ -375,10 +390,21 @@ func (s *Store) ClearUnpinned(ctx context.Context) (int, error) {
 			}
 		}
 		removed = len(toDelete)
+		if removed > 0 {
+			referenced, err = collectReferencedMedia(clips)
+			if err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		return 0, err
+	}
+	if removed > 0 {
+		if err := s.gcOrphanMedia(referenced); err != nil {
+			return removed, err
+		}
 	}
 	return removed, nil
 }
@@ -392,6 +418,7 @@ func (s *Store) Prune(ctx context.Context, policy clip.RetentionPolicy, now time
 		return 0, err
 	}
 	var removed int
+	var referenced map[string]struct{}
 	err = db.Update(func(tx *bolt.Tx) error {
 		clips := tx.Bucket(bucketClips)
 		hashes := tx.Bucket(bucketHashes)
@@ -429,10 +456,21 @@ func (s *Store) Prune(ctx context.Context, policy clip.RetentionPolicy, now time
 			}
 		}
 		removed = len(toDelete)
+		if removed > 0 {
+			referenced, err = collectReferencedMedia(clips)
+			if err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		return 0, err
+	}
+	if removed > 0 {
+		if err := s.gcOrphanMedia(referenced); err != nil {
+			return removed, err
+		}
 	}
 	return removed, nil
 }

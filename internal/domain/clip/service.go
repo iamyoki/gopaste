@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +16,7 @@ import (
 // ServiceOptions configures a Service via dependency inversion.
 type ServiceOptions struct {
 	Store     Store
+	Media     MediaStore
 	Clipboard Clipboard
 	Paster    Paster
 	OCR       OCR
@@ -25,6 +28,7 @@ type ServiceOptions struct {
 // Service implements GoPaste's core clipboard use cases.
 type Service struct {
 	store     Store
+	media     MediaStore
 	clipboard Clipboard
 	paster    Paster
 	ocr       OCR
@@ -47,8 +51,15 @@ func NewService(opts ServiceOptions) *Service {
 	if nowFn == nil {
 		nowFn = time.Now
 	}
+	media := opts.Media
+	if media == nil {
+		if ms, ok := opts.Store.(MediaStore); ok {
+			media = ms
+		}
+	}
 	return &Service{
 		store:     opts.Store,
+		media:     media,
 		clipboard: opts.Clipboard,
 		paster:    opts.Paster,
 		ocr:       opts.OCR,
@@ -72,6 +83,7 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 	kind := in.Kind
 	var hashData []byte
 	var text, rawURL, filePath, fileName string
+	fileSize := in.FileSize
 
 	switch kind {
 	case "", KindText, KindLink:
@@ -90,12 +102,20 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 			return Clip{}, false, nil
 		}
 		hashData = in.ImageData
-	case KindVideo, KindFile:
-		if strings.TrimSpace(in.FilePath) == "" {
+	case KindVideo, KindAudio, KindFile:
+		filePath = strings.TrimSpace(in.FilePath)
+		if filePath == "" {
 			return Clip{}, false, nil
 		}
-		filePath = in.FilePath
 		fileName = in.FileName
+		if fileName == "" {
+			fileName = filepath.Base(filePath)
+		}
+		if fileSize <= 0 {
+			if info, err := os.Stat(filePath); err == nil && !info.IsDir() {
+				fileSize = info.Size()
+			}
+		}
 		hashData = []byte(filePath)
 	default:
 		return Clip{}, false, fmt.Errorf("clip: unsupported kind %q", kind)
@@ -107,11 +127,33 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 	if existing, ok, err := s.store.FindByHash(ctx, hash); err != nil {
 		return Clip{}, false, err
 	} else if ok {
+		if kind == KindImage && existing.MediaPath == "" && s.media != nil {
+			mediaPath, err := s.media.SaveMedia(hash, in.ImageData)
+			if err != nil {
+				return Clip{}, false, err
+			}
+			existing.MediaPath = mediaPath
+		}
+		if fileName != "" && existing.FileName == "" {
+			existing.FileName = fileName
+		}
+		if fileSize > 0 && existing.FileSize <= 0 {
+			existing.FileSize = fileSize
+		}
 		existing.UpdatedAt = now
 		if err := s.store.Save(ctx, existing); err != nil {
 			return Clip{}, false, err
 		}
 		return existing, true, nil
+	}
+
+	var mediaPath string
+	if kind == KindImage && s.media != nil {
+		var err error
+		mediaPath, err = s.media.SaveMedia(hash, in.ImageData)
+		if err != nil {
+			return Clip{}, false, err
+		}
 	}
 
 	id, err := newID()
@@ -126,7 +168,8 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 		URL:       rawURL,
 		FilePath:  filePath,
 		FileName:  fileName,
-		FileSize:  in.FileSize,
+		FileSize:  fileSize,
+		MediaPath: mediaPath,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -217,12 +260,18 @@ func (s *Service) Select(ctx context.Context, id string, mode SelectMode) (Clip,
 		switch c.Kind {
 		case KindText, KindLink:
 			err = s.clipboard.WriteText(ctx, c.Text)
-		case KindVideo, KindFile:
+		case KindVideo, KindAudio, KindFile:
 			if c.FilePath != "" {
 				err = s.clipboard.WriteFiles(ctx, []string{c.FilePath})
 			}
 		case KindImage:
-			// Image bytes are persisted in the media directory by the storage adapter.
+			if c.MediaPath != "" && s.media != nil {
+				var data []byte
+				data, err = s.media.ReadMedia(c.MediaPath)
+				if err == nil {
+					err = s.clipboard.WriteImage(ctx, data)
+				}
+			}
 		}
 		if err != nil {
 			return c, err

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -19,6 +20,7 @@ const (
 	KindLink  Kind = "link"
 	KindImage Kind = "image"
 	KindVideo Kind = "video"
+	KindAudio Kind = "audio"
 	KindFile  Kind = "file"
 )
 
@@ -92,6 +94,18 @@ func ClassifyText(text string) Kind {
 		return KindLink
 	}
 	return KindText
+}
+
+// ClassifyFilePath maps a local file path extension to KindVideo, KindAudio, or KindFile.
+func ClassifyFilePath(path string) Kind {
+	switch strings.ToLower(filepath.Ext(strings.TrimSpace(path))) {
+	case ".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v":
+		return KindVideo
+	case ".mp3", ".wav", ".m4a", ".flac", ".aac", ".ogg", ".opus", ".wma":
+		return KindAudio
+	default:
+		return KindFile
+	}
 }
 
 // ComputeHash returns a deterministic SHA-256 hex digest scoped by Kind.

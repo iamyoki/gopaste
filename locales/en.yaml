@@ -10,7 +10,10 @@ filterText: Text
 filterLink: Links
 filterImage: Images
 filterVideo: Videos
+filterAudio: Audio
 filterFile: Files
+actionOpenFile: Open
+actionRevealFile: Reveal in Folder
 emptyHistory: Copy something to see it here.
 previewTitle: Preview
 hotkeyHint: "Shortcut: {shortcut}"
