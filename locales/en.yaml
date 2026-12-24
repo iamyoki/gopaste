@@ -13,3 +13,9 @@ filterFile: Files
 emptyHistory: Copy something to see it here.
 previewTitle: Preview
 hotkeyHint: "Shortcut: {shortcut}"
+actionCopy: Copy
+actionPaste: Paste
+actionAlwaysOnTop: Keep on top
+accessibilityDeniedBanner: Accessibility permission is required for Auto-Paste. Content was copied.
+accessibilityOpenSettings: Open Settings
+accessibilityDismiss: Dismiss
