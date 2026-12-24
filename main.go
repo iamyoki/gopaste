@@ -25,6 +25,10 @@ func App(cx *core.Scope) {
 }
 
 func appWithDataDir(dataDir string) func(*core.Scope) {
+	return appWithPaster(dataDir, platform.NewPaster())
+}
+
+func appWithPaster(dataDir string, paster clip.Paster) func(*core.Scope) {
 	return func(cx *core.Scope) {
 		store, err := bbolt.Open(dataDir)
 		if err != nil {
@@ -44,12 +48,12 @@ func appWithDataDir(dataDir string) func(*core.Scope) {
 			Store:     store,
 			Clipboard: cb,
 			OCR:       platform.NewOCR(),
-			Paster:    platform.NewPaster(),
+			Paster:    paster,
 			Syncer:    github.NewSyncer(nil),
 			Policy:    initialPolicy,
 			Now:       cx.WallTime,
 		})
 
-		ui.NewApp(svc, ui.WithClipboard(cb), ui.WithSettingsStore(store)).Mount(cx)
+		ui.NewApp(svc, ui.WithClipboard(cb), ui.WithPaster(paster), ui.WithSettingsStore(store)).Mount(cx)
 	}
 }

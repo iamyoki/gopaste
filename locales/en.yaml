@@ -36,3 +36,9 @@ settingsRetentionInvalid: Max items and max days must be positive whole numbers.
 settingsSectionSystem: System
 settingsLaunchAtLoginLabel: Launch at login
 settingsLaunchAtLoginDetail: Start GoPaste quietly in the tray when you sign in.
+actionCopy: Copy
+actionPaste: Paste
+actionAlwaysOnTop: Keep on top
+accessibilityDeniedBanner: Accessibility permission is required for Auto-Paste. Content was copied.
+accessibilityOpenSettings: Open Settings
+accessibilityDismiss: Dismiss

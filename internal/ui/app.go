@@ -27,20 +27,24 @@ func WithClipboard(cb *ScopeClipboard) AppOption {
 
 // App holds GoPaste's UI state and desktop surfaces.
 type App struct {
-	svc              *clip.Service
-	clipboard        *ScopeClipboard
-	watcher          *clipboardWatcher
-	settingsStore    clip.SettingsStore
-	settingsSections []SettingsSection
-	launchAtLoginFn  func(cx *core.Scope, on bool)
-	settings         *settingsState
-	root             *core.Scope
+	svc                *clip.Service
+	clipboard          *ScopeClipboard
+	paster             clip.Paster
+	initialAlwaysOnTop bool
+	watcher            *clipboardWatcher
+	settingsStore      clip.SettingsStore
+	settingsSections   []SettingsSection
+	launchAtLoginFn    func(cx *core.Scope, on bool)
+	settings           *settingsState
+	root               *core.Scope
 
-	clips       *core.Signal[[]clip.Clip]
-	query       *core.Signal[string]
-	kind        *core.Signal[clip.Kind]
-	selectedID  *core.Signal[string]
-	previewOpen *core.Signal[bool]
+	clips               *core.Signal[[]clip.Clip]
+	query               *core.Signal[string]
+	kind                *core.Signal[clip.Kind]
+	selectedID          *core.Signal[string]
+	previewOpen         *core.Signal[bool]
+	alwaysOnTop         *core.Signal[bool]
+	accessibilityDenied *core.Signal[bool]
 
 	mainPanel    *desktop.Window
 	previewPanel *desktop.Window
@@ -67,6 +71,8 @@ func (a *App) Mount(cx *core.Scope) {
 	a.kind = core.NewSignal[clip.Kind](cx, "")
 	a.selectedID = core.NewSignal(cx, "")
 	a.previewOpen = core.NewSignal(cx, false)
+	a.alwaysOnTop = core.NewSignal(cx, a.initialAlwaysOnTop)
+	a.accessibilityDenied = core.NewSignal(cx, false)
 
 	desktop.SetShutdownMode(cx, desktop.ShutdownOnExplicit)
 
@@ -181,20 +187,7 @@ func (a *App) handleCapturedText(text string) {
 }
 
 func (a *App) copyAndHide(id string) {
-	if a.svc == nil || id == "" {
-		return
-	}
-	a.selectedID.Set(id)
-	if _, err := a.svc.Select(context.Background(), id, clip.SelectCopyOnly); err == nil {
-		a.hidePanels()
-	}
-}
-
-func (a *App) copySelectedAndHide() {
-	id := a.selectedID.GetUntracked()
-	if id != "" {
-		a.copyAndHide(id)
-	}
+	a.copyClip(id)
 }
 
 func (a *App) clearUnpinned() {
@@ -227,9 +220,17 @@ func (a *App) selectedClip() (clip.Clip, bool) {
 
 func (a *App) mainPanelView(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
+	cx.Effect(func() {
+		if a.alwaysOnTop.Get() {
+			desktop.SetWindowLevel(cx, desktop.WindowLevelFloating)
+		} else {
+			desktop.SetWindowLevel(cx, desktop.WindowLevelNormal)
+		}
+	})
 	cx.OnKey("space", a.togglePreviewPanel)
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, a.hidePanels)
-	cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyAlways}, a.copySelectedAndHide)
+	cx.OnKeyWith("enter", core.KeyOptions{When: core.KeyAlways}, a.pasteSelected)
+	cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyAlways}, a.copySelected)
 
 	filters := []struct {
 		kind  clip.Kind
@@ -354,17 +355,24 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 						Style:       core.Style{FontSize: 11},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 					},
-					ui.IconButton{
-						TestID:   "open-settings-button",
-						Icon:     lucide.Settings,
-						Label:    locales.MenuSettings(cx),
-						Variant:  ui.IconButtonGhost,
-						Size:     26,
-						IconSize: 14,
-						OnPress:  a.OpenSettings,
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+						Children: []core.Node{
+							ui.IconButton{
+								TestID:   "open-settings-button",
+								Icon:     lucide.Settings,
+								Label:    locales.MenuSettings(cx),
+								Variant:  ui.IconButtonGhost,
+								Size:     26,
+								IconSize: 14,
+								OnPress:  a.OpenSettings,
+							},
+							a.autoPasteFooterActions(cx),
+						},
 					},
 				},
 			},
+			a.accessibilityBanner(cx),
 		},
 	}
 }

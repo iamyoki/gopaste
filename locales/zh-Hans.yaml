@@ -36,3 +36,9 @@ settingsRetentionInvalid: 最大条数与保留天数必须为正整数。
 settingsSectionSystem: 系统
 settingsLaunchAtLoginLabel: 开机自启
 settingsLaunchAtLoginDetail: 登录系统后自动安静启动并常驻托盘。
+actionCopy: 复制
+actionPaste: 粘贴
+actionAlwaysOnTop: 置于顶层
+accessibilityDeniedBanner: 未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。
+accessibilityOpenSettings: 打开设置
+accessibilityDismiss: 关闭

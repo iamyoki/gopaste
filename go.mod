@@ -3,8 +3,10 @@ module gopaste
 go 1.27.5
 
 require (
+	github.com/ebitengine/purego v0.11.3
 	github.com/nsgo-dev/nsgo v0.7.0
 	go.etcd.io/bbolt v1.5.1
+	golang.org/x/sys v0.51.0
 )
 
 require (
@@ -13,7 +15,6 @@ require (
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/davecgh/go-spew v1.1.1 // indirect
-	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/gdamore/encoding v1.0.1 // indirect
 	github.com/gdamore/tcell/v3 v3.6.0 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
@@ -33,7 +34,6 @@ require (
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.49.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
