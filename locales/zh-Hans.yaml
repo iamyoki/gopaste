@@ -35,6 +35,10 @@ previewMetaName: 文件名
 previewMetaSize: 大小
 previewMetaPath: 路径
 previewOCRLabel: OCR Text
+ocrRecognizing: 正在识别文字…
+ocrEmpty: 暂未识别到文字。
+ocrRerecognize: 重新识别
+ocrErrorPrefix: "识别失败：{error}"
 hotkeyHint: "快捷键：{shortcut}"
 settingsTitle: 设置
 settingsSectionShortcut: 全局快捷键

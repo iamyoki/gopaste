@@ -35,6 +35,10 @@ previewMetaName: Name
 previewMetaSize: Size
 previewMetaPath: Path
 previewOCRLabel: OCR Text
+ocrRecognizing: Recognizing text…
+ocrEmpty: No text recognized yet.
+ocrRerecognize: Re-recognize
+ocrErrorPrefix: "OCR failed: {error}"
 hotkeyHint: "Shortcut: {shortcut}"
 settingsTitle: Settings
 settingsSectionShortcut: Global Shortcut

@@ -29,6 +29,14 @@ func appWithDataDir(dataDir string) func(*core.Scope) {
 }
 
 func appWithPaster(dataDir string, paster clip.Paster) func(*core.Scope) {
+	return appWithAdapters(dataDir, paster, platform.NewOCR())
+}
+
+func appWithOCR(dataDir string, ocr clip.OCR) func(*core.Scope) {
+	return appWithAdapters(dataDir, platform.NewPaster(), ocr)
+}
+
+func appWithAdapters(dataDir string, paster clip.Paster, ocr clip.OCR) func(*core.Scope) {
 	return func(cx *core.Scope) {
 		store, err := bbolt.Open(dataDir)
 		if err != nil {
@@ -49,7 +57,7 @@ func appWithPaster(dataDir string, paster clip.Paster) func(*core.Scope) {
 		svc := clip.NewService(clip.ServiceOptions{
 			Store:     store,
 			Clipboard: cb,
-			OCR:       platform.NewOCR(),
+			OCR:       ocr,
 			Paster:    paster,
 			Syncer:    syncer,
 			Policy:    initialPolicy,
@@ -59,6 +67,7 @@ func appWithPaster(dataDir string, paster clip.Paster) func(*core.Scope) {
 		ui.NewApp(svc,
 			ui.WithClipboard(cb),
 			ui.WithPaster(paster),
+			ui.WithOCR(ocr),
 			ui.WithSettingsStore(store),
 			ui.WithSecrets(secrets),
 			ui.WithSyncer(syncer),

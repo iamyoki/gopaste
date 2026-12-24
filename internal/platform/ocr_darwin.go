@@ -4,15 +4,215 @@ package platform
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"runtime"
+	"strings"
+	"sync"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
+	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/apple"
 
 	"gopaste/internal/domain/clip"
 )
 
+const (
+	visionFrameworkPath     = "/System/Library/Frameworks/Vision.framework/Vision"
+	foundationFrameworkPath = "/System/Library/Frameworks/Foundation.framework/Foundation"
+
+	vnRequestTextRecognitionLevelAccurate uintptr = 0
+)
+
+var (
+	darwinOCROnce sync.Once
+	darwinOCRErr  error
+)
+
+func loadDarwinVision() error {
+	darwinOCROnce.Do(func() {
+		if _, err := purego.Dlopen(foundationFrameworkPath, purego.RTLD_LAZY|purego.RTLD_GLOBAL); err != nil {
+			darwinOCRErr = fmt.Errorf("platform: load Foundation: %w", err)
+			return
+		}
+		if _, err := purego.Dlopen(visionFrameworkPath, purego.RTLD_LAZY|purego.RTLD_GLOBAL); err != nil {
+			darwinOCRErr = fmt.Errorf("platform: load Vision: %w", err)
+			return
+		}
+	})
+	return darwinOCRErr
+}
+
+func cStringToGo(p *byte) string {
+	if p == nil {
+		return ""
+	}
+	n := 0
+	for *(*byte)(unsafe.Add(unsafe.Pointer(p), n)) != 0 {
+		n++
+	}
+	if n == 0 {
+		return ""
+	}
+	return string(unsafe.Slice(p, n))
+}
+
+func nsErrorMessage(nsErr objc.ID) string {
+	if nsErr == 0 {
+		return "unknown error"
+	}
+	selDesc := objc.RegisterName("localizedDescription")
+	selUTF8 := objc.RegisterName("UTF8String")
+	if selDesc == 0 || selUTF8 == 0 {
+		return "unknown error"
+	}
+	desc := nsErr.Send(selDesc)
+	if desc == 0 {
+		return "unknown error"
+	}
+	if msg := cStringToGo(objc.Send[*byte](desc, selUTF8)); msg != "" {
+		return msg
+	}
+	return "unknown error"
+}
+
 type darwinOCR struct{}
 
-// NewOCR returns the macOS OCR adapter (planned: Apple Vision VNRecognizeTextRequest via purego).
+// NewOCR returns the macOS offline OCR adapter backed by Apple Vision via purego.
 func NewOCR() clip.OCR { return darwinOCR{} }
 
-func (darwinOCR) Recognize(_ context.Context, _ []byte) (string, error) {
-	return "", clip.ErrNotConfigured
+func (darwinOCR) Recognize(ctx context.Context, imageData []byte) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if len(imageData) == 0 {
+		return "", errors.New("platform: empty image data")
+	}
+	if err := loadDarwinVision(); err != nil {
+		return "", err
+	}
+
+	var (
+		result string
+		recErr error
+	)
+	apple.WithAutoreleasePool(func() {
+		nsDataClass := objc.GetClass("NSData")
+		nsDictClass := objc.GetClass("NSDictionary")
+		nsArrayClass := objc.GetClass("NSArray")
+		handlerClass := objc.GetClass("VNImageRequestHandler")
+		reqClass := objc.GetClass("VNRecognizeTextRequest")
+		if nsDataClass == 0 || nsDictClass == 0 || nsArrayClass == 0 || handlerClass == 0 || reqClass == 0 {
+			recErr = errors.New("platform: Apple Vision Objective-C classes unavailable")
+			return
+		}
+
+		selAlloc := objc.RegisterName("alloc")
+		selInit := objc.RegisterName("init")
+		selRelease := objc.RegisterName("release")
+		selDataWithBytesLen := objc.RegisterName("dataWithBytes:length:")
+		selDictionary := objc.RegisterName("dictionary")
+		selArrayWithObject := objc.RegisterName("arrayWithObject:")
+		selInitWithDataOpts := objc.RegisterName("initWithData:options:")
+		selSetRecLevel := objc.RegisterName("setRecognitionLevel:")
+		selSetLangCorr := objc.RegisterName("setUsesLanguageCorrection:")
+		selPerformReqsErr := objc.RegisterName("performRequests:error:")
+		selResults := objc.RegisterName("results")
+		selCount := objc.RegisterName("count")
+		selObjectAtIndex := objc.RegisterName("objectAtIndex:")
+		selTopCandidates := objc.RegisterName("topCandidates:")
+		selFirstObject := objc.RegisterName("firstObject")
+		selString := objc.RegisterName("string")
+		selUTF8String := objc.RegisterName("UTF8String")
+
+		if selAlloc == 0 || selInit == 0 || selRelease == 0 ||
+			selDataWithBytesLen == 0 || selDictionary == 0 || selArrayWithObject == 0 ||
+			selInitWithDataOpts == 0 || selSetRecLevel == 0 || selSetLangCorr == 0 ||
+			selPerformReqsErr == 0 || selResults == 0 || selCount == 0 ||
+			selObjectAtIndex == 0 || selTopCandidates == 0 || selFirstObject == 0 ||
+			selString == 0 || selUTF8String == 0 {
+			recErr = errors.New("platform: Apple Vision selectors unavailable")
+			return
+		}
+
+		data := objc.ID(nsDataClass).Send(selDataWithBytesLen, unsafe.Pointer(&imageData[0]), uintptr(len(imageData)))
+		runtime.KeepAlive(imageData)
+		if data == 0 {
+			recErr = errors.New("platform: NSData creation failed")
+			return
+		}
+
+		emptyOpts := objc.ID(nsDictClass).Send(selDictionary)
+		if emptyOpts == 0 {
+			recErr = errors.New("platform: NSDictionary creation failed")
+			return
+		}
+
+		handler := objc.ID(handlerClass).Send(selAlloc).Send(selInitWithDataOpts, data, emptyOpts)
+		if handler == 0 {
+			recErr = errors.New("platform: VNImageRequestHandler creation failed")
+			return
+		}
+		defer handler.Send(selRelease)
+
+		req := objc.ID(reqClass).Send(selAlloc).Send(selInit)
+		if req == 0 {
+			recErr = errors.New("platform: VNRecognizeTextRequest creation failed")
+			return
+		}
+		defer req.Send(selRelease)
+
+		req.Send(selSetRecLevel, vnRequestTextRecognitionLevelAccurate)
+		req.Send(selSetLangCorr, true)
+
+		requests := objc.ID(nsArrayClass).Send(selArrayWithObject, req)
+		if requests == 0 {
+			recErr = errors.New("platform: NSArray creation failed")
+			return
+		}
+
+		if err := ctx.Err(); err != nil {
+			recErr = err
+			return
+		}
+
+		var nsErr objc.ID
+		ok := objc.Send[bool](handler, selPerformReqsErr, requests, &nsErr)
+		if !ok {
+			recErr = fmt.Errorf("platform: Vision performRequests failed: %s", nsErrorMessage(nsErr))
+			return
+		}
+
+		results := req.Send(selResults)
+		if results == 0 {
+			return
+		}
+		count := objc.Send[uintptr](results, selCount)
+		lines := make([]string, 0, count)
+		for i := uintptr(0); i < count; i++ {
+			obs := results.Send(selObjectAtIndex, i)
+			if obs == 0 {
+				continue
+			}
+			candidates := obs.Send(selTopCandidates, uintptr(1))
+			if candidates == 0 {
+				continue
+			}
+			top := candidates.Send(selFirstObject)
+			if top == 0 {
+				continue
+			}
+			nsStr := top.Send(selString)
+			if nsStr == 0 {
+				continue
+			}
+			line := cStringToGo(objc.Send[*byte](nsStr, selUTF8String))
+			if line != "" {
+				lines = append(lines, line)
+			}
+		}
+		result = strings.Join(lines, "\n")
+	})
+	return result, recErr
 }
