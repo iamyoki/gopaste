@@ -1,0 +1,719 @@
+package github
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"gopaste/internal/domain/clip"
+)
+
+type memSecrets struct {
+	mu   sync.Mutex
+	data map[string]string
+}
+
+func newMemSecrets() *memSecrets {
+	return &memSecrets{data: make(map[string]string)}
+}
+
+func (m *memSecrets) Get(_ context.Context, key string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.data[key], nil
+}
+
+func (m *memSecrets) Set(_ context.Context, key, value string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.data[key] = value
+	return nil
+}
+
+func (m *memSecrets) Delete(_ context.Context, key string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.data, key)
+	return nil
+}
+
+type memMedia struct {
+	mu    sync.Mutex
+	files map[string][]byte
+	dir   string
+}
+
+func newMemMedia(t *testing.T) *memMedia {
+	t.Helper()
+	return &memMedia{
+		files: make(map[string][]byte),
+		dir:   t.TempDir(),
+	}
+}
+
+func (m *memMedia) SaveMedia(hash string, data []byte) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ext := ".png"
+	p := filepath.Join(m.dir, hash+ext)
+	if err := os.WriteFile(p, data, 0o600); err != nil {
+		return "", err
+	}
+	m.files[p] = append([]byte(nil), data...)
+	return p, nil
+}
+
+func (m *memMedia) ReadMedia(path string) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if data, ok := m.files[path]; ok {
+		return append([]byte(nil), data...), nil
+	}
+	return os.ReadFile(path)
+}
+
+// fakeGitHub implements the subset of GitHub REST / Git Data API used by Syncer.
+type fakeGitHub struct {
+	mu            sync.Mutex
+	server        *httptest.Server
+	owner         string
+	repoName      string
+	repoExists    bool
+	repoPrivate   bool
+	createdRepo   bool
+	createdPriv   bool
+	createdAuto   bool
+	blobs         map[string][]byte
+	trees         map[string][]fakeTreeEntry
+	commits       map[string]fakeCommit
+	refs          map[string]string
+	lastTreeReq   fakeTreeRequest
+	lastCommitReq fakeCommit
+	lastRefPatch  fakeRefPatch
+	uploads       map[string][]byte
+	uploadCalls   int
+	omitLargeBody bool // simulate GitHub Contents API omitting content > 1 MiB
+}
+
+type fakeTreeEntry struct {
+	Path string `json:"path"`
+	Mode string `json:"mode"`
+	Type string `json:"type"`
+	SHA  string `json:"sha"`
+}
+
+type fakeTreeRequest struct {
+	BaseTree string          `json:"base_tree"`
+	Tree     []fakeTreeEntry `json:"tree"`
+}
+
+type fakeCommit struct {
+	Message string   `json:"message"`
+	Tree    string   `json:"tree"`
+	Parents []string `json:"parents"`
+}
+
+type fakeRefPatch struct {
+	SHA   string `json:"sha"`
+	Force bool   `json:"force"`
+}
+
+func newFakeGitHub(t *testing.T, owner, repoName string) *fakeGitHub {
+	t.Helper()
+	f := &fakeGitHub{
+		owner:    owner,
+		repoName: repoName,
+		blobs:    make(map[string][]byte),
+		trees:    make(map[string][]fakeTreeEntry),
+		commits:  make(map[string]fakeCommit),
+		refs:     make(map[string]string),
+		uploads:  make(map[string][]byte),
+	}
+	f.server = httptest.NewServer(http.HandlerFunc(f.serveHTTP))
+	t.Cleanup(f.server.Close)
+	return f
+}
+
+func shaOf(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])[:40]
+}
+
+func (f *fakeGitHub) currentFilesLocked(branch string) map[string]fakeTreeEntry {
+	out := make(map[string]fakeTreeEntry)
+	commitSHA := f.refs[branch]
+	if commitSHA == "" {
+		return out
+	}
+	c, ok := f.commits[commitSHA]
+	if !ok {
+		return out
+	}
+	for _, entry := range f.trees[c.Tree] {
+		out[entry.Path] = entry
+	}
+	return out
+}
+
+func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	auth := r.Header.Get("Authorization")
+	if !strings.HasPrefix(auth, "Bearer ") || strings.TrimPrefix(auth, "Bearer ") == "" {
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(map[string]any{"message": "Bad credentials"})
+		return
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	repoPrefix := fmt.Sprintf("/repos/%s/%s", f.owner, f.repoName)
+
+	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/user":
+		_ = json.NewEncoder(w).Encode(map[string]any{"login": f.owner})
+
+	case r.Method == http.MethodGet && r.URL.Path == repoPrefix:
+		if !f.repoExists {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"name":           f.repoName,
+			"full_name":      f.owner + "/" + f.repoName,
+			"private":        f.repoPrivate,
+			"default_branch": "main",
+		})
+
+	case r.Method == http.MethodPost && r.URL.Path == "/user/repos":
+		var req struct {
+			Name     string `json:"name"`
+			Private  bool   `json:"private"`
+			AutoInit bool   `json:"auto_init"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		f.repoExists = true
+		f.repoPrivate = req.Private
+		f.createdRepo = true
+		f.createdPriv = req.Private
+		f.createdAuto = req.AutoInit
+		if req.AutoInit {
+			emptyTree := "empty-tree"
+			f.trees[emptyTree] = nil
+			f.commits["init-commit"] = fakeCommit{Message: "Initial commit", Tree: emptyTree}
+			f.refs["main"] = "init-commit"
+		}
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"name":           req.Name,
+			"full_name":      f.owner + "/" + req.Name,
+			"private":        req.Private,
+			"default_branch": "main",
+		})
+
+	case r.Method == http.MethodPost && r.URL.Path == repoPrefix+"/git/blobs":
+		var req struct {
+			Content  string `json:"content"`
+			Encoding string `json:"encoding"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		var raw []byte
+		if req.Encoding == "base64" {
+			var err error
+			raw, err = base64.StdEncoding.DecodeString(req.Content)
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+		} else {
+			raw = []byte(req.Content)
+		}
+		sha := shaOf(raw)
+		f.blobs[sha] = raw
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"sha": sha})
+
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repoPrefix+"/git/blobs/"):
+		sha := strings.TrimPrefix(r.URL.Path, repoPrefix+"/git/blobs/")
+		raw, ok := f.blobs[sha]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"sha":      sha,
+			"encoding": "base64",
+			"content":  base64.StdEncoding.EncodeToString(raw),
+			"size":     len(raw),
+		})
+
+	case r.Method == http.MethodPost && r.URL.Path == repoPrefix+"/git/trees":
+		var req fakeTreeRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		f.lastTreeReq = req
+		buf, _ := json.Marshal(req.Tree)
+		sha := shaOf(buf)
+		f.trees[sha] = append([]fakeTreeEntry(nil), req.Tree...)
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"sha": sha})
+
+	case r.Method == http.MethodPost && r.URL.Path == repoPrefix+"/git/commits":
+		var req fakeCommit
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		f.lastCommitReq = req
+		buf, _ := json.Marshal(req)
+		sha := shaOf(buf)
+		f.commits[sha] = req
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"sha": sha})
+
+	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, repoPrefix+"/git/refs/heads/"):
+		branch := strings.TrimPrefix(r.URL.Path, repoPrefix+"/git/refs/heads/")
+		if _, ok := f.refs[branch]; !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		var req fakeRefPatch
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		f.lastRefPatch = req
+		f.refs[branch] = req.SHA
+		_ = json.NewEncoder(w).Encode(map[string]any{"ref": "refs/heads/" + branch, "object": map[string]any{"sha": req.SHA}})
+
+	case r.Method == http.MethodPost && r.URL.Path == repoPrefix+"/git/refs":
+		var req struct {
+			Ref string `json:"ref"`
+			SHA string `json:"sha"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		branch := strings.TrimPrefix(req.Ref, "refs/heads/")
+		f.refs[branch] = req.SHA
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ref": req.Ref, "object": map[string]any{"sha": req.SHA}})
+
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repoPrefix+"/contents/"):
+		filePath := strings.TrimPrefix(r.URL.Path, repoPrefix+"/contents/")
+		if up, ok := f.uploads[filePath]; ok {
+			sha := shaOf(up)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"path":     filePath,
+				"sha":      sha,
+				"encoding": "base64",
+				"content":  base64.StdEncoding.EncodeToString(up),
+				"size":     len(up),
+			})
+			return
+		}
+		branch := r.URL.Query().Get("ref")
+		if branch == "" {
+			branch = "main"
+		}
+		files := f.currentFilesLocked(branch)
+		entry, ok := files[filePath]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		raw := f.blobs[entry.SHA]
+		resp := map[string]any{
+			"path": entry.Path,
+			"sha":  entry.SHA,
+			"size": len(raw),
+		}
+		if !(f.omitLargeBody && len(raw) > 1<<20) {
+			resp["encoding"] = "base64"
+			resp["content"] = base64.StdEncoding.EncodeToString(raw)
+		}
+		_ = json.NewEncoder(w).Encode(resp)
+
+	case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, repoPrefix+"/contents/"):
+		filePath := strings.TrimPrefix(r.URL.Path, repoPrefix+"/contents/")
+		f.uploadCalls++
+		var req struct {
+			Message string `json:"message"`
+			Content string `json:"content"`
+			Branch  string `json:"branch"`
+			SHA     string `json:"sha"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		raw, err := base64.StdEncoding.DecodeString(req.Content)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		f.uploads[filePath] = raw
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"content": map[string]any{"path": filePath, "sha": shaOf(raw)},
+		})
+
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func TestSyncerAutoCreatesPrivateRepoAndRejectsPublic(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "gho_tok")
+
+	s := NewSyncerWithConfig(sec, newMemMedia(t), Config{
+		OAuthBaseURL: fg.server.URL,
+		APIBaseURL:   fg.server.URL,
+		ClientID:     "cid",
+	})
+	s.SetEncryptionEnabled(false)
+
+	repo, err := s.EnsurePrivateRepo(context.Background(), "alice")
+	if err != nil {
+		t.Fatalf("EnsurePrivateRepo: %v", err)
+	}
+	if !fg.createdRepo || !fg.createdPriv || !fg.createdAuto {
+		t.Fatalf("expected private auto_init repo created, got created=%v priv=%v auto=%v", fg.createdRepo, fg.createdPriv, fg.createdAuto)
+	}
+	if repo.FullName != "alice/gopaste-sync" || !repo.Private {
+		t.Fatalf("unexpected repo info: %+v", repo)
+	}
+
+	// Refuse a public repo with the same name to prevent leaking clipboard data.
+	fg.mu.Lock()
+	fg.repoPrivate = false
+	fg.mu.Unlock()
+	if _, err := s.EnsurePrivateRepo(context.Background(), "alice"); err == nil {
+		t.Fatal("expected error when sync repository is public")
+	}
+}
+
+func TestSyncerEncryptedAndPlaintextRoundTrip(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	pngBytes := []byte("\x89PNG\r\n\x1a\nfake-image-payload")
+
+	t.Run("encryption ON is default and hides payload", func(t *testing.T) {
+		fg := newFakeGitHub(t, "alice", "gopaste-sync")
+		fg.omitLargeBody = true
+		secA := newMemSecrets()
+		_ = secA.Set(context.Background(), SecretTokenKey, "tok-a")
+		_ = secA.Set(context.Background(), SecretPassphraseKey, "super-secret")
+		mediaA := newMemMedia(t)
+
+		sA := NewSyncerWithConfig(secA, mediaA, Config{APIBaseURL: fg.server.URL})
+		if !sA.EncryptionEnabled() {
+			t.Fatal("expected encryption enabled by default")
+		}
+		imgPath, err := mediaA.SaveMedia(clip.ComputeHash(clip.KindImage, pngBytes), pngBytes)
+		if err != nil {
+			t.Fatalf("SaveMedia: %v", err)
+		}
+
+		clips := []clip.Clip{
+			{ID: "1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("secret-note")), Text: "secret-note", CreatedAt: now, UpdatedAt: now},
+			{ID: "2", Kind: clip.KindLink, Hash: clip.ComputeHash(clip.KindLink, []byte("https://example.com")), URL: "https://example.com", Text: "https://example.com", CreatedAt: now, UpdatedAt: now},
+			{ID: "3", Kind: clip.KindImage, Hash: clip.ComputeHash(clip.KindImage, pngBytes), MediaPath: imgPath, OCRText: "invoice 42", Pinned: true, CreatedAt: now, UpdatedAt: now},
+		}
+
+		if err := sA.PushSnapshot(context.Background(), clips); err != nil {
+			t.Fatalf("PushSnapshot: %v", err)
+		}
+
+		// Verify snapshot.enc is stored encrypted and plaintext is NOT leaked.
+		fg.mu.Lock()
+		files := fg.currentFilesLocked("main")
+		snapEntry, hasEnc := files["snapshot.enc"]
+		_, hasPlain := files["snapshot.json"]
+		snapRaw := fg.blobs[snapEntry.SHA]
+		fg.mu.Unlock()
+		if !hasEnc || hasPlain {
+			t.Fatalf("expected snapshot.enc only, got hasEnc=%v hasPlain=%v", hasEnc, hasPlain)
+		}
+		if bytes.Contains(snapRaw, []byte("secret-note")) || !IsEncryptedEnvelope(snapRaw) {
+			t.Fatal("expected encrypted snapshot envelope hiding plaintext")
+		}
+
+		// Pull on device B with matching passphrase.
+		secB := newMemSecrets()
+		_ = secB.Set(context.Background(), SecretTokenKey, "tok-b")
+		_ = secB.Set(context.Background(), SecretPassphraseKey, "super-secret")
+		mediaB := newMemMedia(t)
+		sB := NewSyncerWithConfig(secB, mediaB, Config{APIBaseURL: fg.server.URL})
+
+		pulled, err := sB.PullSnapshot(context.Background())
+		if err != nil {
+			t.Fatalf("PullSnapshot: %v", err)
+		}
+		if len(pulled) != 3 {
+			t.Fatalf("pulled %d clips, want 3", len(pulled))
+		}
+		var gotImg clip.Clip
+		for _, c := range pulled {
+			if c.Kind == clip.KindImage {
+				gotImg = c
+			}
+		}
+		if gotImg.OCRText != "invoice 42" || !gotImg.Pinned || gotImg.MediaPath == "" {
+			t.Fatalf("unexpected pulled image clip: %+v", gotImg)
+		}
+		gotBytes, err := mediaB.ReadMedia(gotImg.MediaPath)
+		if err != nil || !bytes.Equal(gotBytes, pngBytes) {
+			t.Fatalf("pulled image bytes mismatch: len=%d err=%v", len(gotBytes), err)
+		}
+
+		// Wrong passphrase fails clearly.
+		_ = secB.Set(context.Background(), SecretPassphraseKey, "wrong-pass")
+		if _, err := sB.PullSnapshot(context.Background()); !errors.Is(err, ErrDecryptionFailed) {
+			t.Fatalf("PullSnapshot with wrong passphrase err = %v, want ErrDecryptionFailed", err)
+		}
+	})
+
+	t.Run("plaintext mode round-trips snapshot.json", func(t *testing.T) {
+		fg := newFakeGitHub(t, "alice", "gopaste-sync")
+		sec := newMemSecrets()
+		_ = sec.Set(context.Background(), SecretTokenKey, "tok")
+		media := newMemMedia(t)
+
+		s := NewSyncerWithConfig(sec, media, Config{APIBaseURL: fg.server.URL})
+		s.SetEncryptionEnabled(false)
+
+		clips := []clip.Clip{
+			{ID: "1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("plain text")), Text: "plain text", CreatedAt: now, UpdatedAt: now},
+		}
+		if err := s.PushSnapshot(context.Background(), clips); err != nil {
+			t.Fatalf("PushSnapshot plaintext: %v", err)
+		}
+		fg.mu.Lock()
+		files := fg.currentFilesLocked("main")
+		_, hasPlain := files["snapshot.json"]
+		_, hasEnc := files["snapshot.enc"]
+		fg.mu.Unlock()
+		if !hasPlain || hasEnc {
+			t.Fatalf("expected snapshot.json only in plaintext mode, got plain=%v enc=%v", hasPlain, hasEnc)
+		}
+
+		pulled, err := s.PullSnapshot(context.Background())
+		if err != nil {
+			t.Fatalf("PullSnapshot plaintext: %v", err)
+		}
+		if len(pulled) != 1 || pulled[0].Text != "plain text" {
+			t.Fatalf("unexpected plaintext pull: %+v", pulled)
+		}
+	})
+}
+
+func TestSyncerSingleCommitCompactionDropsDeletedImagesAndOversizedMedia(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "tok")
+	media := newMemMedia(t)
+
+	s := NewSyncerWithConfig(sec, media, Config{
+		APIBaseURL:       fg.server.URL,
+		MaxAutoImageSize: 10 << 20, // 10 MiB
+	})
+	s.SetEncryptionEnabled(false)
+
+	now := time.Now().UTC()
+	smallPNG := []byte("\x89PNG\r\n\x1a\nsmall")
+	smallHash := clip.ComputeHash(clip.KindImage, smallPNG)
+	smallPath, err := media.SaveMedia(smallHash, smallPNG)
+	if err != nil {
+		t.Fatalf("SaveMedia small: %v", err)
+	}
+
+	bigPNG := make([]byte, (10<<20)+1)
+	copy(bigPNG, []byte("\x89PNG\r\n\x1a\n"))
+	bigHash := clip.ComputeHash(clip.KindImage, bigPNG)
+	bigPath, err := media.SaveMedia(bigHash, bigPNG)
+	if err != nil {
+		t.Fatalf("SaveMedia big: %v", err)
+	}
+
+	// Push small image, oversized image (>10 MiB), and video/audio/file refs.
+	initial := []clip.Clip{
+		{ID: "img-small", Kind: clip.KindImage, Hash: smallHash, MediaPath: smallPath, CreatedAt: now, UpdatedAt: now},
+		{ID: "img-big", Kind: clip.KindImage, Hash: bigHash, MediaPath: bigPath, CreatedAt: now, UpdatedAt: now},
+		{ID: "vid", Kind: clip.KindVideo, Hash: clip.ComputeHash(clip.KindVideo, []byte("/tmp/a.mp4")), FilePath: "/tmp/a.mp4", FileName: "a.mp4", FileSize: 1024, CreatedAt: now, UpdatedAt: now},
+		{ID: "aud", Kind: clip.KindAudio, Hash: clip.ComputeHash(clip.KindAudio, []byte("/tmp/a.mp3")), FilePath: "/tmp/a.mp3", FileName: "a.mp3", FileSize: 1024, CreatedAt: now, UpdatedAt: now},
+		{ID: "doc", Kind: clip.KindFile, Hash: clip.ComputeHash(clip.KindFile, []byte("/tmp/a.pdf")), FilePath: "/tmp/a.pdf", FileName: "a.pdf", FileSize: 1024, CreatedAt: now, UpdatedAt: now},
+		{ID: "txt", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("keep")), Text: "keep", CreatedAt: now, UpdatedAt: now},
+	}
+	if err := s.PushSnapshot(context.Background(), initial); err != nil {
+		t.Fatalf("initial PushSnapshot: %v", err)
+	}
+
+	fg.mu.Lock()
+	firstFiles := fg.currentFilesLocked("main")
+	fg.mu.Unlock()
+	if _, ok := firstFiles["media/"+smallHash+".png"]; !ok {
+		t.Fatalf("expected small image blob in tree, got keys: %v", firstFiles)
+	}
+	if _, ok := firstFiles["media/"+bigHash+".png"]; ok {
+		t.Fatal("expected >10 MiB image skipped from auto-sync")
+	}
+	if len(firstFiles) != 2 { // snapshot.json + small image only
+		t.Fatalf("expected only snapshot.json and small image in tree (no video/audio/file/big image), got %d files: %v", len(firstFiles), firstFiles)
+	}
+
+	// Compact by pushing only the text clip (deleted small image must vanish from tree & parents must be empty).
+	next := []clip.Clip{
+		{ID: "txt", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("keep")), Text: "keep", CreatedAt: now, UpdatedAt: now.Add(time.Second)},
+	}
+	if err := s.PushSnapshot(context.Background(), next); err != nil {
+		t.Fatalf("compact PushSnapshot: %v", err)
+	}
+
+	fg.mu.Lock()
+	treeReq := fg.lastTreeReq
+	commitReq := fg.lastCommitReq
+	refPatch := fg.lastRefPatch
+	afterFiles := fg.currentFilesLocked("main")
+	fg.mu.Unlock()
+
+	if treeReq.BaseTree != "" {
+		t.Fatalf("expected empty base_tree for snapshot compaction, got %q", treeReq.BaseTree)
+	}
+	if len(commitReq.Parents) != 0 {
+		t.Fatalf("expected single-commit compaction with empty parents, got %v", commitReq.Parents)
+	}
+	if !refPatch.Force {
+		t.Fatal("expected force=true ref update for single-commit compaction")
+	}
+	if _, ok := afterFiles["media/"+smallHash+".png"]; ok {
+		t.Fatal("expected deleted image blob excluded from compacted tree")
+	}
+	if len(afterFiles) != 1 {
+		t.Fatalf("expected only snapshot.json after compaction, got %v", afterFiles)
+	}
+}
+
+func TestMergeClipsPreservesPinnedAndOCRText(t *testing.T) {
+	t0 := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	t1 := t0.Add(time.Minute)
+	hShared := clip.ComputeHash(clip.KindImage, []byte("shared"))
+	hLocal := clip.ComputeHash(clip.KindText, []byte("local-only"))
+	hRemote := clip.ComputeHash(clip.KindText, []byte("remote-only"))
+
+	local := []clip.Clip{
+		{ID: "loc-shared", Kind: clip.KindImage, Hash: hShared, MediaPath: "/local/shared.png", Pinned: true, OCRText: "", CreatedAt: t0, UpdatedAt: t0},
+		{ID: "loc-1", Kind: clip.KindText, Hash: hLocal, Text: "local-only", CreatedAt: t0, UpdatedAt: t0},
+	}
+	remote := []clip.Clip{
+		{ID: "rem-shared", Kind: clip.KindImage, Hash: hShared, MediaPath: "/remote/shared.png", Pinned: false, OCRText: "receipt total $19", CreatedAt: t0, UpdatedAt: t1},
+		{ID: "rem-1", Kind: clip.KindText, Hash: hRemote, Text: "remote-only", CreatedAt: t1, UpdatedAt: t1},
+	}
+
+	merged := MergeClips(local, remote)
+	if len(merged) != 3 {
+		t.Fatalf("merged %d clips, want 3", len(merged))
+	}
+	var shared clip.Clip
+	for _, c := range merged {
+		if c.Hash == hShared {
+			shared = c
+		}
+	}
+	if shared.ID != "loc-shared" {
+		t.Fatalf("expected local ID preserved, got %q", shared.ID)
+	}
+	if !shared.Pinned {
+		t.Fatal("expected Pinned preserved via OR")
+	}
+	if shared.OCRText != "receipt total $19" {
+		t.Fatalf("expected non-empty OCRText preserved, got %q", shared.OCRText)
+	}
+	if shared.MediaPath != "/local/shared.png" {
+		t.Fatalf("expected local MediaPath preferred, got %q", shared.MediaPath)
+	}
+	if !shared.UpdatedAt.Equal(t1) {
+		t.Fatalf("expected newest UpdatedAt=%v, got %v", t1, shared.UpdatedAt)
+	}
+}
+
+func TestSyncerManualUploadValidationAndSuccess(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "tok")
+	s := NewSyncerWithConfig(sec, newMemMedia(t), Config{APIBaseURL: fg.server.URL})
+	s.SetEncryptionEnabled(false)
+
+	dir := t.TempDir()
+	smallFile := filepath.Join(dir, "report.pdf")
+	if err := os.WriteFile(smallFile, []byte("pdf-bytes"), 0o600); err != nil {
+		t.Fatalf("write smallFile: %v", err)
+	}
+
+	// Oversized by FileSize metadata -> rejected with ZERO upload HTTP requests.
+	oversized := clip.Clip{
+		Kind:     clip.KindFile,
+		Hash:     clip.ComputeHash(clip.KindFile, []byte(smallFile)),
+		FilePath: smallFile,
+		FileName: "huge.mp4",
+		FileSize: DefaultMaxManualUploadBytes + 1,
+	}
+	if err := s.UploadMedia(context.Background(), oversized, DefaultMaxManualUploadBytes); !errors.Is(err, clip.ErrFileTooLarge) {
+		t.Fatalf("oversized UploadMedia err = %v, want ErrFileTooLarge", err)
+	}
+	fg.mu.Lock()
+	calls := fg.uploadCalls
+	fg.mu.Unlock()
+	if calls != 0 {
+		t.Fatalf("expected 0 HTTP uploads for oversized file, got %d", calls)
+	}
+
+	// Oversized on disk (even if FileSize metadata is stale/zero) -> rejected with ZERO upload requests.
+	hugeDisk := filepath.Join(dir, "huge.bin")
+	hf, err := os.Create(hugeDisk)
+	if err != nil {
+		t.Fatalf("create hugeDisk: %v", err)
+	}
+	if err := hf.Truncate(DefaultMaxManualUploadBytes + 1); err != nil {
+		_ = hf.Close()
+		t.Fatalf("truncate hugeDisk: %v", err)
+	}
+	_ = hf.Close()
+	if err := s.UploadMedia(context.Background(), clip.Clip{Kind: clip.KindVideo, FilePath: hugeDisk, FileName: "huge.bin"}, 0); !errors.Is(err, clip.ErrFileTooLarge) {
+		t.Fatalf("oversized disk UploadMedia err = %v, want ErrFileTooLarge", err)
+	}
+	fg.mu.Lock()
+	calls = fg.uploadCalls
+	fg.mu.Unlock()
+	if calls != 0 {
+		t.Fatalf("expected 0 HTTP uploads for oversized disk file, got %d", calls)
+	}
+
+	// Valid small file succeeds and lands under uploads/.
+	validClip := clip.Clip{
+		Kind:     clip.KindFile,
+		Hash:     clip.ComputeHash(clip.KindFile, []byte(smallFile)),
+		FilePath: smallFile,
+		FileName: "report.pdf",
+		FileSize: int64(len("pdf-bytes")),
+	}
+	if err := s.UploadMedia(context.Background(), validClip, DefaultMaxManualUploadBytes); err != nil {
+		t.Fatalf("valid UploadMedia: %v", err)
+	}
+	fg.mu.Lock()
+	defer fg.mu.Unlock()
+	if fg.uploadCalls != 1 {
+		t.Fatalf("expected 1 HTTP upload for valid file, got %d", fg.uploadCalls)
+	}
+	found := false
+	for p, body := range fg.uploads {
+		if strings.HasPrefix(p, "uploads/") && strings.HasSuffix(p, "report.pdf") && string(body) == "pdf-bytes" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected uploaded report.pdf under uploads/, got %v", fg.uploads)
+	}
+}

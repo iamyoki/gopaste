@@ -18,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"gopaste/internal/domain/clip"
+	"gopaste/internal/sync/github"
 	"gopaste/locales"
 )
 
@@ -82,6 +83,10 @@ type App struct {
 	settingsSections   []SettingsSection
 	launchAtLoginFn    func(cx *core.Scope, on bool)
 	settings           *settingsState
+	syncer             *github.Syncer
+	secrets            clip.Secrets
+	syncDebounce       time.Duration
+	sync               *syncState
 	media              *mediaThumbs
 	onSync             func()
 	onSettings         func()
@@ -168,6 +173,7 @@ func (a *App) Mount(cx *core.Scope) {
 	})
 
 	a.initSettings(cx)
+	a.initSync(cx)
 
 	a.watcher = newClipboardWatcher(cx, clipboardPollInterval, a.handleCaptured)
 	if a.clipboard != nil {
@@ -342,6 +348,7 @@ func (a *App) handleCaptured(in clip.CaptureInput) {
 	_, stored, err := a.svc.Capture(context.Background(), in)
 	if err == nil && stored {
 		a.refresh(true)
+		a.scheduleSync()
 	}
 }
 
@@ -353,6 +360,7 @@ func (a *App) togglePin(id string) {
 		return
 	}
 	a.refresh(false)
+	a.scheduleSync()
 }
 
 func (a *App) isPinned(id string) bool {
@@ -372,6 +380,7 @@ func (a *App) deleteClip(id string) {
 		return
 	}
 	a.refresh(false)
+	a.scheduleSync()
 }
 
 func (a *App) clearUnpinned() {
@@ -380,6 +389,7 @@ func (a *App) clearUnpinned() {
 	}
 	_, _ = a.svc.Clear(context.Background())
 	a.refresh(false)
+	a.scheduleSync()
 }
 
 func (a *App) cycleKind(delta int) {
@@ -459,6 +469,7 @@ func (a *App) trayMenu(cx *core.Scope) []desktop.MenuItem {
 		{Label: locales.MenuShow(cx), OnSelect: a.toggleMainPanel},
 		{Label: locales.MenuAlwaysOnTop(cx), Checkable: true, Checked: a.alwaysOnTop.Get(), OnSelect: a.toggleAlwaysOnTop},
 		{Label: locales.MenuClear(cx), OnSelect: a.clearUnpinned},
+		{Label: locales.MenuSync(cx), OnSelect: a.SyncNow},
 		{Label: locales.MenuSettings(cx), OnSelect: a.OpenSettings},
 		{Separator: true},
 		{Label: locales.MenuQuit(cx), OnSelect: func() { cx.Quit() }},
@@ -657,7 +668,9 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 										OnSelect: func() {
 											if a.onSync != nil {
 												a.onSync()
+												return
 											}
+											a.SyncNow()
 										},
 									},
 									ui.MenuItem{
@@ -1054,6 +1067,9 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			if actions := mediaActionsNode(cx, c); actions != nil {
 				mediaChildren = append(mediaChildren, actions)
 			}
+			if upload := a.uploadSourceFileNode(cx, c); upload != nil {
+				mediaChildren = append(mediaChildren, upload)
+			}
 			bodyNode = vstack(core.Style{Gap: 10}, mediaChildren...)
 		}
 
@@ -1397,6 +1413,9 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 						}
 						if actions := mediaActionsNode(cx, c); actions != nil {
 							children = append(children, actions)
+						}
+						if upload := a.uploadSourceFileNode(cx, c); upload != nil {
+							children = append(children, upload)
 						}
 						return core.View{Style: core.Style{Gap: 10}, Children: children}
 					}),

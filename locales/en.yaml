@@ -49,6 +49,36 @@ actionAlwaysOnTop: Keep on top
 accessibilityDeniedBanner: Accessibility permission is required for Auto-Paste. Content was copied.
 accessibilityOpenSettings: Open Settings
 accessibilityDismiss: Dismiss
+syncSectionTitle: GitHub Sync
+syncSectionFooter: Syncs Text, Link, and Image Clips (up to 10 MiB each) as a compacted single-commit Sync Snapshot in a private repository. Tokens and passphrases stay in the OS keychain.
+syncStatusLabel: Status
+syncStatusDisconnected: Disconnected
+syncStatusWaiting: "Waiting for authorization — code {code} copied"
+syncStatusConnected: "Connected as @{user}"
+syncStatusSyncing: Syncing…
+syncRepoLabel: Repository
+syncConnectButton: Connect GitHub
+syncDisconnectButton: Disconnect
+syncNowButton: Sync Now
+syncEncryptionLabel: Encrypt Sync Snapshot
+syncEncryptionDetail: Client-side AES-256-GCM encryption (recommended). Turn off for plaintext JSON.
+syncPassphraseLabel: Encryption passphrase
+syncPassphrasePlaceholder: Enter passphrase
+syncPassphraseSave: Save
+syncPassphraseSaved: Passphrase saved to keychain.
+syncPassphraseRequired: Enter an encryption passphrase or turn off encryption before syncing.
+syncLastSynced: Sync Snapshot up to date.
+syncErrorPrefix: "Sync error: {error}"
+syncErrorPublicRepo: Sync repository must be private to protect Clip History.
+syncErrorDecrypt: Could not decrypt Sync Snapshot. Check your encryption passphrase.
+syncErrorAccessDenied: GitHub authorization was denied.
+syncErrorExpired: Device code expired. Try connecting again.
+syncErrorNotConfigured: GitHub OAuth Client ID is not configured.
+actionUploadSource: Upload Source File
+uploadSucceeded: Source file uploaded to private repository.
+uploadTooLarge: File exceeds the 25 MiB manual upload limit.
+uploadNotConnected: Connect GitHub in Settings before uploading source files.
+uploadFailed: "Upload failed: {error}"
 clipCount: "{count} clips"
 moreActions: More
 toggleSidebar: Toggle sidebar

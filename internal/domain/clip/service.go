@@ -249,6 +249,30 @@ func (s *Service) UpdateOCR(ctx context.Context, id, text string) (Clip, error) 
 	return c, nil
 }
 
+// SaveMerged persists a synchronized Clip record into local storage, ensuring
+// it has a non-empty ID, and leaves retention pruning to Prune.
+func (s *Service) SaveMerged(ctx context.Context, c Clip) error {
+	if s.store == nil {
+		return errors.New("clip: store is nil")
+	}
+	if c.ID == "" {
+		id, err := newID()
+		if err != nil {
+			return err
+		}
+		c.ID = id
+	}
+	return s.store.Save(ctx, c)
+}
+
+// Prune enforces the active rolling retention policy on unpinned Clips.
+func (s *Service) Prune(ctx context.Context) (int, error) {
+	if s.store == nil {
+		return 0, errors.New("clip: store is nil")
+	}
+	return s.store.Prune(ctx, s.currentPolicy(), s.now())
+}
+
 // Select writes the Clip back to the System Clipboard and, for SelectAutoPaste,
 // triggers the Paster port. It returns the Clip alongside any paste error so UI
 // layers can degrade gracefully (for example when macOS Accessibility is denied).
