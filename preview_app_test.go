@@ -220,9 +220,12 @@ func TestPreviewPanelImageZoomAndOCRCard(t *testing.T) {
 		t.Fatalf("after zoom-out from 100%% preview-zoom-level = %q, want 75%%", got)
 	}
 
-	// Without OCR text, the OCR card seam is hidden.
-	if preview.Exists("id:preview-ocr-card") {
-		t.Fatal("expected preview-ocr-card hidden when clip has no OCR text")
+	// For Image Clips, the OCR card renders with re-recognize control even before text is recognized.
+	if !preview.Exists("id:preview-ocr-card") {
+		t.Fatal("expected preview-ocr-card rendered for image clip")
+	}
+	if !preview.Exists("id:preview-ocr-rerecognize") {
+		t.Fatal("expected preview-ocr-rerecognize button for image clip")
 	}
 
 	// Verify OCR card seam renders and copies text when OCRText is populated.

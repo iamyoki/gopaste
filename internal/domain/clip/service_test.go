@@ -3,6 +3,7 @@ package clip
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -513,5 +514,82 @@ func TestFileVideoAudioCaptureRefOnlyAndWriteBack(t *testing.T) {
 	}
 	if media.saves != 0 {
 		t.Fatalf("expected no media saves for file refs, got %d", media.saves)
+	}
+}
+
+type fakeOCR struct {
+	text string
+	err  error
+	got  []byte
+	runs int
+}
+
+func (f *fakeOCR) Recognize(_ context.Context, imageData []byte) (string, error) {
+	f.runs++
+	f.got = append([]byte(nil), imageData...)
+	return f.text, f.err
+}
+
+func TestRecognizeOCRPersistsAndPreservesPinAndHandlesErrors(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStore()
+	media := newFakeMediaStore()
+	ocr := &fakeOCR{text: "Hello OCR\nLine 2"}
+	svc := NewService(ServiceOptions{
+		Store: store,
+		Media: media,
+		OCR:   ocr,
+	})
+
+	imgBytes := []byte("fake-png-bytes")
+	c, stored, err := svc.Capture(ctx, CaptureInput{Kind: KindImage, ImageData: imgBytes})
+	if err != nil || !stored {
+		t.Fatalf("Capture image: stored=%v err=%v", stored, err)
+	}
+	if _, err := svc.TogglePin(ctx, c.ID); err != nil {
+		t.Fatalf("TogglePin: %v", err)
+	}
+
+	updated, err := svc.RecognizeOCR(ctx, c.ID)
+	if err != nil {
+		t.Fatalf("RecognizeOCR: %v", err)
+	}
+	if ocr.runs != 1 || string(ocr.got) != string(imgBytes) {
+		t.Fatalf("OCR received runs=%d bytes=%q, want runs=1 bytes=%q", ocr.runs, ocr.got, imgBytes)
+	}
+	if updated.OCRText != "Hello OCR\nLine 2" {
+		t.Fatalf("updated.OCRText = %q, want %q", updated.OCRText, "Hello OCR\nLine 2")
+	}
+	if !updated.Pinned {
+		t.Fatal("expected Pinned preserved after RecognizeOCR")
+	}
+
+	// Failing re-recognition must leave previously persisted OCRText intact.
+	ocr.err = errors.New("boom")
+	if _, err := svc.RecognizeOCR(ctx, c.ID); err == nil {
+		t.Fatal("expected error when OCR fails")
+	}
+	got, err := store.Get(ctx, c.ID)
+	if err != nil {
+		t.Fatalf("store.Get: %v", err)
+	}
+	if got.OCRText != "Hello OCR\nLine 2" {
+		t.Fatalf("OCRText overwritten on failure: got %q", got.OCRText)
+	}
+
+	// Deleted clip returns ErrNotFound.
+	if err := svc.Delete(ctx, c.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	ocr.err = nil
+	if _, err := svc.RecognizeOCR(ctx, c.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("RecognizeOCR(deleted) = %v, want ErrNotFound", err)
+	}
+
+	// Unconfigured OCR returns ErrNotConfigured.
+	unconfigured := NewService(ServiceOptions{Store: store, Media: media})
+	c2, _, _ := unconfigured.Capture(ctx, CaptureInput{Kind: KindImage, ImageData: imgBytes})
+	if _, err := unconfigured.RecognizeOCR(ctx, c2.ID); !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("RecognizeOCR(nil ocr) = %v, want ErrNotConfigured", err)
 	}
 }

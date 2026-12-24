@@ -249,6 +249,54 @@ func (s *Service) UpdateOCR(ctx context.Context, id, text string) (Clip, error) 
 	return c, nil
 }
 
+// ReadImage returns the persisted image bytes for an Image Clip.
+func (s *Service) ReadImage(c Clip) ([]byte, error) {
+	if s.media == nil {
+		return nil, ErrNotConfigured
+	}
+	if c.Kind != KindImage {
+		return nil, fmt.Errorf("clip: OCR requires image clip, got %q", c.Kind)
+	}
+	if c.MediaPath == "" {
+		return nil, errors.New("clip: image clip has no media path")
+	}
+	return s.media.ReadMedia(c.MediaPath)
+}
+
+// Get retrieves a single Clip by ID.
+func (s *Service) Get(ctx context.Context, id string) (Clip, error) {
+	if s.store == nil {
+		return Clip{}, errors.New("clip: store is nil")
+	}
+	return s.store.Get(ctx, id)
+}
+
+// RecognizeOCR reads the stored image bytes for an Image Clip, invokes the
+// configured OCR adapter, and persists the recognized OCRText. It preserves
+// existing OCRText when recognition fails and returns ErrNotFound if the Clip
+// was deleted concurrently.
+func (s *Service) RecognizeOCR(ctx context.Context, id string) (Clip, error) {
+	if s.store == nil {
+		return Clip{}, errors.New("clip: store is nil")
+	}
+	if s.ocr == nil {
+		return Clip{}, ErrNotConfigured
+	}
+	c, err := s.store.Get(ctx, id)
+	if err != nil {
+		return Clip{}, err
+	}
+	data, err := s.ReadImage(c)
+	if err != nil {
+		return Clip{}, err
+	}
+	text, err := s.ocr.Recognize(ctx, data)
+	if err != nil {
+		return Clip{}, err
+	}
+	return s.UpdateOCR(ctx, id, strings.TrimSpace(text))
+}
+
 // SaveMerged persists a synchronized Clip record into local storage, ensuring
 // it has a non-empty ID, and leaves retention pruning to Prune.
 func (s *Service) SaveMerged(ctx context.Context, c Clip) error {

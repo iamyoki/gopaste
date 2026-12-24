@@ -77,6 +77,7 @@ type App struct {
 	svc                *clip.Service
 	clipboard          *ScopeClipboard
 	paster             clip.Paster
+	ocrAdapter         clip.OCR
 	initialAlwaysOnTop bool
 	watcher            *clipboardWatcher
 	settingsStore      clip.SettingsStore
@@ -88,6 +89,7 @@ type App struct {
 	syncDebounce       time.Duration
 	sync               *syncState
 	media              *mediaThumbs
+	ocr                *ocrState
 	preview            *previewState
 	quickLookFn        func(cx *core.Scope, path string) bool
 	onSync             func()
@@ -142,6 +144,7 @@ func (a *App) Mount(cx *core.Scope) {
 	a.alwaysOnTop = core.NewSignal(cx, a.initialAlwaysOnTop)
 	a.accessibilityDenied = core.NewSignal(cx, false)
 	a.media = newMediaThumbs(cx)
+	a.ocr = newOCRState(a, cx)
 	a.preview = newPreviewState(cx, a.quickLookFn)
 
 	desktop.SetShutdownMode(cx, desktop.ShutdownOnExplicit)
@@ -326,10 +329,13 @@ func (a *App) handleCaptured(in clip.CaptureInput) {
 	if a.svc == nil {
 		return
 	}
-	_, stored, err := a.svc.Capture(context.Background(), in)
+	c, stored, err := a.svc.Capture(context.Background(), in)
 	if err == nil && stored {
 		a.refresh(true)
 		a.scheduleSync()
+		if c.Kind == clip.KindImage && c.OCRText == "" {
+			a.enqueueOCR(c.ID, false)
+		}
 	}
 }
 
@@ -1055,44 +1061,13 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			bodyNode = vstack(core.Style{Gap: 10}, mediaChildren...)
 		}
 
-		var ocrNode core.Node
-		if c.OCRText != "" {
-			ocrText := c.OCRText
-			ocrNode = core.View{
-				TestID:    "detail-ocr",
-				Style:     core.Style{Padding: core.All(12), CornerRadius: 8, BorderCurve: core.BorderCurveContinuous, Gap: 6},
-				StyleFunc: ui.Filled(colors.Inset),
-				Children: []core.Node{
-					hstack(core.Style{JustifyContent: core.JustifySpaceBetween},
-						hstack(core.Style{Gap: 5},
-							core.Icon{
-								SVG:       lucide.Sparkles(),
-								Style:     core.Style{Width: core.Pt(13), Height: core.Pt(13)},
-								StyleFunc: ui.Colored(colors.Accent),
-							},
-							core.Text{
-								Content:   "OCR Text",
-								Style:     core.Style{FontSize: 11, FontWeight: ui.Semibold},
-								StyleFunc: ui.Colored(colors.Muted),
-							},
-						),
-						ui.Button{
-							TestID:   "copy-ocr-btn",
-							TextFunc: func() string { return locales.CopyOCR(cx) },
-							Icon:     lucide.Copy,
-							Variant:  ui.ButtonGhost,
-							Size:     ui.SizeSmall,
-							OnPress: func() {
-								if a.clipboard != nil {
-									_ = a.clipboard.WriteText(context.Background(), ocrText)
-								}
-							},
-						},
-					),
-					core.Text{Content: ocrText, Style: ui.TypeBody},
-				},
-			}
-		}
+		ocrNode := a.ocrCardNode(cx, c, ocrCardIDs{
+			card:        "detail-ocr",
+			text:        "detail-ocr-text",
+			status:      "detail-ocr-status",
+			copyBtn:     "copy-ocr-btn",
+			rerecognize: "rerecognize-ocr-btn",
+		})
 
 		metaRows := []core.Node{
 			metaRow(cx, locales.MetaKind(cx), kindBadgeLabel(cx, c.Kind), true),

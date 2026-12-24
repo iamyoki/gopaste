@@ -249,6 +249,31 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 		}
 	})
 
+	type previewClipKey struct {
+		ok        bool
+		id        string
+		kind      clip.Kind
+		mediaPath string
+		filePath  string
+		text      string
+		url       string
+	}
+	selectedKey := core.NewMemo(cx, func() previewClipKey {
+		c, ok := a.selectedClip()
+		if !ok {
+			return previewClipKey{}
+		}
+		return previewClipKey{
+			ok:        true,
+			id:        c.ID,
+			kind:      c.Kind,
+			mediaPath: c.MediaPath,
+			filePath:  c.FilePath,
+			text:      c.Text,
+			url:       c.URL,
+		}
+	})
+
 	return core.View{
 		TestID: "preview-panel",
 		Style: core.Style{
@@ -283,8 +308,15 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 				},
 			},
 			core.Dynamic(func(cx *core.Scope) core.Node {
-				c, ok := a.selectedClip()
-				if !ok {
+				key := selectedKey.Get()
+				if !key.ok {
+					return core.Text{
+						ContentFunc: func() string { return locales.EmptyHistory(cx) },
+						Style:       ui.TypeBody,
+					}
+				}
+				c, ok := a.SelectedClip()
+				if !ok || c.ID != key.id {
 					return core.Text{
 						ContentFunc: func() string { return locales.EmptyHistory(cx) },
 						Style:       ui.TypeBody,
@@ -506,65 +538,15 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 	}
 }
 
-// previewOCRCard renders extracted OCR Text for Image Clips.
-// Issue #9 extends this seam with re-recognition, loading, and empty states.
+// previewOCRCard renders OCR Text, status, copy, and re-recognition controls for Image Clips.
 func (a *App) previewOCRCard(cx *core.Scope, c clip.Clip) core.Node {
-	if c.OCRText == "" {
-		return nil
-	}
-	colors := ui.ColorsOf(cx)
-	ocrText := c.OCRText
-	return core.View{
-		TestID: "preview-ocr-card",
-		Style: core.Style{
-			Padding:      core.All(12),
-			CornerRadius: 8,
-			Gap:          6,
-			FlexShrink:   core.NoShrink,
-		},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Inset()}
-		},
-		Children: []core.Node{
-			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-						Children: []core.Node{
-							core.Icon{
-								SVG:   lucide.Sparkles(),
-								Style: core.Style{Width: core.Pt(13), Height: core.Pt(13)},
-								StyleFunc: func() core.Style {
-									return core.Style{Color: colors.Accent()}
-								},
-							},
-							core.Text{
-								ContentFunc: func() string { return locales.PreviewOCRLabel(cx) },
-								Style:       core.Style{FontSize: 11, FontWeight: ui.Semibold},
-							},
-						},
-					},
-					ui.Button{
-						TestID:   "preview-ocr-copy",
-						TextFunc: func() string { return locales.ActionCopy(cx) },
-						Icon:     lucide.Copy,
-						Variant:  ui.ButtonGhost,
-						Size:     ui.SizeSmall,
-						OnPress: func() {
-							a.copyTextDirect(cx, ocrText)
-						},
-					},
-				},
-			},
-			core.Text{
-				TestID:     "preview-ocr-text",
-				Content:    ocrText,
-				Selectable: core.SelectableOn,
-				Style:      ui.TypeBody,
-			},
-		},
-	}
+	return a.ocrCardNode(cx, c, ocrCardIDs{
+		card:        "preview-ocr-card",
+		text:        "preview-ocr-text",
+		status:      "preview-ocr-status",
+		copyBtn:     "preview-ocr-copy",
+		rerecognize: "preview-ocr-rerecognize",
+	})
 }
 
 func (a *App) previewVideoNode(cx *core.Scope, c clip.Clip) core.Node {
