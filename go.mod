@@ -23,6 +23,7 @@ require (
 	github.com/sergi/go-diff v1.4.5 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	github.com/yuin/goldmark v1.8.7 // indirect
+	go.etcd.io/bbolt v1.5.1 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/image v0.49.0 // indirect

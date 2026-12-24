@@ -1,0 +1,15 @@
+appName: GoPaste
+trayTooltip: GoPaste Clipboard
+menuShow: Show GoPaste
+menuClear: Clear Unpinned
+menuQuit: Quit
+searchPlaceholder: Search clips and OCR text...
+filterAll: All
+filterText: Text
+filterLink: Links
+filterImage: Images
+filterVideo: Videos
+filterFile: Files
+emptyHistory: Copy something to see it here.
+previewTitle: Preview
+hotkeyHint: "Shortcut: {shortcut}"

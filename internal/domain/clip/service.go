@@ -1,0 +1,220 @@
+package clip
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// ServiceOptions configures a Service via dependency inversion.
+type ServiceOptions struct {
+	Store     Store
+	Clipboard Clipboard
+	Paster    Paster
+	OCR       OCR
+	Syncer    Syncer
+	Policy    RetentionPolicy
+	Now       func() time.Time
+}
+
+// Service implements GoPaste's core clipboard use cases.
+type Service struct {
+	store     Store
+	clipboard Clipboard
+	paster    Paster
+	ocr       OCR
+	syncer    Syncer
+	policy    RetentionPolicy
+	now       func() time.Time
+}
+
+// NewService constructs a Service with sensible defaults for Policy and Now.
+func NewService(opts ServiceOptions) *Service {
+	policy := opts.Policy
+	if policy.MaxItems <= 0 {
+		policy.MaxItems = DefaultRetentionPolicy().MaxItems
+	}
+	if policy.MaxAge <= 0 {
+		policy.MaxAge = DefaultRetentionPolicy().MaxAge
+	}
+	nowFn := opts.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	return &Service{
+		store:     opts.Store,
+		clipboard: opts.Clipboard,
+		paster:    opts.Paster,
+		ocr:       opts.OCR,
+		syncer:    opts.Syncer,
+		policy:    policy,
+		now:       nowFn,
+	}
+}
+
+// Capture records non-sensitive clipboard content, deduplicates by promoting
+// existing Clips (preserving Pinned and OCRText), and applies rolling retention.
+// It returns stored=false when the input is sensitive or empty.
+func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, error) {
+	if s.store == nil {
+		return Clip{}, false, errors.New("clip: store is nil")
+	}
+	if in.Sensitive {
+		return Clip{}, false, nil
+	}
+
+	kind := in.Kind
+	var hashData []byte
+	var text, rawURL, filePath, fileName string
+
+	switch kind {
+	case "", KindText, KindLink:
+		if strings.TrimSpace(in.Text) == "" {
+			return Clip{}, false, nil
+		}
+		text = in.Text
+		kind = ClassifyText(text)
+		if kind == KindLink {
+			rawURL = strings.TrimSpace(text)
+		}
+		hashData = []byte(text)
+	case KindImage:
+		if len(in.ImageData) == 0 {
+			return Clip{}, false, nil
+		}
+		hashData = in.ImageData
+	case KindVideo, KindFile:
+		if strings.TrimSpace(in.FilePath) == "" {
+			return Clip{}, false, nil
+		}
+		filePath = in.FilePath
+		fileName = in.FileName
+		hashData = []byte(filePath)
+	default:
+		return Clip{}, false, fmt.Errorf("clip: unsupported kind %q", kind)
+	}
+
+	hash := ComputeHash(kind, hashData)
+	now := s.now()
+
+	if existing, ok, err := s.store.FindByHash(ctx, hash); err != nil {
+		return Clip{}, false, err
+	} else if ok {
+		existing.UpdatedAt = now
+		if err := s.store.Save(ctx, existing); err != nil {
+			return Clip{}, false, err
+		}
+		return existing, true, nil
+	}
+
+	id, err := newID()
+	if err != nil {
+		return Clip{}, false, err
+	}
+	c := Clip{
+		ID:        id,
+		Kind:      kind,
+		Hash:      hash,
+		Text:      text,
+		URL:       rawURL,
+		FilePath:  filePath,
+		FileName:  fileName,
+		FileSize:  in.FileSize,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := s.store.Save(ctx, c); err != nil {
+		return Clip{}, false, err
+	}
+	if _, err := s.store.Prune(ctx, s.policy, now); err != nil {
+		return c, true, err
+	}
+	return c, true, nil
+}
+
+// List returns Clips matching filter.
+func (s *Service) List(ctx context.Context, filter Filter) ([]Clip, error) {
+	if s.store == nil {
+		return nil, errors.New("clip: store is nil")
+	}
+	return s.store.List(ctx, filter)
+}
+
+// TogglePin flips a Clip's Pinned state.
+func (s *Service) TogglePin(ctx context.Context, id string) (Clip, error) {
+	c, err := s.store.Get(ctx, id)
+	if err != nil {
+		return Clip{}, err
+	}
+	c.Pinned = !c.Pinned
+	if err := s.store.Save(ctx, c); err != nil {
+		return Clip{}, err
+	}
+	return c, nil
+}
+
+// Delete removes a single Clip by ID.
+func (s *Service) Delete(ctx context.Context, id string) error {
+	return s.store.Delete(ctx, id)
+}
+
+// Clear deletes all non-pinned Clips while keeping Pinned Clips intact.
+func (s *Service) Clear(ctx context.Context) (int, error) {
+	return s.store.ClearUnpinned(ctx)
+}
+
+// UpdateOCR stores recognized OCRText for an existing Clip.
+func (s *Service) UpdateOCR(ctx context.Context, id, text string) (Clip, error) {
+	c, err := s.store.Get(ctx, id)
+	if err != nil {
+		return Clip{}, err
+	}
+	c.OCRText = text
+	if err := s.store.Save(ctx, c); err != nil {
+		return Clip{}, err
+	}
+	return c, nil
+}
+
+// Select writes the Clip back to the System Clipboard and, for SelectAutoPaste,
+// triggers the Paster port. It returns the Clip alongside any paste error so UI
+// layers can degrade gracefully (for example when macOS Accessibility is denied).
+func (s *Service) Select(ctx context.Context, id string, mode SelectMode) (Clip, error) {
+	c, err := s.store.Get(ctx, id)
+	if err != nil {
+		return Clip{}, err
+	}
+	if s.clipboard != nil {
+		switch c.Kind {
+		case KindText, KindLink:
+			err = s.clipboard.WriteText(ctx, c.Text)
+		case KindVideo, KindFile:
+			if c.FilePath != "" {
+				err = s.clipboard.WriteFiles(ctx, []string{c.FilePath})
+			}
+		case KindImage:
+			// Image bytes are persisted in the media directory by the storage adapter.
+		}
+		if err != nil {
+			return c, err
+		}
+	}
+	if mode == SelectAutoPaste && s.paster != nil {
+		if err := s.paster.Paste(ctx); err != nil {
+			return c, err
+		}
+	}
+	return c, nil
+}
+
+func newID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
+}

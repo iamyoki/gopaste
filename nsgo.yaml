@@ -25,5 +25,5 @@ build:
   output: dist
   # true opens the output directory after building.
   open: false
-  # The app is made for desktops; phones build it too, and they and the web show its main view alone, with no menu bar or other windows.
-  targets: [macos_arm64, windows_x64, linux_x64, web]
+  # GoPaste targets macOS and Windows desktops.
+  targets: [macos_arm64, windows_x64]

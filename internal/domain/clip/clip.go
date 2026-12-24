@@ -1,0 +1,104 @@
+// Package clip contains GoPaste's core domain model, retention and deduplication
+// rules, use-case service, and port interfaces. It has zero UI or storage
+// implementation dependencies.
+package clip
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// Kind classifies a captured Clip.
+type Kind string
+
+const (
+	KindText  Kind = "text"
+	KindLink  Kind = "link"
+	KindImage Kind = "image"
+	KindVideo Kind = "video"
+	KindFile  Kind = "file"
+)
+
+// SelectMode controls what happens when a user activates a Clip.
+type SelectMode uint8
+
+const (
+	SelectAutoPaste SelectMode = iota
+	SelectCopyOnly
+)
+
+// Clip is a single item captured from the System Clipboard into Clip History.
+type Clip struct {
+	ID        string
+	Kind      Kind
+	Hash      string
+	Text      string
+	URL       string
+	FilePath  string
+	FileName  string
+	FileSize  int64
+	MediaPath string
+	OCRText   string
+	Pinned    bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// CaptureInput represents raw content read from the System Clipboard.
+type CaptureInput struct {
+	Kind      Kind
+	Text      string
+	ImageData []byte
+	FilePath  string
+	FileName  string
+	FileSize  int64
+	Sensitive bool
+}
+
+// Filter scopes Clip History queries. An empty Kind matches all kinds.
+type Filter struct {
+	Kind  Kind
+	Query string
+}
+
+// RetentionPolicy bounds Clip History size and age for non-pinned Clips.
+type RetentionPolicy struct {
+	MaxItems int
+	MaxAge   time.Duration
+}
+
+// DefaultRetentionPolicy returns GoPaste's default rolling retention limits.
+func DefaultRetentionPolicy() RetentionPolicy {
+	return RetentionPolicy{
+		MaxItems: 200,
+		MaxAge:   30 * 24 * time.Hour,
+	}
+}
+
+// ClassifyText returns KindLink for a single-line http/https URL and KindText otherwise.
+func ClassifyText(text string) Kind {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" || strings.ContainsAny(trimmed, " \t\r\n") {
+		return KindText
+	}
+	u, err := url.ParseRequestURI(trimmed)
+	if err != nil {
+		return KindText
+	}
+	if (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
+		return KindLink
+	}
+	return KindText
+}
+
+// ComputeHash returns a deterministic SHA-256 hex digest scoped by Kind.
+func ComputeHash(kind Kind, data []byte) string {
+	h := sha256.New()
+	h.Write([]byte(kind))
+	h.Write([]byte{0})
+	h.Write(data)
+	return hex.EncodeToString(h.Sum(nil))
+}

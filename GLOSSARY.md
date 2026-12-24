@@ -1,0 +1,45 @@
+# GoPaste
+
+GoPaste 是一个面向 Windows 与 macOS 的极简、本地优先桌面剪贴板工具，用于捕获、检索和复用日常复制内容。
+
+## Language
+
+**System Clipboard**:
+操作系统在各个应用程序之间共享的当前剪贴板缓冲区。
+_Avoid_: 系统粘贴板、OS 剪贴板、原生剪贴板
+
+**Clip**:
+从 **System Clipboard** 捕获并保存在 **Clip History** 中的单条记录。
+_Avoid_: 条目、记录、项目、片段、item、snippet
+
+**Clip History**:
+GoPaste 在本地维护的、受留存上限约束的 **Clip** 集合。
+_Avoid_: 剪切板、历史列表、剪贴板仓库
+
+**Clip Kind**:
+根据捕获内容或格式为 **Clip** 标注的类别，包括 `Text`、`Link`、`Image`、`Video` 与 `File`。
+_Avoid_: 类型、分类、格式、type、category
+
+**Pinned Clip**:
+被用户显式固定、免于滚动淘汰和一键清空的 **Clip**。
+_Avoid_: 收藏、置顶项、锁定条目、favorite
+
+**Sensitive Clip**:
+带有来源应用敏感或隐藏标记、不应进入 **Clip History** 的 **System Clipboard** 内容。
+_Avoid_: 隐私条目、密码记录、secret
+
+**Auto-Paste**:
+选中 **Clip** 后将其写回 **System Clipboard** 并立即粘贴回此前前台应用的交互动作。
+_Avoid_: 直接粘贴、一键粘贴、快速粘贴
+
+**Preview Panel**:
+按下空格键唤出、用于查看 **Clip** 完整内容与 **OCR Text** 的独立预览浮窗。
+_Avoid_: Quick Look 窗口、详情页、预览弹窗
+
+**OCR Text**:
+从 `Image` 类型 **Clip** 中离线识别提取、可供搜索与复制的文本内容。
+_Avoid_: 图片文字、识别结果、扫描文本
+
+**Sync Snapshot**:
+同步至远端私有仓库的当前有效 **Clip History** 状态集合。
+_Avoid_: 备份包、提交历史、云端副本
