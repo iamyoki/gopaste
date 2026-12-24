@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -28,6 +29,7 @@ type Service struct {
 	paster    Paster
 	ocr       OCR
 	syncer    Syncer
+	mu        sync.RWMutex
 	policy    RetentionPolicy
 	now       func() time.Time
 }
@@ -131,10 +133,32 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 	if err := s.store.Save(ctx, c); err != nil {
 		return Clip{}, false, err
 	}
-	if _, err := s.store.Prune(ctx, s.policy, now); err != nil {
+	if _, err := s.store.Prune(ctx, s.currentPolicy(), now); err != nil {
 		return c, true, err
 	}
 	return c, true, nil
+}
+
+func (s *Service) currentPolicy() RetentionPolicy {
+	s.mu.RLock()
+	p := s.policy
+	s.mu.RUnlock()
+	return p
+}
+
+// UpdatePolicy replaces the active rolling retention policy and immediately
+// prunes excess non-pinned Clips.
+func (s *Service) UpdatePolicy(ctx context.Context, policy RetentionPolicy) (int, error) {
+	if s.store == nil {
+		return 0, errors.New("clip: store is nil")
+	}
+	if policy.MaxItems <= 0 || policy.MaxAge <= 0 {
+		return 0, ErrInvalidRetention
+	}
+	s.mu.Lock()
+	s.policy = policy
+	s.mu.Unlock()
+	return s.store.Prune(ctx, policy, s.now())
 }
 
 // List returns Clips matching filter.

@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"gopaste/internal/domain/clip"
-	"gopaste/internal/platform"
 	"gopaste/locales"
 )
 
@@ -33,6 +32,10 @@ type App struct {
 	paster             clip.Paster
 	initialAlwaysOnTop bool
 	watcher            *clipboardWatcher
+	settingsStore      clip.SettingsStore
+	settingsSections   []SettingsSection
+	launchAtLoginFn    func(cx *core.Scope, on bool)
+	settings           *settingsState
 	root               *core.Scope
 
 	clips               *core.Signal[[]clip.Clip]
@@ -101,8 +104,7 @@ func (a *App) Mount(cx *core.Scope) {
 		Menu:    func() []desktop.MenuItem { return a.trayMenu(cx) },
 	})
 
-	shortcut := platform.DefaultHotKey(cx.Env().OS())
-	a.hotKey = desktop.RegisterHotKey(cx, shortcut, a.toggleMainPanel)
+	a.initSettings(cx)
 
 	a.watcher = newClipboardWatcher(cx, clipboardPollInterval, func(text string) {
 		a.handleCapturedText(text)
@@ -200,6 +202,7 @@ func (a *App) trayMenu(cx *core.Scope) []desktop.MenuItem {
 	return []desktop.MenuItem{
 		{Label: locales.MenuShow(cx), OnSelect: a.toggleMainPanel},
 		{Label: locales.MenuClear(cx), OnSelect: a.clearUnpinned},
+		{Label: locales.MenuSettings(cx), OnSelect: a.OpenSettings},
 		{Separator: true},
 		{Label: locales.MenuQuit(cx), OnSelect: func() { cx.Quit() }},
 	}
@@ -228,11 +231,6 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, a.hidePanels)
 	cx.OnKeyWith("enter", core.KeyOptions{When: core.KeyAlways}, a.pasteSelected)
 	cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyAlways}, a.copySelected)
-
-	hotkeyLabel := cx.KeyLabel(platform.DefaultHotKey(cx.Env().OS()))
-	if hotkeyLabel == "" {
-		hotkeyLabel = platform.DefaultHotKey(cx.Env().OS())
-	}
 
 	filters := []struct {
 		kind  clip.Kind
@@ -353,11 +351,25 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, AlignItems: core.AlignCenter},
 				Children: []core.Node{
 					core.Text{
-						ContentFunc: func() string { return locales.HotkeyHint(cx, hotkeyLabel) },
+						ContentFunc: func() string { return locales.HotkeyHint(cx, a.activeHotKeyLabel(cx)) },
 						Style:       core.Style{FontSize: 11},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 					},
-					a.autoPasteFooterActions(cx),
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+						Children: []core.Node{
+							ui.IconButton{
+								TestID:   "open-settings-button",
+								Icon:     lucide.Settings,
+								Label:    locales.MenuSettings(cx),
+								Variant:  ui.IconButtonGhost,
+								Size:     26,
+								IconSize: 14,
+								OnPress:  a.OpenSettings,
+							},
+							a.autoPasteFooterActions(cx),
+						},
+					},
 				},
 			},
 			a.accessibilityBanner(cx),

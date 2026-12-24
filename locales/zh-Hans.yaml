@@ -2,6 +2,7 @@ appName: GoPaste
 trayTooltip: GoPaste 剪贴板
 menuShow: 打开 GoPaste
 menuClear: 清空未置顶
+menuSettings: 设置
 menuQuit: 退出
 searchPlaceholder: 搜索剪贴内容与 OCR Text…
 filterAll: 全部
@@ -13,6 +14,28 @@ filterFile: 文件
 emptyHistory: 复制任意内容，这里会自动记录。
 previewTitle: 预览
 hotkeyHint: "快捷键：{shortcut}"
+settingsTitle: 设置
+settingsSectionShortcut: 全局快捷键
+settingsSectionShortcutFooter: 在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。
+settingsHotkeyLabel: 呼出快捷键
+settingsHotkeyPlaceholder: "例如 alt+v 或 ctrl+shift+k"
+settingsHotkeyApply: 应用
+settingsHotkeyReset: 恢复默认
+settingsHotkeyCurrent: "当前生效：{shortcut}"
+settingsHotkeySaved: "已切换为 {shortcut}"
+settingsHotkeyInvalid: 请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。
+settingsHotkeyTaken: "{shortcut} 已被系统或其他应用占用，已保留原快捷键。"
+settingsHotkeyUnsupported: "当前平台不支持 {shortcut}，已保留原快捷键。"
+settingsSectionRetention: 留存策略
+settingsSectionRetentionFooter: 保存后立即应用于未置顶的 Clip，已置顶记录不会被淘汰。
+settingsMaxItemsLabel: 最大条数
+settingsMaxDaysLabel: 保留天数
+settingsRetentionSave: 保存
+settingsRetentionSaved: 留存策略已保存并生效。
+settingsRetentionInvalid: 最大条数与保留天数必须为正整数。
+settingsSectionSystem: 系统
+settingsLaunchAtLoginLabel: 开机自启
+settingsLaunchAtLoginDetail: 登录系统后自动安静启动并常驻托盘。
 actionCopy: 复制
 actionPaste: 粘贴
 actionAlwaysOnTop: 置于顶层

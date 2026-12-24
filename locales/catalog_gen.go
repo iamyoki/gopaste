@@ -59,7 +59,11 @@ func For(cx *core.Scope) Messages {
 // its method, for code that calls the messages by name, such as a
 // binding that declares them to another language.
 var Parameters = map[string][]string{
-	"HotkeyHint": {"shortcut"},
+	"HotkeyHint":                {"shortcut"},
+	"SettingsHotkeyCurrent":     {"shortcut"},
+	"SettingsHotkeySaved":       {"shortcut"},
+	"SettingsHotkeyTaken":       {"shortcut"},
+	"SettingsHotkeyUnsupported": {"shortcut"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -67,8 +71,12 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts      map[string]string
-	HotkeyHint func(shortcut string) string
+	Texts                     map[string]string
+	HotkeyHint                func(shortcut string) string
+	SettingsHotkeyCurrent     func(shortcut string) string
+	SettingsHotkeySaved       func(shortcut string) string
+	SettingsHotkeyTaken       func(shortcut string) string
+	SettingsHotkeyUnsupported func(shortcut string) string
 }
 
 var supplyMu sync.Mutex
@@ -81,6 +89,7 @@ const (
 	textTrayTooltip
 	textMenuShow
 	textMenuClear
+	textMenuSettings
 	textMenuQuit
 	textSearchPlaceholder
 	textFilterAll
@@ -91,6 +100,24 @@ const (
 	textFilterFile
 	textEmptyHistory
 	textPreviewTitle
+	textSettingsTitle
+	textSettingsSectionShortcut
+	textSettingsSectionShortcutFooter
+	textSettingsHotkeyLabel
+	textSettingsHotkeyPlaceholder
+	textSettingsHotkeyApply
+	textSettingsHotkeyReset
+	textSettingsHotkeyInvalid
+	textSettingsSectionRetention
+	textSettingsSectionRetentionFooter
+	textSettingsMaxItemsLabel
+	textSettingsMaxDaysLabel
+	textSettingsRetentionSave
+	textSettingsRetentionSaved
+	textSettingsRetentionInvalid
+	textSettingsSectionSystem
+	textSettingsLaunchAtLoginLabel
+	textSettingsLaunchAtLoginDetail
 	textActionCopy
 	textActionPaste
 	textActionAlwaysOnTop
@@ -107,6 +134,7 @@ var keyOfText = [numTexts]string{
 	"trayTooltip",
 	"menuShow",
 	"menuClear",
+	"menuSettings",
 	"menuQuit",
 	"searchPlaceholder",
 	"filterAll",
@@ -117,6 +145,24 @@ var keyOfText = [numTexts]string{
 	"filterFile",
 	"emptyHistory",
 	"previewTitle",
+	"settingsTitle",
+	"settingsSectionShortcut",
+	"settingsSectionShortcutFooter",
+	"settingsHotkeyLabel",
+	"settingsHotkeyPlaceholder",
+	"settingsHotkeyApply",
+	"settingsHotkeyReset",
+	"settingsHotkeyInvalid",
+	"settingsSectionRetention",
+	"settingsSectionRetentionFooter",
+	"settingsMaxItemsLabel",
+	"settingsMaxDaysLabel",
+	"settingsRetentionSave",
+	"settingsRetentionSaved",
+	"settingsRetentionInvalid",
+	"settingsSectionSystem",
+	"settingsLaunchAtLoginLabel",
+	"settingsLaunchAtLoginDetail",
 	"actionCopy",
 	"actionPaste",
 	"actionAlwaysOnTop",
@@ -126,17 +172,19 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteClear UnpinnedQuitSearch clips and OCR text...AllTextLinksImagesVideosFilesCopy something to see it here.PreviewCopyPasteKeep on topAccessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismiss",
+var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteClear UnpinnedSettingsQuitSearch clips and OCR text...AllTextLinksImagesVideosFilesCopy something to see it here.PreviewSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.CopyPasteKeep on topAccessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismiss",
 	[]uint16{
-		7, 17, 12, 14, 4, 28, 3, 4, 5, 6, 6, 5, 30, 7, 4, 5,
-		11, 72, 13, 7,
+		7, 17, 12, 14, 8, 4, 28, 3, 4, 5, 6, 6, 5, 30, 7, 8,
+		15, 91, 15, 26, 5, 13, 52, 22, 74, 9, 8, 4, 35, 54, 6, 15,
+		51, 4, 5, 11, 72, 13, 7,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste清空未置顶退出搜索剪贴内容与 OCR Text…全部文本链接图片视频文件复制任意内容，这里会自动记录。预览复制粘贴置于顶层未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭",
+var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste清空未置顶设置退出搜索剪贴内容与 OCR Text…全部文本链接图片视频文件复制任意内容，这里会自动记录。预览设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，已置顶记录不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。复制粘贴置于顶层未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭",
 	[]uint16{
-		7, 17, 14, 15, 6, 33, 6, 6, 6, 6, 6, 6, 45, 6, 6, 6,
-		12, 80, 12, 6,
+		7, 17, 14, 15, 6, 6, 33, 6, 6, 6, 6, 6, 6, 45, 6, 6,
+		15, 102, 15, 29, 6, 12, 71, 12, 77, 12, 12, 6, 33, 48, 6, 12,
+		51, 6, 6, 12, 80, 12, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -210,6 +258,10 @@ func textFor(cx *core.Scope, i int) string {
 func init() {
 	Catalog.Define(keyOfText[:],
 		i18n.MessageSpec{Key: "hotkeyHint", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsHotkeyCurrent", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsHotkeySaved", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsHotkeyTaken", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsHotkeyUnsupported", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -245,6 +297,18 @@ func Supply(lang string, t Translation) {
 	s := next[lang]
 	if t.HotkeyHint != nil {
 		s.HotkeyHint = t.HotkeyHint
+	}
+	if t.SettingsHotkeyCurrent != nil {
+		s.SettingsHotkeyCurrent = t.SettingsHotkeyCurrent
+	}
+	if t.SettingsHotkeySaved != nil {
+		s.SettingsHotkeySaved = t.SettingsHotkeySaved
+	}
+	if t.SettingsHotkeyTaken != nil {
+		s.SettingsHotkeyTaken = t.SettingsHotkeyTaken
+	}
+	if t.SettingsHotkeyUnsupported != nil {
+		s.SettingsHotkeyUnsupported = t.SettingsHotkeyUnsupported
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -287,6 +351,13 @@ func MenuClear(cx *core.Scope) string { return textFor(cx, textMenuClear) }
 
 // MenuClear is the package's MenuClear in the language of msgs.
 func (msgs Messages) MenuClear() string { return msgs.text(textMenuClear) }
+
+// MenuSettings says "Settings"
+// in the language the app shows under cx.
+func MenuSettings(cx *core.Scope) string { return textFor(cx, textMenuSettings) }
+
+// MenuSettings is the package's MenuSettings in the language of msgs.
+func (msgs Messages) MenuSettings() string { return msgs.text(textMenuSettings) }
 
 // MenuQuit says "Quit"
 // in the language the app shows under cx.
@@ -399,6 +470,340 @@ func (msgs Messages) HotkeyHint(shortcut string) string {
 			return "快捷键：" + shortcut
 		}
 	}
+}
+
+// SettingsTitle says "Settings"
+// in the language the app shows under cx.
+func SettingsTitle(cx *core.Scope) string { return textFor(cx, textSettingsTitle) }
+
+// SettingsTitle is the package's SettingsTitle in the language of msgs.
+func (msgs Messages) SettingsTitle() string { return msgs.text(textSettingsTitle) }
+
+// SettingsSectionShortcut says "Global Shortcut"
+// in the language the app shows under cx.
+func SettingsSectionShortcut(cx *core.Scope) string { return textFor(cx, textSettingsSectionShortcut) }
+
+// SettingsSectionShortcut is the package's SettingsSectionShortcut in the language of msgs.
+func (msgs Messages) SettingsSectionShortcut() string { return msgs.text(textSettingsSectionShortcut) }
+
+// SettingsSectionShortcutFooter says "Toggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut."
+// in the language the app shows under cx.
+func SettingsSectionShortcutFooter(cx *core.Scope) string {
+	return textFor(cx, textSettingsSectionShortcutFooter)
+}
+
+// SettingsSectionShortcutFooter is the package's SettingsSectionShortcutFooter in the language of msgs.
+func (msgs Messages) SettingsSectionShortcutFooter() string {
+	return msgs.text(textSettingsSectionShortcutFooter)
+}
+
+// SettingsHotkeyLabel says "Toggle shortcut"
+// in the language the app shows under cx.
+func SettingsHotkeyLabel(cx *core.Scope) string { return textFor(cx, textSettingsHotkeyLabel) }
+
+// SettingsHotkeyLabel is the package's SettingsHotkeyLabel in the language of msgs.
+func (msgs Messages) SettingsHotkeyLabel() string { return msgs.text(textSettingsHotkeyLabel) }
+
+// SettingsHotkeyPlaceholder says "e.g. alt+v or ctrl+shift+k"
+// in the language the app shows under cx.
+func SettingsHotkeyPlaceholder(cx *core.Scope) string {
+	return textFor(cx, textSettingsHotkeyPlaceholder)
+}
+
+// SettingsHotkeyPlaceholder is the package's SettingsHotkeyPlaceholder in the language of msgs.
+func (msgs Messages) SettingsHotkeyPlaceholder() string {
+	return msgs.text(textSettingsHotkeyPlaceholder)
+}
+
+// SettingsHotkeyApply says "Apply"
+// in the language the app shows under cx.
+func SettingsHotkeyApply(cx *core.Scope) string { return textFor(cx, textSettingsHotkeyApply) }
+
+// SettingsHotkeyApply is the package's SettingsHotkeyApply in the language of msgs.
+func (msgs Messages) SettingsHotkeyApply() string { return msgs.text(textSettingsHotkeyApply) }
+
+// SettingsHotkeyReset says "Reset Default"
+// in the language the app shows under cx.
+func SettingsHotkeyReset(cx *core.Scope) string { return textFor(cx, textSettingsHotkeyReset) }
+
+// SettingsHotkeyReset is the package's SettingsHotkeyReset in the language of msgs.
+func (msgs Messages) SettingsHotkeyReset() string { return msgs.text(textSettingsHotkeyReset) }
+
+// SettingsHotkeyCurrent says "Active: {shortcut}"
+// in the language the app shows under cx.
+func SettingsHotkeyCurrent(cx *core.Scope, shortcut string) string {
+	return For(cx).SettingsHotkeyCurrent(shortcut)
+}
+
+// SettingsHotkeyCurrent is the package's SettingsHotkeyCurrent in the language of msgs.
+func (msgs Messages) SettingsHotkeyCurrent(shortcut string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsHotkeyCurrent(shortcut))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsHotkeyCurrent", shortcut); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsHotkeyCurrent; f != nil {
+					return f(shortcut)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsHotkeyCurrent", shortcut); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsHotkeyCurrent; f != nil {
+					return f(shortcut)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Active: " + msgs.arg(shortcut)
+		case "zh-Hans":
+			return "当前生效：" + shortcut
+		}
+	}
+}
+
+// SettingsHotkeySaved says "Shortcut updated to {shortcut}"
+// in the language the app shows under cx.
+func SettingsHotkeySaved(cx *core.Scope, shortcut string) string {
+	return For(cx).SettingsHotkeySaved(shortcut)
+}
+
+// SettingsHotkeySaved is the package's SettingsHotkeySaved in the language of msgs.
+func (msgs Messages) SettingsHotkeySaved(shortcut string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsHotkeySaved(shortcut))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsHotkeySaved", shortcut); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsHotkeySaved; f != nil {
+					return f(shortcut)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsHotkeySaved", shortcut); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsHotkeySaved; f != nil {
+					return f(shortcut)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Shortcut updated to " + msgs.arg(shortcut)
+		case "zh-Hans":
+			return "已切换为 " + shortcut
+		}
+	}
+}
+
+// SettingsHotkeyInvalid says "Enter a valid shortcut (e.g. alt+v or ctrl+shift+k)."
+// in the language the app shows under cx.
+func SettingsHotkeyInvalid(cx *core.Scope) string { return textFor(cx, textSettingsHotkeyInvalid) }
+
+// SettingsHotkeyInvalid is the package's SettingsHotkeyInvalid in the language of msgs.
+func (msgs Messages) SettingsHotkeyInvalid() string { return msgs.text(textSettingsHotkeyInvalid) }
+
+// SettingsHotkeyTaken says "{shortcut} is already in use by another app. Keeping previous shortcut."
+// in the language the app shows under cx.
+func SettingsHotkeyTaken(cx *core.Scope, shortcut string) string {
+	return For(cx).SettingsHotkeyTaken(shortcut)
+}
+
+// SettingsHotkeyTaken is the package's SettingsHotkeyTaken in the language of msgs.
+func (msgs Messages) SettingsHotkeyTaken(shortcut string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsHotkeyTaken(shortcut))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsHotkeyTaken", shortcut); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsHotkeyTaken; f != nil {
+					return f(shortcut)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsHotkeyTaken", shortcut); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsHotkeyTaken; f != nil {
+					return f(shortcut)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(shortcut) + " is already in use by another app. Keeping previous shortcut."
+		case "zh-Hans":
+			return shortcut + " 已被系统或其他应用占用，已保留原快捷键。"
+		}
+	}
+}
+
+// SettingsHotkeyUnsupported says "{shortcut} is not supported on this platform. Keeping previous shortcut."
+// in the language the app shows under cx.
+func SettingsHotkeyUnsupported(cx *core.Scope, shortcut string) string {
+	return For(cx).SettingsHotkeyUnsupported(shortcut)
+}
+
+// SettingsHotkeyUnsupported is the package's SettingsHotkeyUnsupported in the language of msgs.
+func (msgs Messages) SettingsHotkeyUnsupported(shortcut string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsHotkeyUnsupported(shortcut))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsHotkeyUnsupported", shortcut); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsHotkeyUnsupported; f != nil {
+					return f(shortcut)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsHotkeyUnsupported", shortcut); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsHotkeyUnsupported; f != nil {
+					return f(shortcut)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(shortcut) + " is not supported on this platform. Keeping previous shortcut."
+		case "zh-Hans":
+			return "当前平台不支持 " + shortcut + "，已保留原快捷键。"
+		}
+	}
+}
+
+// SettingsSectionRetention says "Clip History Retention"
+// in the language the app shows under cx.
+func SettingsSectionRetention(cx *core.Scope) string {
+	return textFor(cx, textSettingsSectionRetention)
+}
+
+// SettingsSectionRetention is the package's SettingsSectionRetention in the language of msgs.
+func (msgs Messages) SettingsSectionRetention() string {
+	return msgs.text(textSettingsSectionRetention)
+}
+
+// SettingsSectionRetentionFooter says "Changes apply immediately to unpinned Clips. Pinned Clips are always kept."
+// in the language the app shows under cx.
+func SettingsSectionRetentionFooter(cx *core.Scope) string {
+	return textFor(cx, textSettingsSectionRetentionFooter)
+}
+
+// SettingsSectionRetentionFooter is the package's SettingsSectionRetentionFooter in the language of msgs.
+func (msgs Messages) SettingsSectionRetentionFooter() string {
+	return msgs.text(textSettingsSectionRetentionFooter)
+}
+
+// SettingsMaxItemsLabel says "Max items"
+// in the language the app shows under cx.
+func SettingsMaxItemsLabel(cx *core.Scope) string { return textFor(cx, textSettingsMaxItemsLabel) }
+
+// SettingsMaxItemsLabel is the package's SettingsMaxItemsLabel in the language of msgs.
+func (msgs Messages) SettingsMaxItemsLabel() string { return msgs.text(textSettingsMaxItemsLabel) }
+
+// SettingsMaxDaysLabel says "Max days"
+// in the language the app shows under cx.
+func SettingsMaxDaysLabel(cx *core.Scope) string { return textFor(cx, textSettingsMaxDaysLabel) }
+
+// SettingsMaxDaysLabel is the package's SettingsMaxDaysLabel in the language of msgs.
+func (msgs Messages) SettingsMaxDaysLabel() string { return msgs.text(textSettingsMaxDaysLabel) }
+
+// SettingsRetentionSave says "Save"
+// in the language the app shows under cx.
+func SettingsRetentionSave(cx *core.Scope) string { return textFor(cx, textSettingsRetentionSave) }
+
+// SettingsRetentionSave is the package's SettingsRetentionSave in the language of msgs.
+func (msgs Messages) SettingsRetentionSave() string { return msgs.text(textSettingsRetentionSave) }
+
+// SettingsRetentionSaved says "Retention policy saved and applied."
+// in the language the app shows under cx.
+func SettingsRetentionSaved(cx *core.Scope) string { return textFor(cx, textSettingsRetentionSaved) }
+
+// SettingsRetentionSaved is the package's SettingsRetentionSaved in the language of msgs.
+func (msgs Messages) SettingsRetentionSaved() string { return msgs.text(textSettingsRetentionSaved) }
+
+// SettingsRetentionInvalid says "Max items and max days must be positive whole numbers."
+// in the language the app shows under cx.
+func SettingsRetentionInvalid(cx *core.Scope) string {
+	return textFor(cx, textSettingsRetentionInvalid)
+}
+
+// SettingsRetentionInvalid is the package's SettingsRetentionInvalid in the language of msgs.
+func (msgs Messages) SettingsRetentionInvalid() string {
+	return msgs.text(textSettingsRetentionInvalid)
+}
+
+// SettingsSectionSystem says "System"
+// in the language the app shows under cx.
+func SettingsSectionSystem(cx *core.Scope) string { return textFor(cx, textSettingsSectionSystem) }
+
+// SettingsSectionSystem is the package's SettingsSectionSystem in the language of msgs.
+func (msgs Messages) SettingsSectionSystem() string { return msgs.text(textSettingsSectionSystem) }
+
+// SettingsLaunchAtLoginLabel says "Launch at login"
+// in the language the app shows under cx.
+func SettingsLaunchAtLoginLabel(cx *core.Scope) string {
+	return textFor(cx, textSettingsLaunchAtLoginLabel)
+}
+
+// SettingsLaunchAtLoginLabel is the package's SettingsLaunchAtLoginLabel in the language of msgs.
+func (msgs Messages) SettingsLaunchAtLoginLabel() string {
+	return msgs.text(textSettingsLaunchAtLoginLabel)
+}
+
+// SettingsLaunchAtLoginDetail says "Start GoPaste quietly in the tray when you sign in."
+// in the language the app shows under cx.
+func SettingsLaunchAtLoginDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsLaunchAtLoginDetail)
+}
+
+// SettingsLaunchAtLoginDetail is the package's SettingsLaunchAtLoginDetail in the language of msgs.
+func (msgs Messages) SettingsLaunchAtLoginDetail() string {
+	return msgs.text(textSettingsLaunchAtLoginDetail)
 }
 
 // ActionCopy says "Copy"
