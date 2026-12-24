@@ -28,16 +28,21 @@ func WithClipboard(cb *ScopeClipboard) AppOption {
 
 // App holds GoPaste's UI state and desktop surfaces.
 type App struct {
-	svc       *clip.Service
-	clipboard *ScopeClipboard
-	watcher   *clipboardWatcher
-	media     *mediaThumbs
+	svc                *clip.Service
+	clipboard          *ScopeClipboard
+	paster             clip.Paster
+	initialAlwaysOnTop bool
+	watcher            *clipboardWatcher
+	root               *core.Scope
+	media              *mediaThumbs
 
-	clips       *core.Signal[[]clip.Clip]
-	query       *core.Signal[string]
-	kind        *core.Signal[clip.Kind]
-	selectedID  *core.Signal[string]
-	previewOpen *core.Signal[bool]
+	clips               *core.Signal[[]clip.Clip]
+	query               *core.Signal[string]
+	kind                *core.Signal[clip.Kind]
+	selectedID          *core.Signal[string]
+	previewOpen         *core.Signal[bool]
+	alwaysOnTop         *core.Signal[bool]
+	accessibilityDenied *core.Signal[bool]
 
 	mainPanel    *desktop.Window
 	previewPanel *desktop.Window
@@ -58,11 +63,14 @@ func NewApp(svc *clip.Service, opts ...AppOption) *App {
 
 // Mount attaches the tray icon, floating panels, and global shortcut to cx.
 func (a *App) Mount(cx *core.Scope) {
+	a.root = cx
 	a.clips = core.NewSignalFunc[[]clip.Clip](cx, nil, nil)
 	a.query = core.NewSignal(cx, "")
 	a.kind = core.NewSignal[clip.Kind](cx, "")
 	a.selectedID = core.NewSignal(cx, "")
 	a.previewOpen = core.NewSignal(cx, false)
+	a.alwaysOnTop = core.NewSignal(cx, a.initialAlwaysOnTop)
+	a.accessibilityDenied = core.NewSignal(cx, false)
 	a.media = newMediaThumbs(cx)
 
 	desktop.SetShutdownMode(cx, desktop.ShutdownOnExplicit)
@@ -177,20 +185,7 @@ func (a *App) handleCaptured(in clip.CaptureInput) {
 }
 
 func (a *App) copyAndHide(id string) {
-	if a.svc == nil || id == "" {
-		return
-	}
-	a.selectedID.Set(id)
-	if _, err := a.svc.Select(context.Background(), id, clip.SelectCopyOnly); err == nil {
-		a.hidePanels()
-	}
-}
-
-func (a *App) copySelectedAndHide() {
-	id := a.selectedID.GetUntracked()
-	if id != "" {
-		a.copyAndHide(id)
-	}
+	a.copyClip(id)
 }
 
 func (a *App) clearUnpinned() {
@@ -222,9 +217,17 @@ func (a *App) selectedClip() (clip.Clip, bool) {
 
 func (a *App) mainPanelView(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
+	cx.Effect(func() {
+		if a.alwaysOnTop.Get() {
+			desktop.SetWindowLevel(cx, desktop.WindowLevelFloating)
+		} else {
+			desktop.SetWindowLevel(cx, desktop.WindowLevelNormal)
+		}
+	})
 	cx.OnKey("space", a.togglePreviewPanel)
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, a.hidePanels)
-	cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyAlways}, a.copySelectedAndHide)
+	cx.OnKeyWith("enter", core.KeyOptions{When: core.KeyAlways}, a.pasteSelected)
+	cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyAlways}, a.copySelected)
 
 	hotkeyLabel := cx.KeyLabel(platform.DefaultHotKey(cx.Env().OS()))
 	if hotkeyLabel == "" {
@@ -364,8 +367,10 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 						Style:       core.Style{FontSize: 11},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 					},
+					a.autoPasteFooterActions(cx),
 				},
 			},
+			a.accessibilityBanner(cx),
 		},
 	}
 }

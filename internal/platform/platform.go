@@ -12,6 +12,9 @@ import (
 // has not been granted for synthesizing Auto-Paste keystrokes.
 var ErrAccessibilityDenied = errors.New("platform: accessibility permission denied")
 
+// AccessibilitySettingsURL opens macOS Privacy & Security → Accessibility settings.
+const AccessibilitySettingsURL = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+
 // DefaultHotKey returns GoPaste's default global hotkey for the given OS.
 func DefaultHotKey(os core.OS) string {
 	if os == core.OSMacOS {
