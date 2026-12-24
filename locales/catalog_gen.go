@@ -123,6 +123,21 @@ const (
 	textEmptyHistory
 	textNoMatches
 	textPreviewTitle
+	textPreviewClose
+	textPreviewOpenLink
+	textPreviewCopyLink
+	textPreviewZoomIn
+	textPreviewZoomOut
+	textPreviewZoomReset
+	textPreviewAudioPlay
+	textPreviewAudioPause
+	textPreviewAudioUnavailable
+	textPreviewAudioError
+	textPreviewQuickLook
+	textPreviewMetaName
+	textPreviewMetaSize
+	textPreviewMetaPath
+	textPreviewOCRLabel
 	textSettingsTitle
 	textSettingsSectionShortcut
 	textSettingsSectionShortcutFooter
@@ -226,6 +241,21 @@ var keyOfText = [numTexts]string{
 	"emptyHistory",
 	"noMatches",
 	"previewTitle",
+	"previewClose",
+	"previewOpenLink",
+	"previewCopyLink",
+	"previewZoomIn",
+	"previewZoomOut",
+	"previewZoomReset",
+	"previewAudioPlay",
+	"previewAudioPause",
+	"previewAudioUnavailable",
+	"previewAudioError",
+	"previewQuickLook",
+	"previewMetaName",
+	"previewMetaSize",
+	"previewMetaPath",
+	"previewOCRLabel",
 	"settingsTitle",
 	"settingsSectionShortcut",
 	"settingsSectionShortcutFooter",
@@ -304,27 +334,27 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteAlways on topClear UnpinnedClearSyncSettingsQuitSearch content or kind (e.g. image / text)...AllTextLinksImagesVideosAudioFilesOpenReveal in FolderCopy something to see it here.No matching clipsPreviewSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.CopyPasteKeep on topAccessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismissGitHub SyncSyncs Text, Link, and Image Clips (up to 10 MiB each) as a compacted single-commit Sync Snapshot in a private repository. Tokens and passphrases stay in the OS keychain.StatusDisconnectedSyncing…RepositoryConnect GitHubDisconnectSync NowEncrypt Sync SnapshotClient-side AES-256-GCM encryption (recommended). Turn off for plaintext JSON.Encryption passphraseEnter passphraseSavePassphrase saved to keychain.Enter an encryption passphrase or turn off encryption before syncing.Sync Snapshot up to date.Sync repository must be private to protect Clip History.Could not decrypt Sync Snapshot. Check your encryption passphrase.GitHub authorization was denied.Device code expired. Try connecting again.GitHub OAuth Client ID is not configured.Upload Source FileSource file uploaded to private repository.File exceeds the 25 MiB manual upload limit.Connect GitHub in Settings before uploading source files.MoreToggle sidebarResize sidebarClear searchPinUnpinDeleteCopyPasteCopy textClear unpinned clips?Only unpinned clips will be removed. Pinned clips will be kept.CancelClearKindSourceTimeFileTextLinkImageVideoAudioFileJust now",
+var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteAlways on topClear UnpinnedClearSyncSettingsQuitSearch content or kind (e.g. image / text)...AllTextLinksImagesVideosAudioFilesOpenReveal in FolderCopy something to see it here.No matching clipsPreviewClose previewOpen LinkCopy LinkZoom inZoom outReset zoomPlayPauseAudio playback is unavailable on this platform.Unable to play this audio file.Quick LookNameSizePathOCR TextSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.CopyPasteKeep on topAccessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismissGitHub SyncSyncs Text, Link, and Image Clips (up to 10 MiB each) as a compacted single-commit Sync Snapshot in a private repository. Tokens and passphrases stay in the OS keychain.StatusDisconnectedSyncing…RepositoryConnect GitHubDisconnectSync NowEncrypt Sync SnapshotClient-side AES-256-GCM encryption (recommended). Turn off for plaintext JSON.Encryption passphraseEnter passphraseSavePassphrase saved to keychain.Enter an encryption passphrase or turn off encryption before syncing.Sync Snapshot up to date.Sync repository must be private to protect Clip History.Could not decrypt Sync Snapshot. Check your encryption passphrase.GitHub authorization was denied.Device code expired. Try connecting again.GitHub OAuth Client ID is not configured.Upload Source FileSource file uploaded to private repository.File exceeds the 25 MiB manual upload limit.Connect GitHub in Settings before uploading source files.MoreToggle sidebarResize sidebarClear searchPinUnpinDeleteCopyPasteCopy textClear unpinned clips?Only unpinned clips will be removed. Pinned clips will be kept.CancelClearKindSourceTimeFileTextLinkImageVideoAudioFileJust now",
 	[]uint16{
 		7, 17, 12, 13, 14, 5, 4, 8, 4, 45, 3, 4, 5, 6, 6, 5,
-		5, 4, 16, 30, 17, 7, 8, 15, 91, 15, 26, 5, 13, 52, 22, 74,
-		9, 8, 4, 35, 54, 6, 15, 51, 4, 5, 11, 72, 13, 7, 11, 169,
-		6, 12, 10, 10, 14, 10, 8, 21, 78, 21, 16, 4, 29, 69, 25, 56,
-		66, 32, 42, 41, 18, 43, 44, 57, 4, 14, 14, 12, 3, 5, 6, 4,
-		5, 9, 21, 63, 6, 5, 4, 6, 4, 4, 4, 4, 5, 5, 5, 4,
-		8,
+		5, 4, 16, 30, 17, 7, 13, 9, 9, 7, 8, 10, 4, 5, 47, 31,
+		10, 4, 4, 4, 8, 8, 15, 91, 15, 26, 5, 13, 52, 22, 74, 9,
+		8, 4, 35, 54, 6, 15, 51, 4, 5, 11, 72, 13, 7, 11, 169, 6,
+		12, 10, 10, 14, 10, 8, 21, 78, 21, 16, 4, 29, 69, 25, 56, 66,
+		32, 42, 41, 18, 43, 44, 57, 4, 14, 14, 12, 3, 5, 6, 4, 5,
+		9, 21, 63, 6, 5, 4, 6, 4, 4, 4, 4, 5, 5, 5, 4, 8,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste置于顶层清空未置顶清空同步设置退出搜索内容或类型（如 图片 / image）…全部文本链接图片视频音频文件打开在文件管理器中显示复制任意内容，这里会自动记录。没有匹配的 Clip预览设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，已置顶记录不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。复制粘贴置于顶层未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭GitHub 同步将有效的 Text、Link 与 Image（单图 ≤ 10 MiB）以单提交 Sync Snapshot 形式同步至个人私有仓库，凭证与口令仅保存在系统钥匙串中。状态未连接正在同步…仓库连接 GitHub断开连接立即同步加密 Sync Snapshot默认开启客户端 AES-256-GCM 加密，关闭后使用明文 JSON 模式。加密口令输入加密口令保存加密口令已保存到系统钥匙串。请先设置加密口令，或关闭加密开关后再同步。Sync Snapshot 已同步。同步仓库必须为私有仓库，以防泄露 Clip History。无法解密 Sync Snapshot，请检查加密口令。GitHub 授权已取消。验证码已过期，请重新连接。尚未配置 GitHub OAuth Client ID。手动上传源文件源文件已上传至私有仓库。文件超过 25 MiB 上限，已拒绝上传。请先在设置中连接 GitHub 账号后再上传源文件。更多切换侧边栏调整侧边栏宽度清除搜索置顶取消置顶删除复制粘贴复制文字清空未置顶的 Clip？将仅移除未置顶的记录，Pinned Clip 会保留。取消清空类型来源时间规格TextLinkImageVideoAudioFile刚刚",
+var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste置于顶层清空未置顶清空同步设置退出搜索内容或类型（如 图片 / image）…全部文本链接图片视频音频文件打开在文件管理器中显示复制任意内容，这里会自动记录。没有匹配的 Clip预览关闭预览打开链接复制链接放大缩小重置缩放播放暂停当前平台不支持音频播放。无法播放该音频文件。快速预览文件名大小路径OCR Text设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，已置顶记录不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。复制粘贴置于顶层未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭GitHub 同步将有效的 Text、Link 与 Image（单图 ≤ 10 MiB）以单提交 Sync Snapshot 形式同步至个人私有仓库，凭证与口令仅保存在系统钥匙串中。状态未连接正在同步…仓库连接 GitHub断开连接立即同步加密 Sync Snapshot默认开启客户端 AES-256-GCM 加密，关闭后使用明文 JSON 模式。加密口令输入加密口令保存加密口令已保存到系统钥匙串。请先设置加密口令，或关闭加密开关后再同步。Sync Snapshot 已同步。同步仓库必须为私有仓库，以防泄露 Clip History。无法解密 Sync Snapshot，请检查加密口令。GitHub 授权已取消。验证码已过期，请重新连接。尚未配置 GitHub OAuth Client ID。手动上传源文件源文件已上传至私有仓库。文件超过 25 MiB 上限，已拒绝上传。请先在设置中连接 GitHub 账号后再上传源文件。更多切换侧边栏调整侧边栏宽度清除搜索置顶取消置顶删除复制粘贴复制文字清空未置顶的 Clip？将仅移除未置顶的记录，Pinned Clip 会保留。取消清空类型来源时间规格TextLinkImageVideoAudioFile刚刚",
 	[]uint16{
 		7, 17, 14, 12, 15, 6, 6, 6, 6, 48, 6, 6, 6, 6, 6, 6,
-		6, 6, 27, 45, 20, 6, 6, 15, 102, 15, 29, 6, 12, 71, 12, 77,
-		12, 12, 6, 33, 48, 6, 12, 51, 6, 6, 12, 80, 12, 6, 13, 168,
-		6, 9, 15, 6, 13, 12, 12, 20, 79, 12, 18, 6, 42, 63, 26, 64,
-		53, 25, 39, 38, 21, 36, 47, 62, 6, 15, 21, 12, 6, 12, 6, 6,
-		6, 12, 26, 57, 6, 6, 6, 6, 6, 6, 4, 4, 5, 5, 5, 4,
-		6,
+		6, 6, 27, 45, 20, 6, 12, 12, 12, 6, 6, 12, 6, 6, 36, 30,
+		12, 9, 6, 6, 8, 6, 15, 102, 15, 29, 6, 12, 71, 12, 77, 12,
+		12, 6, 33, 48, 6, 12, 51, 6, 6, 12, 80, 12, 6, 13, 168, 6,
+		9, 15, 6, 13, 12, 12, 20, 79, 12, 18, 6, 42, 63, 26, 64, 53,
+		25, 39, 38, 21, 36, 47, 62, 6, 15, 21, 12, 6, 12, 6, 6, 6,
+		12, 26, 57, 6, 6, 6, 6, 6, 6, 4, 4, 5, 5, 5, 4, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -649,6 +679,111 @@ func PreviewTitle(cx *core.Scope) string { return textFor(cx, textPreviewTitle) 
 
 // PreviewTitle is the package's PreviewTitle in the language of msgs.
 func (msgs Messages) PreviewTitle() string { return msgs.text(textPreviewTitle) }
+
+// PreviewClose says "Close preview"
+// in the language the app shows under cx.
+func PreviewClose(cx *core.Scope) string { return textFor(cx, textPreviewClose) }
+
+// PreviewClose is the package's PreviewClose in the language of msgs.
+func (msgs Messages) PreviewClose() string { return msgs.text(textPreviewClose) }
+
+// PreviewOpenLink says "Open Link"
+// in the language the app shows under cx.
+func PreviewOpenLink(cx *core.Scope) string { return textFor(cx, textPreviewOpenLink) }
+
+// PreviewOpenLink is the package's PreviewOpenLink in the language of msgs.
+func (msgs Messages) PreviewOpenLink() string { return msgs.text(textPreviewOpenLink) }
+
+// PreviewCopyLink says "Copy Link"
+// in the language the app shows under cx.
+func PreviewCopyLink(cx *core.Scope) string { return textFor(cx, textPreviewCopyLink) }
+
+// PreviewCopyLink is the package's PreviewCopyLink in the language of msgs.
+func (msgs Messages) PreviewCopyLink() string { return msgs.text(textPreviewCopyLink) }
+
+// PreviewZoomIn says "Zoom in"
+// in the language the app shows under cx.
+func PreviewZoomIn(cx *core.Scope) string { return textFor(cx, textPreviewZoomIn) }
+
+// PreviewZoomIn is the package's PreviewZoomIn in the language of msgs.
+func (msgs Messages) PreviewZoomIn() string { return msgs.text(textPreviewZoomIn) }
+
+// PreviewZoomOut says "Zoom out"
+// in the language the app shows under cx.
+func PreviewZoomOut(cx *core.Scope) string { return textFor(cx, textPreviewZoomOut) }
+
+// PreviewZoomOut is the package's PreviewZoomOut in the language of msgs.
+func (msgs Messages) PreviewZoomOut() string { return msgs.text(textPreviewZoomOut) }
+
+// PreviewZoomReset says "Reset zoom"
+// in the language the app shows under cx.
+func PreviewZoomReset(cx *core.Scope) string { return textFor(cx, textPreviewZoomReset) }
+
+// PreviewZoomReset is the package's PreviewZoomReset in the language of msgs.
+func (msgs Messages) PreviewZoomReset() string { return msgs.text(textPreviewZoomReset) }
+
+// PreviewAudioPlay says "Play"
+// in the language the app shows under cx.
+func PreviewAudioPlay(cx *core.Scope) string { return textFor(cx, textPreviewAudioPlay) }
+
+// PreviewAudioPlay is the package's PreviewAudioPlay in the language of msgs.
+func (msgs Messages) PreviewAudioPlay() string { return msgs.text(textPreviewAudioPlay) }
+
+// PreviewAudioPause says "Pause"
+// in the language the app shows under cx.
+func PreviewAudioPause(cx *core.Scope) string { return textFor(cx, textPreviewAudioPause) }
+
+// PreviewAudioPause is the package's PreviewAudioPause in the language of msgs.
+func (msgs Messages) PreviewAudioPause() string { return msgs.text(textPreviewAudioPause) }
+
+// PreviewAudioUnavailable says "Audio playback is unavailable on this platform."
+// in the language the app shows under cx.
+func PreviewAudioUnavailable(cx *core.Scope) string { return textFor(cx, textPreviewAudioUnavailable) }
+
+// PreviewAudioUnavailable is the package's PreviewAudioUnavailable in the language of msgs.
+func (msgs Messages) PreviewAudioUnavailable() string { return msgs.text(textPreviewAudioUnavailable) }
+
+// PreviewAudioError says "Unable to play this audio file."
+// in the language the app shows under cx.
+func PreviewAudioError(cx *core.Scope) string { return textFor(cx, textPreviewAudioError) }
+
+// PreviewAudioError is the package's PreviewAudioError in the language of msgs.
+func (msgs Messages) PreviewAudioError() string { return msgs.text(textPreviewAudioError) }
+
+// PreviewQuickLook says "Quick Look"
+// in the language the app shows under cx.
+func PreviewQuickLook(cx *core.Scope) string { return textFor(cx, textPreviewQuickLook) }
+
+// PreviewQuickLook is the package's PreviewQuickLook in the language of msgs.
+func (msgs Messages) PreviewQuickLook() string { return msgs.text(textPreviewQuickLook) }
+
+// PreviewMetaName says "Name"
+// in the language the app shows under cx.
+func PreviewMetaName(cx *core.Scope) string { return textFor(cx, textPreviewMetaName) }
+
+// PreviewMetaName is the package's PreviewMetaName in the language of msgs.
+func (msgs Messages) PreviewMetaName() string { return msgs.text(textPreviewMetaName) }
+
+// PreviewMetaSize says "Size"
+// in the language the app shows under cx.
+func PreviewMetaSize(cx *core.Scope) string { return textFor(cx, textPreviewMetaSize) }
+
+// PreviewMetaSize is the package's PreviewMetaSize in the language of msgs.
+func (msgs Messages) PreviewMetaSize() string { return msgs.text(textPreviewMetaSize) }
+
+// PreviewMetaPath says "Path"
+// in the language the app shows under cx.
+func PreviewMetaPath(cx *core.Scope) string { return textFor(cx, textPreviewMetaPath) }
+
+// PreviewMetaPath is the package's PreviewMetaPath in the language of msgs.
+func (msgs Messages) PreviewMetaPath() string { return msgs.text(textPreviewMetaPath) }
+
+// PreviewOCRLabel says "OCR Text"
+// in the language the app shows under cx.
+func PreviewOCRLabel(cx *core.Scope) string { return textFor(cx, textPreviewOCRLabel) }
+
+// PreviewOCRLabel is the package's PreviewOCRLabel in the language of msgs.
+func (msgs Messages) PreviewOCRLabel() string { return msgs.text(textPreviewOCRLabel) }
 
 // HotkeyHint says "Shortcut: {shortcut}"
 // in the language the app shows under cx.

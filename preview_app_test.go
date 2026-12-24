@@ -1,0 +1,477 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+
+	"gopaste/internal/domain/clip"
+	"gopaste/internal/storage/bbolt"
+	"gopaste/internal/sync/github"
+	"gopaste/internal/ui"
+)
+
+func openPreviewForLatestClip(t *testing.T, app *nsgotest.App) (*nsgotest.Surface, *nsgotest.Surface) {
+	t.Helper()
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+	// V3 shell auto-focuses search-input on show; navigating moves focus to the panel
+	// so Space toggles Preview Panel instead of typing into the search field.
+	panel.Key("down")
+	panel.Key("up")
+	panel.Key("space")
+	preview := app.Surface("id:preview-panel")
+	if !preview.Exists("id:preview-panel") {
+		t.Fatal("expected preview panel surface after pressing space")
+	}
+	if got := lastWindowAction(preview.Window()); got != nsgotest.WindowShow && got != nsgotest.WindowOrderFront {
+		t.Fatalf("expected preview panel shown after space, got %q", got)
+	}
+	return panel, preview
+}
+
+func TestPreviewPanelSpaceAndEscapePreserveSelectionAndMainPanel(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
+
+	simulateCopy(app, "first note")
+	app.Advance(time.Second)
+	simulateCopy(app, "second note")
+
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+
+	// Typing a space in search-input must NOT toggle the Preview Panel.
+	panel.Type("id:search-input", "second ")
+	if got := panel.Find("id:search-input").Text; got != "second " {
+		t.Fatalf("search-input text = %q, want %q", got, "second ")
+	}
+	for _, s := range app.Surfaces() {
+		if s.Exists("id:preview-panel") {
+			reqs := s.Window()
+			if len(reqs) > 0 && reqs[len(reqs)-1].Action != nsgotest.WindowHide {
+				t.Fatalf("typing space inside search-input should not open preview panel, got %+v", reqs)
+			}
+		}
+	}
+
+	// Re-open the panel in a fresh state (search-input not focused) so Space toggles preview.
+	app2 := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
+	simulateCopy(app2, "first note")
+	app2.Advance(time.Second)
+	simulateCopy(app2, "second note")
+
+	app2.HotKey("alt+v")
+	panel = app2.Surface("id:main-panel")
+	panel.Key("down")
+	panel.Key("up")
+
+	// Space opens Preview Panel.
+	panel.Key("space")
+	preview := app2.Surface("id:preview-panel")
+	if got := lastWindowAction(preview.Window()); got != nsgotest.WindowShow && got != nsgotest.WindowOrderFront {
+		t.Fatalf("expected preview panel shown after space, got %q", got)
+	}
+	if !preview.Exists("text:second note") {
+		t.Fatal("expected preview panel to show selected clip 'second note'")
+	}
+
+	// App blur hides both panels when alwaysOnTop is off; keep preview focused and verify
+	// Space inside Preview Panel closes only Preview Panel, keeping mainPanel visible.
+	preview.Key("space")
+	if got := lastWindowAction(preview.Window()); got != nsgotest.WindowHide {
+		t.Fatalf("expected preview panel hidden after second space, got %q", got)
+	}
+	if got := lastWindowAction(panel.Window()); got == nsgotest.WindowHide {
+		t.Fatal("closing preview panel with space must not hide main panel")
+	}
+
+	// Re-open and close with Escape.
+	panel.Key("space")
+	preview = app2.Surface("id:preview-panel")
+	if got := lastWindowAction(preview.Window()); got != nsgotest.WindowShow && got != nsgotest.WindowOrderFront {
+		t.Fatalf("expected preview panel shown again after space, got %q", got)
+	}
+	preview.Key("escape")
+	if got := lastWindowAction(preview.Window()); got != nsgotest.WindowHide {
+		t.Fatalf("expected preview panel hidden after escape, got %q", got)
+	}
+	if got := lastWindowAction(panel.Window()); got == nsgotest.WindowHide {
+		t.Fatal("closing preview panel with escape must not hide main panel")
+	}
+
+	// Confirm the originally selected clip ('second note') is still selected.
+	app2.Clipboard = "sentinel"
+	panel.Key("shift+enter")
+	if app2.Clipboard != "second note" {
+		t.Fatalf("after closing preview panel, selected clip clipboard = %q, want %q", app2.Clipboard, "second note")
+	}
+}
+
+func TestPreviewPanelTextAndLinkActions(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	t.Run("text renders full scrollable content and copy button", func(t *testing.T) {
+		app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
+		longText := "Line 1: hello preview\nLine 2: full scrollable text reading experience.\nLine 3: end of clip."
+		simulateCopy(app, longText)
+
+		_, preview := openPreviewForLatestClip(t, app)
+		if !preview.Exists("id:preview-text") {
+			t.Fatal("expected scrollable preview-text element")
+		}
+		if got := preview.Find("id:preview-text").Text; got != longText {
+			t.Fatalf("preview-text = %q, want %q", got, longText)
+		}
+		if !preview.Exists("id:preview-copy-text") {
+			t.Fatal("expected preview-copy-text button")
+		}
+
+		// Overwrite clipboard with sensitive text so copy button write-back is observable.
+		simulateCopy(app, "secret-overwrite", core.ClipboardItem{
+			Representations: []core.ClipboardRepresentation{
+				{Type: "text/plain", Data: []byte("secret-overwrite")},
+				{Type: "ExcludeClipboardContentFromMonitorProcessing"},
+			},
+		})
+		preview.Press("id:preview-copy-text")
+		if app.Clipboard != longText {
+			t.Fatalf("after preview-copy-text clipboard = %q, want %q", app.Clipboard, longText)
+		}
+	})
+
+	t.Run("link renders clickable ui.Link, open link, and copy link", func(t *testing.T) {
+		app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
+		const targetURL = "https://nsgo.dev/docs/getting-started"
+		simulateCopy(app, targetURL)
+
+		_, preview := openPreviewForLatestClip(t, app)
+		if !preview.Exists("id:preview-link") {
+			t.Fatal("expected clickable ui.Link with id preview-link")
+		}
+		preview.Press("id:preview-link")
+		if len(app.OpenedURLs) != 1 || app.OpenedURLs[0] != targetURL {
+			t.Fatalf("after pressing preview-link OpenedURLs = %v, want [%s]", app.OpenedURLs, targetURL)
+		}
+
+		preview.Press("id:preview-open-link")
+		if len(app.OpenedURLs) != 2 || app.OpenedURLs[1] != targetURL {
+			t.Fatalf("after pressing preview-open-link OpenedURLs = %v, want 2nd=%s", app.OpenedURLs, targetURL)
+		}
+
+		simulateCopy(app, "secret-overwrite", core.ClipboardItem{
+			Representations: []core.ClipboardRepresentation{
+				{Type: "text/plain", Data: []byte("secret-overwrite")},
+				{Type: "ExcludeClipboardContentFromMonitorProcessing"},
+			},
+		})
+		preview.Press("id:preview-copy-link")
+		if app.Clipboard != targetURL {
+			t.Fatalf("after preview-copy-link clipboard = %q, want %q", app.Clipboard, targetURL)
+		}
+	})
+}
+
+func TestPreviewPanelImageZoomAndOCRCard(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	dataDir := t.TempDir()
+	app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
+
+	img := makeTestPNG(t, 40, 120, 200)
+	simulateImageCopy(app, img)
+
+	_, preview := openPreviewForLatestClip(t, app)
+	if !preview.Exists("id:preview-image") {
+		t.Fatal("expected preview-image element for image clip")
+	}
+	if got := preview.Find("id:preview-zoom-level").Text; got != "100%" {
+		t.Fatalf("initial preview-zoom-level = %q, want 100%%", got)
+	}
+
+	preview.Press("id:preview-zoom-in")
+	if got := preview.Find("id:preview-zoom-level").Text; got != "150%" {
+		t.Fatalf("after zoom-in preview-zoom-level = %q, want 150%%", got)
+	}
+	preview.Press("id:preview-zoom-in")
+	if got := preview.Find("id:preview-zoom-level").Text; got != "200%" {
+		t.Fatalf("after 2nd zoom-in preview-zoom-level = %q, want 200%%", got)
+	}
+
+	preview.Press("id:preview-zoom-out")
+	if got := preview.Find("id:preview-zoom-level").Text; got != "150%" {
+		t.Fatalf("after zoom-out preview-zoom-level = %q, want 150%%", got)
+	}
+
+	preview.Press("id:preview-zoom-reset")
+	if got := preview.Find("id:preview-zoom-level").Text; got != "100%" {
+		t.Fatalf("after zoom-reset preview-zoom-level = %q, want 100%%", got)
+	}
+
+	// Zoom out below 100%.
+	preview.Press("id:preview-zoom-out")
+	if got := preview.Find("id:preview-zoom-level").Text; got != "75%" {
+		t.Fatalf("after zoom-out from 100%% preview-zoom-level = %q, want 75%%", got)
+	}
+
+	// Without OCR text, the OCR card seam is hidden.
+	if preview.Exists("id:preview-ocr-card") {
+		t.Fatal("expected preview-ocr-card hidden when clip has no OCR text")
+	}
+
+	// Verify OCR card seam renders and copies text when OCRText is populated.
+	ocrDataDir := t.TempDir()
+	store, err := bbolt.Open(ocrDataDir)
+	if err != nil {
+		t.Fatalf("bbolt.Open: %v", err)
+	}
+	ocrImg := makeTestPNG(t, 10, 20, 30)
+	ocrHash := clip.ComputeHash(clip.KindImage, ocrImg)
+	mediaPath, err := store.SaveMedia(ocrHash, ocrImg)
+	if err != nil {
+		_ = store.Close()
+		t.Fatalf("SaveMedia: %v", err)
+	}
+	now := time.Now()
+	if err := store.Save(context.Background(), clip.Clip{
+		ID:        "img-ocr-1",
+		Kind:      clip.KindImage,
+		Hash:      ocrHash,
+		MediaPath: mediaPath,
+		OCRText:   "Invoice #2026-042",
+		CreatedAt: now,
+		UpdatedAt: now,
+	}); err != nil {
+		_ = store.Close()
+		t.Fatalf("store.Save: %v", err)
+	}
+	_ = store.Close()
+
+	ocrApp := nsgotest.StartApp(t, appWithDataDir(ocrDataDir), desktopEnv(core.OSWindows))
+	_, ocrPreview := openPreviewForLatestClip(t, ocrApp)
+	if !ocrPreview.Exists("id:preview-ocr-card") {
+		t.Fatal("expected preview-ocr-card when OCRText is populated")
+	}
+	if got := ocrPreview.Find("id:preview-ocr-text").Text; got != "Invoice #2026-042" {
+		t.Fatalf("preview-ocr-text = %q, want %q", got, "Invoice #2026-042")
+	}
+	ocrApp.Clipboard = "before"
+	ocrPreview.Press("id:preview-ocr-copy")
+	if ocrApp.Clipboard != "Invoice #2026-042" {
+		t.Fatalf("after preview-ocr-copy clipboard = %q, want %q", ocrApp.Clipboard, "Invoice #2026-042")
+	}
+}
+
+func TestPreviewPanelVideoAndAudioPlayback(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	srcDir := t.TempDir()
+	videoPath := filepath.Join(srcDir, "clip.mp4")
+	audioPath := filepath.Join(srcDir, "memo.mp3")
+	if err := os.WriteFile(videoPath, make([]byte, 2048), 0o600); err != nil {
+		t.Fatalf("write video: %v", err)
+	}
+	if err := os.WriteFile(audioPath, make([]byte, 1536), 0o600); err != nil {
+		t.Fatalf("write audio: %v", err)
+	}
+
+	t.Run("video renders native core.Video with controls, metadata, and actions", func(t *testing.T) {
+		app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
+		simulateFilesCopy(app, []string{videoPath})
+
+		_, preview := openPreviewForLatestClip(t, app)
+		if !preview.Exists("id:preview-video") {
+			t.Fatal("expected preview-video element for video clip")
+		}
+		if got := preview.Find("id:preview-file-name").Text; got != "clip.mp4" {
+			t.Fatalf("preview-file-name = %q, want clip.mp4", got)
+		}
+		if got := preview.Find("id:preview-file-size").Text; got != "2.0 KB" {
+			t.Fatalf("preview-file-size = %q, want 2.0 KB", got)
+		}
+		if got := preview.Find("id:preview-file-path").Text; got != videoPath {
+			t.Fatalf("preview-file-path = %q, want %q", got, videoPath)
+		}
+		if !preview.Exists("id:action-open-file") || !preview.Exists("id:action-reveal-file") {
+			t.Fatal("expected open and reveal buttons for video clip")
+		}
+	})
+
+	t.Run("audio renders play/pause, time, metadata, and closes player on hide", func(t *testing.T) {
+		audioEnv := nsgotest.Environment(core.Environment{
+			OS:     core.OSWindows,
+			Idiom:  core.IdiomDesktop,
+			Locale: "en-US",
+			Audio:  true,
+		})
+		app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), audioEnv)
+		app.AudioDurations = map[string]time.Duration{
+			audioPath: 95 * time.Second, // 1:35
+		}
+		simulateFilesCopy(app, []string{audioPath})
+
+		_, preview := openPreviewForLatestClip(t, app)
+		if !preview.Exists("id:preview-audio-toggle") {
+			t.Fatal("expected preview-audio-toggle button for audio clip")
+		}
+		if !preview.Exists("id:preview-audio-time") {
+			t.Fatal("expected preview-audio-time readout for audio clip")
+		}
+		if got := preview.Find("id:preview-file-name").Text; got != "memo.mp3" {
+			t.Fatalf("preview-file-name = %q, want memo.mp3", got)
+		}
+		if got := preview.Find("id:preview-file-size").Text; got != "1.5 KB" {
+			t.Fatalf("preview-file-size = %q, want 1.5 KB", got)
+		}
+		if !preview.Exists("id:action-open-file") || !preview.Exists("id:action-reveal-file") {
+			t.Fatal("expected open and reveal buttons for audio clip")
+		}
+
+		// Start playback -> player created and playing.
+		preview.Press("id:preview-audio-toggle")
+		app.Settle()
+		if len(app.Players) != 1 {
+			t.Fatalf("expected 1 audio player, got %d", len(app.Players))
+		}
+		if !app.Players[0].Playing {
+			errMsg := ""
+			if preview.Exists("id:preview-audio-error") {
+				errMsg = preview.Find("id:preview-audio-error").Text
+			}
+			t.Fatalf("expected audio player to be playing after pressing toggle (src=%q cmds=%v err=%q)", app.Players[0].Source.URI, app.Players[0].Commands, errMsg)
+		}
+		app.Advance(300 * time.Millisecond)
+		if got := preview.Find("id:preview-audio-time").Text; got != "0:00 / 1:35" {
+			// Accept small progress tick from Advance as long as total duration is 1:35.
+			if len(got) < len("/ 1:35") || got[len(got)-6:] != "/ 1:35" {
+				t.Fatalf("preview-audio-time = %q, want suffix '/ 1:35'", got)
+			}
+		}
+
+		// Pause playback.
+		preview.Press("id:preview-audio-toggle")
+		app.Settle()
+		if app.Players[0].Playing {
+			t.Fatal("expected audio player paused after second toggle")
+		}
+
+		// Closing preview panel disposes the scoped audio player cleanly.
+		preview.Key("escape")
+		app.Settle()
+		if !app.Players[0].Closed {
+			t.Fatal("expected audio player Closed=true after closing preview panel")
+		}
+	})
+
+	t.Run("audio shows fallback error when platform cannot play audio", func(t *testing.T) {
+		noAudioEnv := nsgotest.Environment(core.Environment{
+			OS:     core.OSWindows,
+			Idiom:  core.IdiomDesktop,
+			Locale: "en-US",
+			Audio:  false,
+		})
+		app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), noAudioEnv)
+		simulateFilesCopy(app, []string{audioPath})
+
+		_, preview := openPreviewForLatestClip(t, app)
+		if !preview.Exists("id:preview-audio-error") {
+			t.Fatal("expected preview-audio-error fallback when CanPlayAudio is false")
+		}
+	})
+}
+
+func TestPreviewPanelFileMetadataOpenRevealAndQuickLook(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	srcDir := t.TempDir()
+	filePath := filepath.Join(srcDir, "architecture.pdf")
+	if err := os.WriteFile(filePath, make([]byte, 3072), 0o600); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	t.Run("hides quick look button when unavailable", func(t *testing.T) {
+		app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
+		simulateFilesCopy(app, []string{filePath})
+
+		_, preview := openPreviewForLatestClip(t, app)
+		if got := preview.Find("id:preview-file-name").Text; got != "architecture.pdf" {
+			t.Fatalf("preview-file-name = %q, want architecture.pdf", got)
+		}
+		if got := preview.Find("id:preview-file-size").Text; got != "3.0 KB" {
+			t.Fatalf("preview-file-size = %q, want 3.0 KB", got)
+		}
+		if got := preview.Find("id:preview-file-path").Text; got != filePath {
+			t.Fatalf("preview-file-path = %q, want %q", got, filePath)
+		}
+		if !preview.Exists("id:action-open-file") || !preview.Exists("id:action-reveal-file") {
+			t.Fatal("expected open and reveal controls for file clip")
+		}
+		if preview.Exists("id:action-quick-look") {
+			t.Fatal("expected action-quick-look hidden when CanQuickLook is false")
+		}
+	})
+
+	t.Run("shows and invokes quick look, open, and reveal when supported", func(t *testing.T) {
+		var quickLookPaths []string
+		dataDir := t.TempDir()
+		startApp := func(cx *core.Scope) {
+			store, err := bbolt.Open(dataDir)
+			if err != nil {
+				panic(err)
+			}
+			cx.Cleanup(func() { _ = store.Close() })
+			cb := ui.NewClipboard(cx)
+			svc := clip.NewService(clip.ServiceOptions{
+				Store:     store,
+				Clipboard: cb,
+				Syncer:    github.NewSyncer(nil),
+				Policy:    clip.DefaultRetentionPolicy(),
+				Now:       cx.WallTime,
+			})
+			ui.NewApp(
+				svc,
+				ui.WithClipboard(cb),
+				ui.WithSettingsStore(store),
+				ui.WithQuickLookFunc(func(_ *core.Scope, path string) bool {
+					quickLookPaths = append(quickLookPaths, path)
+					return true
+				}),
+			).Mount(cx)
+		}
+
+		app := nsgotest.StartApp(t, startApp, desktopEnv(core.OSMacOS))
+		simulateFilesCopy(app, []string{filePath})
+
+		app.HotKey("ctrl+v")
+		panel := app.Surface("id:main-panel")
+		panel.Key("down")
+		panel.Key("up")
+		panel.Key("space")
+		preview := app.Surface("id:preview-panel")
+		if got := lastWindowAction(preview.Window()); got != nsgotest.WindowShow && got != nsgotest.WindowOrderFront {
+			t.Fatalf("expected preview panel shown after space, got %q", got)
+		}
+
+		if !preview.Exists("id:action-quick-look") {
+			t.Fatal("expected action-quick-look button when Quick Look is supported")
+		}
+		preview.Press("id:action-quick-look")
+		if len(quickLookPaths) != 1 || quickLookPaths[0] != filePath {
+			t.Fatalf("quickLookPaths = %v, want [%s]", quickLookPaths, filePath)
+		}
+		preview.Press("id:action-open-file")
+		if len(app.OpenedFiles) != 1 || app.OpenedFiles[0].Path != filePath {
+			t.Fatalf("OpenedFiles = %+v, want path %s", app.OpenedFiles, filePath)
+		}
+		preview.Press("id:action-reveal-file")
+		if len(app.RevealedFiles) != 1 || app.RevealedFiles[0] != filePath {
+			t.Fatalf("RevealedFiles = %+v, want [%s]", app.RevealedFiles, filePath)
+		}
+	})
+}

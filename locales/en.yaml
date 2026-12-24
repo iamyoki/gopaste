@@ -20,6 +20,21 @@ actionRevealFile: Reveal in Folder
 emptyHistory: Copy something to see it here.
 noMatches: No matching clips
 previewTitle: Preview
+previewClose: Close preview
+previewOpenLink: Open Link
+previewCopyLink: Copy Link
+previewZoomIn: Zoom in
+previewZoomOut: Zoom out
+previewZoomReset: Reset zoom
+previewAudioPlay: Play
+previewAudioPause: Pause
+previewAudioUnavailable: Audio playback is unavailable on this platform.
+previewAudioError: Unable to play this audio file.
+previewQuickLook: Quick Look
+previewMetaName: Name
+previewMetaSize: Size
+previewMetaPath: Path
+previewOCRLabel: OCR Text
 hotkeyHint: "Shortcut: {shortcut}"
 settingsTitle: Settings
 settingsSectionShortcut: Global Shortcut
