@@ -120,9 +120,9 @@ var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteClear UnpinnedQ
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste清空未置顶退出搜索剪贴内容与图片文字…全部文本链接图片视频文件复制任意内容，这里会自动记录。预览",
+var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste清空未置顶退出搜索剪贴内容与 OCR Text…全部文本链接图片视频文件复制任意内容，这里会自动记录。预览",
 	[]uint16{
-		7, 17, 14, 15, 6, 36, 6, 6, 6, 6, 6, 6, 45, 6,
+		7, 17, 14, 15, 6, 33, 6, 6, 6, 6, 6, 6, 45, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a

@@ -3,7 +3,7 @@ trayTooltip: GoPaste 剪贴板
 menuShow: 打开 GoPaste
 menuClear: 清空未置顶
 menuQuit: 退出
-searchPlaceholder: 搜索剪贴内容与图片文字…
+searchPlaceholder: 搜索剪贴内容与 OCR Text…
 filterAll: 全部
 filterText: 文本
 filterLink: 链接

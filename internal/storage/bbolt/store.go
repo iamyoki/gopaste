@@ -3,7 +3,7 @@
 //
 // On-disk layout under dataDir:
 //   - gopaste.db   (bbolt buckets: "clips" keyed by ID, "hashes" hash->ID index, "meta" for schema version)
-//   - media/       (content-addressed image blobs keyed by SHA-256 hash)
+//   - media/       (planned for content-addressed image blobs keyed by SHA-256 hash)
 package bbolt
 
 import (
@@ -284,10 +284,7 @@ func (s *Store) List(ctx context.Context, filter clip.Filter) ([]clip.Clip, erro
 		if out[i].Pinned != out[j].Pinned {
 			return out[i].Pinned
 		}
-		if !out[i].UpdatedAt.Equal(out[j].UpdatedAt) {
-			return out[i].UpdatedAt.After(out[j].UpdatedAt)
-		}
-		return out[i].ID < out[j].ID
+		return clipUpdatedDesc(out[i].UpdatedAt, out[i].ID, out[j].UpdatedAt, out[j].ID)
 	})
 	return out, nil
 }
@@ -312,18 +309,37 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 		if err := json.Unmarshal(raw, &rec); err != nil {
 			return fmt.Errorf("bbolt: unmarshal clip: %w", err)
 		}
-		if rec.Hash != "" && string(hashes.Get([]byte(rec.Hash))) == id {
-			if err := hashes.Delete([]byte(rec.Hash)); err != nil {
-				return err
-			}
-		}
-		return clips.Delete(idKey)
+		return deleteKeyPair(clips, hashes, newKeyPair(idKey, rec.Hash))
 	})
 }
 
 type keyPair struct {
 	id   []byte
 	hash []byte
+}
+
+func newKeyPair(id []byte, hash string) keyPair {
+	kp := keyPair{id: append([]byte(nil), id...)}
+	if hash != "" {
+		kp.hash = []byte(hash)
+	}
+	return kp
+}
+
+func deleteKeyPair(clips, hashes *bolt.Bucket, kp keyPair) error {
+	if len(kp.hash) > 0 && string(hashes.Get(kp.hash)) == string(kp.id) {
+		if err := hashes.Delete(kp.hash); err != nil {
+			return err
+		}
+	}
+	return clips.Delete(kp.id)
+}
+
+func clipUpdatedDesc(atA time.Time, idA string, atB time.Time, idB string) bool {
+	if !atA.Equal(atB) {
+		return atA.After(atB)
+	}
+	return idA < idB
 }
 
 func (s *Store) ClearUnpinned(ctx context.Context) (int, error) {
@@ -347,24 +363,14 @@ func (s *Store) ClearUnpinned(ctx context.Context) (int, error) {
 			if rec.Pinned {
 				return nil
 			}
-			idCopy := append([]byte(nil), k...)
-			var hashCopy []byte
-			if rec.Hash != "" {
-				hashCopy = []byte(rec.Hash)
-			}
-			toDelete = append(toDelete, keyPair{id: idCopy, hash: hashCopy})
+			toDelete = append(toDelete, newKeyPair(k, rec.Hash))
 			return nil
 		})
 		if err != nil {
 			return err
 		}
 		for _, kp := range toDelete {
-			if len(kp.hash) > 0 && string(hashes.Get(kp.hash)) == string(kp.id) {
-				if err := hashes.Delete(kp.hash); err != nil {
-					return err
-				}
-			}
-			if err := clips.Delete(kp.id); err != nil {
+			if err := deleteKeyPair(clips, hashes, kp); err != nil {
 				return err
 			}
 		}
@@ -400,12 +406,7 @@ func (s *Store) Prune(ctx context.Context, policy clip.RetentionPolicy, now time
 				return nil
 			}
 			if policy.MaxAge > 0 && now.Sub(rec.UpdatedAt) > policy.MaxAge {
-				idCopy := append([]byte(nil), k...)
-				var hashCopy []byte
-				if rec.Hash != "" {
-					hashCopy = []byte(rec.Hash)
-				}
-				toDelete = append(toDelete, keyPair{id: idCopy, hash: hashCopy})
+				toDelete = append(toDelete, newKeyPair(k, rec.Hash))
 				return nil
 			}
 			unpinned = append(unpinned, rec)
@@ -416,26 +417,14 @@ func (s *Store) Prune(ctx context.Context, policy clip.RetentionPolicy, now time
 		}
 		if policy.MaxItems > 0 && len(unpinned) > policy.MaxItems {
 			sort.Slice(unpinned, func(i, j int) bool {
-				if !unpinned[i].UpdatedAt.Equal(unpinned[j].UpdatedAt) {
-					return unpinned[i].UpdatedAt.After(unpinned[j].UpdatedAt)
-				}
-				return unpinned[i].ID < unpinned[j].ID
+				return clipUpdatedDesc(unpinned[i].UpdatedAt, unpinned[i].ID, unpinned[j].UpdatedAt, unpinned[j].ID)
 			})
 			for _, rec := range unpinned[policy.MaxItems:] {
-				var hashCopy []byte
-				if rec.Hash != "" {
-					hashCopy = []byte(rec.Hash)
-				}
-				toDelete = append(toDelete, keyPair{id: []byte(rec.ID), hash: hashCopy})
+				toDelete = append(toDelete, newKeyPair([]byte(rec.ID), rec.Hash))
 			}
 		}
 		for _, kp := range toDelete {
-			if len(kp.hash) > 0 && string(hashes.Get(kp.hash)) == string(kp.id) {
-				if err := hashes.Delete(kp.hash); err != nil {
-					return err
-				}
-			}
-			if err := clips.Delete(kp.id); err != nil {
+			if err := deleteKeyPair(clips, hashes, kp); err != nil {
 				return err
 			}
 		}

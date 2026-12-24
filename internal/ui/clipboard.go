@@ -28,49 +28,33 @@ func (c *ScopeClipboard) setOnSelfWrite(fn func()) {
 	c.onSelfWrite = fn
 }
 
-// WriteText writes text to the System Clipboard.
-func (c *ScopeClipboard) WriteText(ctx context.Context, text string) error {
+func (c *ScopeClipboard) write(ctx context.Context, fn func(*core.Scope)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if c.cx == nil {
 		return nil
 	}
-	c.cx.SetClipboard(text)
+	fn(c.cx)
 	if c.onSelfWrite != nil {
 		c.onSelfWrite()
 	}
 	return nil
+}
+
+// WriteText writes text to the System Clipboard.
+func (c *ScopeClipboard) WriteText(ctx context.Context, text string) error {
+	return c.write(ctx, func(cx *core.Scope) { cx.SetClipboard(text) })
 }
 
 // WriteImage writes encoded image bytes to the System Clipboard.
 func (c *ScopeClipboard) WriteImage(ctx context.Context, data []byte) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if c.cx == nil {
-		return nil
-	}
-	c.cx.SetClipboardImage(data)
-	if c.onSelfWrite != nil {
-		c.onSelfWrite()
-	}
-	return nil
+	return c.write(ctx, func(cx *core.Scope) { cx.SetClipboardImage(data) })
 }
 
 // WriteFiles writes local file paths to the System Clipboard.
 func (c *ScopeClipboard) WriteFiles(ctx context.Context, paths []string) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if c.cx == nil {
-		return nil
-	}
-	c.cx.WriteClipboardFiles(paths)
-	if c.onSelfWrite != nil {
-		c.onSelfWrite()
-	}
-	return nil
+	return c.write(ctx, func(cx *core.Scope) { cx.WriteClipboardFiles(paths) })
 }
 
 var presenceSensitiveFormats = []string{
@@ -117,8 +101,9 @@ func isSensitiveClipboardItems(items []core.ClipboardItem) bool {
 			if isPresenceSensitiveFormat(rep.Type) {
 				return true
 			}
+			// Fail closed on missing, truncated, or zero DWORD values.
 			if strings.EqualFold(rep.Type, historyOptOutFormat) {
-				if len(rep.Data) == 0 || (len(rep.Data) >= 4 && binary.LittleEndian.Uint32(rep.Data[:4]) == 0) {
+				if len(rep.Data) < 4 || binary.LittleEndian.Uint32(rep.Data[:4]) == 0 {
 					return true
 				}
 			}
@@ -179,6 +164,10 @@ func (w *clipboardWatcher) markSelfWrite() {
 	})
 }
 
+func (w *clipboardWatcher) aborted() bool {
+	return w.cx.Disposed() || w.selfWritePending > 0
+}
+
 func (w *clipboardWatcher) poll() {
 	if w.cx == nil || w.cx.Disposed() {
 		return
@@ -193,13 +182,13 @@ func (w *clipboardWatcher) poll() {
 		w.schedule()
 	}
 	w.cx.ClipboardChangeCount(func(count int64) {
-		if w.cx.Disposed() || w.selfWritePending > 0 || count < 0 || count == w.lastChangeCount {
+		if w.aborted() || count < 0 || count == w.lastChangeCount {
 			finish()
 			return
 		}
 		seenCount := count
 		w.cx.ClipboardFormats(func(formats []string) {
-			if w.cx.Disposed() || w.selfWritePending > 0 {
+			if w.aborted() {
 				finish()
 				return
 			}
@@ -210,11 +199,12 @@ func (w *clipboardWatcher) poll() {
 			}
 			if hasHistoryOptOutFormat(formats) {
 				w.cx.ReadClipboardItems(func(items []core.ClipboardItem, err error) {
-					if w.cx.Disposed() || w.selfWritePending > 0 {
+					if w.aborted() {
 						finish()
 						return
 					}
-					if err == nil && isSensitiveClipboardItems(items) {
+					// Fail closed if the opt-out format cannot be inspected.
+					if err != nil || isSensitiveClipboardItems(items) {
 						w.lastChangeCount = seenCount
 						finish()
 						return
@@ -229,14 +219,21 @@ func (w *clipboardWatcher) poll() {
 }
 
 func (w *clipboardWatcher) readAndEmitText(seenCount int64, finish func()) {
-	w.lastChangeCount = seenCount
 	w.cx.ReadClipboard(func(text string) {
-		defer finish()
-		if w.selfWritePending > 0 || w.cx.Disposed() {
+		if w.aborted() {
+			finish()
 			return
 		}
-		if w.onText != nil {
-			w.onText(text)
-		}
+		// Confirm the clipboard did not change (e.g. to a sensitive clip) while reading.
+		w.cx.ClipboardChangeCount(func(afterCount int64) {
+			defer finish()
+			if w.aborted() || afterCount != seenCount {
+				return
+			}
+			w.lastChangeCount = seenCount
+			if w.onText != nil {
+				w.onText(text)
+			}
+		})
 	})
 }

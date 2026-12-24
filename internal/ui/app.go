@@ -97,13 +97,13 @@ func (a *App) Mount(cx *core.Scope) {
 	a.hotKey = desktop.RegisterHotKey(cx, shortcut, a.toggleMainPanel)
 
 	a.watcher = newClipboardWatcher(cx, clipboardPollInterval, func(text string) {
-		a.handleCapturedText(cx, text)
+		a.handleCapturedText(text)
 	})
 	if a.clipboard != nil {
 		a.clipboard.setOnSelfWrite(a.watcher.markSelfWrite)
 	}
 
-	a.refresh(cx, true)
+	a.refresh(true)
 	a.watcher.start()
 }
 
@@ -137,7 +137,7 @@ func (a *App) hidePanels() {
 	}
 }
 
-func (a *App) refresh(cx *core.Scope, selectFirst bool) {
+func (a *App) refresh(selectFirst bool) {
 	if a.svc == nil {
 		return
 	}
@@ -166,17 +166,17 @@ func (a *App) refresh(cx *core.Scope, selectFirst bool) {
 	a.selectedID.Set(items[0].ID)
 }
 
-func (a *App) handleCapturedText(cx *core.Scope, text string) {
+func (a *App) handleCapturedText(text string) {
 	if a.svc == nil {
 		return
 	}
 	_, stored, err := a.svc.Capture(context.Background(), clip.CaptureInput{Text: text})
 	if err == nil && stored {
-		a.refresh(cx, true)
+		a.refresh(true)
 	}
 }
 
-func (a *App) copyAndHide(cx *core.Scope, id string) {
+func (a *App) copyAndHide(id string) {
 	if a.svc == nil || id == "" {
 		return
 	}
@@ -186,25 +186,25 @@ func (a *App) copyAndHide(cx *core.Scope, id string) {
 	}
 }
 
-func (a *App) copySelectedAndHide(cx *core.Scope) {
+func (a *App) copySelectedAndHide() {
 	id := a.selectedID.GetUntracked()
 	if id != "" {
-		a.copyAndHide(cx, id)
+		a.copyAndHide(id)
 	}
 }
 
-func (a *App) clearUnpinned(cx *core.Scope) {
+func (a *App) clearUnpinned() {
 	if a.svc == nil {
 		return
 	}
 	_, _ = a.svc.Clear(context.Background())
-	a.refresh(cx, false)
+	a.refresh(false)
 }
 
 func (a *App) trayMenu(cx *core.Scope) []desktop.MenuItem {
 	return []desktop.MenuItem{
 		{Label: locales.MenuShow(cx), OnSelect: a.toggleMainPanel},
-		{Label: locales.MenuClear(cx), OnSelect: func() { a.clearUnpinned(cx) }},
+		{Label: locales.MenuClear(cx), OnSelect: a.clearUnpinned},
 		{Separator: true},
 		{Label: locales.MenuQuit(cx), OnSelect: func() { cx.Quit() }},
 	}
@@ -224,7 +224,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	cx.OnKey("space", a.togglePreviewPanel)
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, a.hidePanels)
-	cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyAlways}, func() { a.copySelectedAndHide(cx) })
+	cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyAlways}, a.copySelectedAndHide)
 
 	hotkeyLabel := cx.KeyLabel(platform.DefaultHotKey(cx.Env().OS()))
 	if hotkeyLabel == "" {
@@ -258,7 +258,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 				Size:     ui.SizeSmall,
 				OnPress: func() {
 					a.kind.Set(kindVal)
-					a.refresh(cx, false)
+					a.refresh(false)
 				},
 			}
 		}))
@@ -285,7 +285,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 				Style:           core.Style{Padding: core.Symmetric(7, 10)},
 				OnChange: func(text string) {
 					a.query.Set(text)
-					a.refresh(cx, false)
+					a.refresh(false)
 				},
 			},
 			core.View{
@@ -327,7 +327,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 											return core.Style{Background: bg}
 										},
 										OnPress: func(core.PressEvent) {
-											a.copyAndHide(cx, rowItem.ID)
+											a.copyAndHide(rowItem.ID)
 										},
 										Children: []core.Node{
 											core.Text{Content: label, MaxLines: 2},

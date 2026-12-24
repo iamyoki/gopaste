@@ -101,6 +101,24 @@ func TestBackgroundCaptureTextLinkAndSkipSensitive(t *testing.T) {
 			{Type: "CanIncludeInClipboardHistory", Data: []byte{0, 0, 0, 0}},
 		},
 	})
+	simulateCopy(app, "win-malformed-opt-out", core.ClipboardItem{
+		Representations: []core.ClipboardRepresentation{
+			{Type: "text/plain", Data: []byte("win-malformed-opt-out")},
+			{Type: "CanIncludeInClipboardHistory", Data: []byte{0x00}},
+		},
+	})
+	simulateCopy(app, "mac-transient", core.ClipboardItem{
+		Representations: []core.ClipboardRepresentation{
+			{Type: "public.utf8-plain-text", Data: []byte("mac-transient")},
+			{Type: "org.nspasteboard.TransientType"},
+		},
+	})
+	simulateCopy(app, "win-viewer-ignore", core.ClipboardItem{
+		Representations: []core.ClipboardRepresentation{
+			{Type: "text/plain", Data: []byte("win-viewer-ignore")},
+			{Type: "Clipboard Viewer Ignore"},
+		},
+	})
 
 	// Explicit opt-in (DWORD 1) must still be captured.
 	simulateCopy(app, "win-allowed", core.ClipboardItem{
