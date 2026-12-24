@@ -19,6 +19,7 @@ const (
 	KindLink  Kind = "link"
 	KindImage Kind = "image"
 	KindVideo Kind = "video"
+	KindAudio Kind = "audio"
 	KindFile  Kind = "file"
 )
 
@@ -41,6 +42,7 @@ type Clip struct {
 	FileName  string
 	FileSize  int64
 	MediaPath string
+	Source    string
 	OCRText   string
 	Pinned    bool
 	CreatedAt time.Time
@@ -55,6 +57,7 @@ type CaptureInput struct {
 	FilePath  string
 	FileName  string
 	FileSize  int64
+	Source    string
 	Sensitive bool
 }
 

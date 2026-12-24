@@ -88,7 +88,7 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 			return Clip{}, false, nil
 		}
 		hashData = in.ImageData
-	case KindVideo, KindFile:
+	case KindVideo, KindAudio, KindFile:
 		if strings.TrimSpace(in.FilePath) == "" {
 			return Clip{}, false, nil
 		}
@@ -125,6 +125,7 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 		FilePath:  filePath,
 		FileName:  fileName,
 		FileSize:  in.FileSize,
+		Source:    in.Source,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -193,7 +194,7 @@ func (s *Service) Select(ctx context.Context, id string, mode SelectMode) (Clip,
 		switch c.Kind {
 		case KindText, KindLink:
 			err = s.clipboard.WriteText(ctx, c.Text)
-		case KindVideo, KindFile:
+		case KindVideo, KindAudio, KindFile:
 			if c.FilePath != "" {
 				err = s.clipboard.WriteFiles(ctx, []string{c.FilePath})
 			}

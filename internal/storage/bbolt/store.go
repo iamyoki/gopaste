@@ -47,6 +47,7 @@ type clipRecord struct {
 	FileName  string    `json:"file_name,omitempty"`
 	FileSize  int64     `json:"file_size,omitempty"`
 	MediaPath string    `json:"media_path,omitempty"`
+	Source    string    `json:"source,omitempty"`
 	OCRText   string    `json:"ocr_text,omitempty"`
 	Pinned    bool      `json:"pinned,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
@@ -64,6 +65,7 @@ func toRecord(c clip.Clip) clipRecord {
 		FileName:  c.FileName,
 		FileSize:  c.FileSize,
 		MediaPath: c.MediaPath,
+		Source:    c.Source,
 		OCRText:   c.OCRText,
 		Pinned:    c.Pinned,
 		CreatedAt: c.CreatedAt.UTC(),
@@ -82,6 +84,7 @@ func (r clipRecord) toClip() clip.Clip {
 		FileName:  r.FileName,
 		FileSize:  r.FileSize,
 		MediaPath: r.MediaPath,
+		Source:    r.Source,
 		OCRText:   r.OCRText,
 		Pinned:    r.Pinned,
 		CreatedAt: r.CreatedAt.UTC(),
@@ -448,9 +451,30 @@ func (s *Store) Close() error {
 	return err
 }
 
+func kindSearchKeywords(k clip.Kind) string {
+	switch k {
+	case clip.KindText:
+		return "text txt 文本 纯文本"
+	case clip.KindLink:
+		return "link url http https 链接 网址"
+	case clip.KindImage:
+		return "image img png jpg jpeg webp screenshot 图片 截图 图像"
+	case clip.KindVideo:
+		return "video mp4 mov webm 视频 录屏"
+	case clip.KindAudio:
+		return "audio mp3 wav m4a flac 音频 录音 音乐"
+	case clip.KindFile:
+		return "file pdf doc zip 文件 文档"
+	default:
+		return string(k)
+	}
+}
+
 func matchesQuery(c clip.Clip, q string) bool {
 	return strings.Contains(strings.ToLower(c.Text), q) ||
 		strings.Contains(strings.ToLower(c.URL), q) ||
 		strings.Contains(strings.ToLower(c.FileName), q) ||
-		strings.Contains(strings.ToLower(c.OCRText), q)
+		strings.Contains(strings.ToLower(c.Source), q) ||
+		strings.Contains(strings.ToLower(c.OCRText), q) ||
+		strings.Contains(kindSearchKeywords(c.Kind), q)
 }
