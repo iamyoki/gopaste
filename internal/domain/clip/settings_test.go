@@ -1,0 +1,128 @@
+package clip
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestDefaultSettingsAndRetentionPolicy(t *testing.T) {
+	s := DefaultSettings("alt+v")
+	if s.HotKey != "alt+v" {
+		t.Fatalf("HotKey = %q, want alt+v", s.HotKey)
+	}
+	if s.MaxItems != 200 {
+		t.Fatalf("MaxItems = %d, want 200", s.MaxItems)
+	}
+	if s.MaxDays != 30 {
+		t.Fatalf("MaxDays = %d, want 30", s.MaxDays)
+	}
+	if s.LaunchAtLogin {
+		t.Fatal("expected LaunchAtLogin false by default")
+	}
+	if err := s.Validate(); err != nil {
+		t.Fatalf("Validate default settings: %v", err)
+	}
+	p := s.RetentionPolicy()
+	if p.MaxItems != 200 || p.MaxAge != 30*24*time.Hour {
+		t.Fatalf("RetentionPolicy = %+v, want {MaxItems:200 MaxAge:720h}", p)
+	}
+}
+
+func TestSettingsValidateAndNormalizeHotKey(t *testing.T) {
+	if got := NormalizeHotKey("  Ctrl + Shift + K  "); got != "ctrl+shift+k" {
+		t.Fatalf("NormalizeHotKey = %q, want ctrl+shift+k", got)
+	}
+
+	cases := []struct {
+		name    string
+		s       Settings
+		wantErr bool
+	}{
+		{name: "valid alt+v", s: Settings{HotKey: "alt+v", MaxItems: 50, MaxDays: 7}},
+		{name: "valid single-mod normalized", s: Settings{HotKey: "Ctrl+Shift+V", MaxItems: 1, MaxDays: 1}},
+		{name: "empty hotkey", s: Settings{HotKey: "   ", MaxItems: 50, MaxDays: 7}, wantErr: true},
+		{name: "trailing plus", s: Settings{HotKey: "alt+", MaxItems: 50, MaxDays: 7}, wantErr: true},
+		{name: "modifier only", s: Settings{HotKey: "ctrl+alt", MaxItems: 50, MaxDays: 7}, wantErr: true},
+		{name: "zero max items", s: Settings{HotKey: "alt+v", MaxItems: 0, MaxDays: 7}, wantErr: true},
+		{name: "negative max items", s: Settings{HotKey: "alt+v", MaxItems: -5, MaxDays: 7}, wantErr: true},
+		{name: "zero max days", s: Settings{HotKey: "alt+v", MaxItems: 50, MaxDays: 0}, wantErr: true},
+		{name: "negative max days", s: Settings{HotKey: "alt+v", MaxItems: 50, MaxDays: -1}, wantErr: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.s.Validate()
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("Validate(%+v) err=%v, wantErr=%v", tc.s, err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestServiceUpdatePolicyImmediatelyPrunesUnpinned(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	store := newFakeStore()
+	svc := NewService(ServiceOptions{
+		Store: store,
+		Now:   func() time.Time { return now },
+	})
+
+	pinned, _, _ := svc.Capture(ctx, CaptureInput{Text: "pinned old"})
+	_, _ = svc.TogglePin(ctx, pinned.ID)
+
+	now = now.Add(time.Hour)
+	_, _, _ = svc.Capture(ctx, CaptureInput{Text: "old unpinned"})
+
+	now = now.Add(5 * 24 * time.Hour)
+	_, _, _ = svc.Capture(ctx, CaptureInput{Text: "recent-1"})
+	now = now.Add(time.Minute)
+	_, _, _ = svc.Capture(ctx, CaptureInput{Text: "recent-2"})
+	now = now.Add(time.Minute)
+	_, _, _ = svc.Capture(ctx, CaptureInput{Text: "recent-3"})
+
+	// Update policy to MaxItems=2 and MaxAge=2 days:
+	// "old unpinned" evicted by age, "recent-1" evicted by count, "pinned old" preserved.
+	removed, err := svc.UpdatePolicy(ctx, RetentionPolicy{MaxItems: 2, MaxAge: 2 * 24 * time.Hour})
+	if err != nil {
+		t.Fatalf("UpdatePolicy error: %v", err)
+	}
+	if removed != 2 {
+		t.Fatalf("removed = %d, want 2", removed)
+	}
+
+	items, err := svc.List(ctx, Filter{})
+	if err != nil {
+		t.Fatalf("List error: %v", err)
+	}
+	if len(items) != 3 {
+		t.Fatalf("got %d items, want 3 (1 pinned + 2 recent): %+v", len(items), items)
+	}
+
+	seen := map[string]bool{}
+	for _, it := range items {
+		seen[it.Text] = true
+	}
+	for _, want := range []string{"pinned old", "recent-2", "recent-3"} {
+		if !seen[want] {
+			t.Fatalf("expected %q to remain, got %+v", want, items)
+		}
+	}
+
+	// Subsequent captures must honor the new policy as well.
+	now = now.Add(time.Minute)
+	_, _, err = svc.Capture(ctx, CaptureInput{Text: "recent-4"})
+	if err != nil {
+		t.Fatalf("Capture after UpdatePolicy error: %v", err)
+	}
+	items, _ = svc.List(ctx, Filter{})
+	if len(items) != 3 {
+		t.Fatalf("after subsequent capture got %d items, want 3", len(items))
+	}
+
+	// Invalid policy is rejected without changing behavior.
+	if _, err := svc.UpdatePolicy(ctx, RetentionPolicy{MaxItems: 0, MaxAge: 24 * time.Hour}); err == nil {
+		t.Fatal("expected error for invalid retention policy")
+	}
+}

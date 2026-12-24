@@ -2,6 +2,8 @@
 package main
 
 import (
+	"context"
+
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 
@@ -34,6 +36,13 @@ func appWithPaster(dataDir string, paster clip.Paster) func(*core.Scope) {
 		}
 		cx.Cleanup(func() { _ = store.Close() })
 
+		initialPolicy := clip.DefaultRetentionPolicy()
+		if saved, ok, err := store.LoadSettings(context.Background()); err == nil && ok {
+			if saved.Validate() == nil {
+				initialPolicy = saved.RetentionPolicy()
+			}
+		}
+
 		cb := ui.NewClipboard(cx)
 		svc := clip.NewService(clip.ServiceOptions{
 			Store:     store,
@@ -41,9 +50,10 @@ func appWithPaster(dataDir string, paster clip.Paster) func(*core.Scope) {
 			OCR:       platform.NewOCR(),
 			Paster:    paster,
 			Syncer:    github.NewSyncer(nil),
+			Policy:    initialPolicy,
 			Now:       cx.WallTime,
 		})
 
-		ui.NewApp(svc, ui.WithClipboard(cb), ui.WithPaster(paster)).Mount(cx)
+		ui.NewApp(svc, ui.WithClipboard(cb), ui.WithPaster(paster), ui.WithSettingsStore(store)).Mount(cx)
 	}
 }

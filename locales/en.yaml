@@ -19,6 +19,28 @@ emptyHistory: Copy something to see it here.
 noMatches: No matching clips
 previewTitle: Preview
 hotkeyHint: "Shortcut: {shortcut}"
+settingsTitle: Settings
+settingsSectionShortcut: Global Shortcut
+settingsSectionShortcutFooter: Toggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.
+settingsHotkeyLabel: Toggle shortcut
+settingsHotkeyPlaceholder: "e.g. alt+v or ctrl+shift+k"
+settingsHotkeyApply: Apply
+settingsHotkeyReset: Reset Default
+settingsHotkeyCurrent: "Active: {shortcut}"
+settingsHotkeySaved: "Shortcut updated to {shortcut}"
+settingsHotkeyInvalid: Enter a valid shortcut (e.g. alt+v or ctrl+shift+k).
+settingsHotkeyTaken: "{shortcut} is already in use by another app. Keeping previous shortcut."
+settingsHotkeyUnsupported: "{shortcut} is not supported on this platform. Keeping previous shortcut."
+settingsSectionRetention: Clip History Retention
+settingsSectionRetentionFooter: Changes apply immediately to unpinned Clips. Pinned Clips are always kept.
+settingsMaxItemsLabel: Max items
+settingsMaxDaysLabel: Max days
+settingsRetentionSave: Save
+settingsRetentionSaved: Retention policy saved and applied.
+settingsRetentionInvalid: Max items and max days must be positive whole numbers.
+settingsSectionSystem: System
+settingsLaunchAtLoginLabel: Launch at login
+settingsLaunchAtLoginDetail: Start GoPaste quietly in the tray when you sign in.
 actionCopy: Copy
 actionPaste: Paste
 actionAlwaysOnTop: Keep on top

@@ -18,7 +18,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"gopaste/internal/domain/clip"
-	"gopaste/internal/platform"
 	"gopaste/locales"
 )
 
@@ -79,6 +78,10 @@ type App struct {
 	paster             clip.Paster
 	initialAlwaysOnTop bool
 	watcher            *clipboardWatcher
+	settingsStore      clip.SettingsStore
+	settingsSections   []SettingsSection
+	launchAtLoginFn    func(cx *core.Scope, on bool)
+	settings           *settingsState
 	onSync             func()
 	onSettings         func()
 	onPreviewToggle    func(clip.Clip)
@@ -162,9 +165,7 @@ func (a *App) Mount(cx *core.Scope) {
 		Menu:    func() []desktop.MenuItem { return a.trayMenu(cx) },
 	})
 
-	// Alt+V (Windows) / Ctrl+V (macOS) purely toggles panel visibility with no debounce.
-	shortcut := platform.DefaultHotKey(cx.Env().OS())
-	a.hotKey = desktop.RegisterHotKey(cx, shortcut, a.toggleMainPanel)
+	a.initSettings(cx)
 
 	a.watcher = newClipboardWatcher(cx, clipboardPollInterval, func(text string) {
 		a.handleCapturedText(text)
@@ -458,6 +459,7 @@ func (a *App) trayMenu(cx *core.Scope) []desktop.MenuItem {
 		{Label: locales.MenuShow(cx), OnSelect: a.toggleMainPanel},
 		{Label: locales.MenuAlwaysOnTop(cx), Checkable: true, Checked: a.alwaysOnTop.Get(), OnSelect: a.toggleAlwaysOnTop},
 		{Label: locales.MenuClear(cx), OnSelect: a.clearUnpinned},
+		{Label: locales.MenuSettings(cx), OnSelect: a.OpenSettings},
 		{Separator: true},
 		{Label: locales.MenuQuit(cx), OnSelect: func() { cx.Quit() }},
 	}
@@ -665,7 +667,9 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 										OnSelect: func() {
 											if a.onSettings != nil {
 												a.onSettings()
+												return
 											}
+											a.OpenSettings()
 										},
 									},
 									ui.MenuSeparator{},
