@@ -170,6 +170,7 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 		FileName:  fileName,
 		FileSize:  fileSize,
 		MediaPath: mediaPath,
+		Source:    in.Source,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}

@@ -64,6 +64,10 @@ var Parameters = map[string][]string{
 	"SettingsHotkeySaved":       {"shortcut"},
 	"SettingsHotkeyTaken":       {"shortcut"},
 	"SettingsHotkeyUnsupported": {"shortcut"},
+	"ClipCount":                 {"count"},
+	"TimeMinutesAgo":            {"minutes"},
+	"TimeHoursAgo":              {"hours"},
+	"TimeDaysAgo":               {"days"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -77,6 +81,10 @@ type Translation struct {
 	SettingsHotkeySaved       func(shortcut string) string
 	SettingsHotkeyTaken       func(shortcut string) string
 	SettingsHotkeyUnsupported func(shortcut string) string
+	ClipCount                 func(count string) string
+	TimeMinutesAgo            func(minutes string) string
+	TimeHoursAgo              func(hours string) string
+	TimeDaysAgo               func(days string) string
 }
 
 var supplyMu sync.Mutex
@@ -88,7 +96,10 @@ const (
 	textAppName = iota
 	textTrayTooltip
 	textMenuShow
+	textMenuAlwaysOnTop
 	textMenuClear
+	textMenuClearShort
+	textMenuSync
 	textMenuSettings
 	textMenuQuit
 	textSearchPlaceholder
@@ -102,6 +113,7 @@ const (
 	textActionOpenFile
 	textActionRevealFile
 	textEmptyHistory
+	textNoMatches
 	textPreviewTitle
 	textSettingsTitle
 	textSettingsSectionShortcut
@@ -127,6 +139,31 @@ const (
 	textAccessibilityDeniedBanner
 	textAccessibilityOpenSettings
 	textAccessibilityDismiss
+	textMoreActions
+	textToggleSidebar
+	textResizeSidebar
+	textClearSearch
+	textPin
+	textUnpin
+	textDelete
+	textCopy
+	textPaste
+	textCopyOCR
+	textClearConfirmTitle
+	textClearConfirmDesc
+	textCancel
+	textConfirmClear
+	textMetaKind
+	textMetaSource
+	textMetaTime
+	textMetaFile
+	textKindTextBadge
+	textKindLinkBadge
+	textKindImageBadge
+	textKindVideoBadge
+	textKindAudioBadge
+	textKindFileBadge
+	textTimeJustNow
 	numTexts
 )
 
@@ -136,7 +173,10 @@ var keyOfText = [numTexts]string{
 	"appName",
 	"trayTooltip",
 	"menuShow",
+	"menuAlwaysOnTop",
 	"menuClear",
+	"menuClearShort",
+	"menuSync",
 	"menuSettings",
 	"menuQuit",
 	"searchPlaceholder",
@@ -150,6 +190,7 @@ var keyOfText = [numTexts]string{
 	"actionOpenFile",
 	"actionRevealFile",
 	"emptyHistory",
+	"noMatches",
 	"previewTitle",
 	"settingsTitle",
 	"settingsSectionShortcut",
@@ -175,22 +216,51 @@ var keyOfText = [numTexts]string{
 	"accessibilityDeniedBanner",
 	"accessibilityOpenSettings",
 	"accessibilityDismiss",
+	"moreActions",
+	"toggleSidebar",
+	"resizeSidebar",
+	"clearSearch",
+	"pin",
+	"unpin",
+	"delete",
+	"copy",
+	"paste",
+	"copyOCR",
+	"clearConfirmTitle",
+	"clearConfirmDesc",
+	"cancel",
+	"confirmClear",
+	"metaKind",
+	"metaSource",
+	"metaTime",
+	"metaFile",
+	"kindTextBadge",
+	"kindLinkBadge",
+	"kindImageBadge",
+	"kindVideoBadge",
+	"kindAudioBadge",
+	"kindFileBadge",
+	"timeJustNow",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteClear UnpinnedSettingsQuitSearch clips and OCR text...AllTextLinksImagesVideosAudioFilesOpenReveal in FolderCopy something to see it here.PreviewSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.CopyPasteKeep on topAccessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismiss",
+var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteAlways on topClear UnpinnedClearSyncSettingsQuitSearch content or kind (e.g. image / text)...AllTextLinksImagesVideosAudioFilesOpenReveal in FolderCopy something to see it here.No matching clipsPreviewSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.CopyPasteKeep on topAccessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismissMoreToggle sidebarResize sidebarClear searchPinUnpinDeleteCopyPasteCopy textClear unpinned clips?Only unpinned clips will be removed. Pinned clips will be kept.CancelClearKindSourceTimeFileTextLinkImageVideoAudioFileJust now",
 	[]uint16{
-		7, 17, 12, 14, 8, 4, 28, 3, 4, 5, 6, 6, 5, 5, 4, 16,
-		30, 7, 8, 15, 91, 15, 26, 5, 13, 52, 22, 74, 9, 8, 4, 35,
-		54, 6, 15, 51, 4, 5, 11, 72, 13, 7,
+		7, 17, 12, 13, 14, 5, 4, 8, 4, 45, 3, 4, 5, 6, 6, 5,
+		5, 4, 16, 30, 17, 7, 8, 15, 91, 15, 26, 5, 13, 52, 22, 74,
+		9, 8, 4, 35, 54, 6, 15, 51, 4, 5, 11, 72, 13, 7, 4, 14,
+		14, 12, 3, 5, 6, 4, 5, 9, 21, 63, 6, 5, 4, 6, 4, 4,
+		4, 4, 5, 5, 5, 4, 8,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste清空未置顶设置退出搜索剪贴内容与 OCR Text…全部文本链接图片视频音频文件打开在文件管理器中显示复制任意内容，这里会自动记录。预览设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，已置顶记录不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。复制粘贴置于顶层未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭",
+var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste置于顶层清空未置顶清空同步设置退出搜索内容或类型（如 图片 / image）…全部文本链接图片视频音频文件打开在文件管理器中显示复制任意内容，这里会自动记录。没有匹配的 Clip预览设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，已置顶记录不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。复制粘贴置于顶层未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭更多切换侧边栏调整侧边栏宽度清除搜索置顶取消置顶删除复制粘贴复制文字清空未置顶的 Clip？将仅移除未置顶的记录，Pinned Clip 会保留。取消清空类型来源时间规格TextLinkImageVideoAudioFile刚刚",
 	[]uint16{
-		7, 17, 14, 15, 6, 6, 33, 6, 6, 6, 6, 6, 6, 6, 6, 27,
-		45, 6, 6, 15, 102, 15, 29, 6, 12, 71, 12, 77, 12, 12, 6, 33,
-		48, 6, 12, 51, 6, 6, 12, 80, 12, 6,
+		7, 17, 14, 12, 15, 6, 6, 6, 6, 48, 6, 6, 6, 6, 6, 6,
+		6, 6, 27, 45, 20, 6, 6, 15, 102, 15, 29, 6, 12, 71, 12, 77,
+		12, 12, 6, 33, 48, 6, 12, 51, 6, 6, 12, 80, 12, 6, 6, 15,
+		21, 12, 6, 12, 6, 6, 6, 12, 26, 57, 6, 6, 6, 6, 6, 6,
+		4, 4, 5, 5, 5, 4, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -268,6 +338,10 @@ func init() {
 		i18n.MessageSpec{Key: "settingsHotkeySaved", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsHotkeyTaken", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsHotkeyUnsupported", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "clipCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "timeMinutesAgo", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "timeHoursAgo", Params: []i18n.Param{{Name: "hours", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "timeDaysAgo", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -316,6 +390,18 @@ func Supply(lang string, t Translation) {
 	if t.SettingsHotkeyUnsupported != nil {
 		s.SettingsHotkeyUnsupported = t.SettingsHotkeyUnsupported
 	}
+	if t.ClipCount != nil {
+		s.ClipCount = t.ClipCount
+	}
+	if t.TimeMinutesAgo != nil {
+		s.TimeMinutesAgo = t.TimeMinutesAgo
+	}
+	if t.TimeHoursAgo != nil {
+		s.TimeHoursAgo = t.TimeHoursAgo
+	}
+	if t.TimeDaysAgo != nil {
+		s.TimeDaysAgo = t.TimeDaysAgo
+	}
 	next[lang] = s
 	supplied.Store(&next)
 	Catalog.Add(lang)
@@ -351,12 +437,33 @@ func MenuShow(cx *core.Scope) string { return textFor(cx, textMenuShow) }
 // MenuShow is the package's MenuShow in the language of msgs.
 func (msgs Messages) MenuShow() string { return msgs.text(textMenuShow) }
 
+// MenuAlwaysOnTop says "Always on top"
+// in the language the app shows under cx.
+func MenuAlwaysOnTop(cx *core.Scope) string { return textFor(cx, textMenuAlwaysOnTop) }
+
+// MenuAlwaysOnTop is the package's MenuAlwaysOnTop in the language of msgs.
+func (msgs Messages) MenuAlwaysOnTop() string { return msgs.text(textMenuAlwaysOnTop) }
+
 // MenuClear says "Clear Unpinned"
 // in the language the app shows under cx.
 func MenuClear(cx *core.Scope) string { return textFor(cx, textMenuClear) }
 
 // MenuClear is the package's MenuClear in the language of msgs.
 func (msgs Messages) MenuClear() string { return msgs.text(textMenuClear) }
+
+// MenuClearShort says "Clear"
+// in the language the app shows under cx.
+func MenuClearShort(cx *core.Scope) string { return textFor(cx, textMenuClearShort) }
+
+// MenuClearShort is the package's MenuClearShort in the language of msgs.
+func (msgs Messages) MenuClearShort() string { return msgs.text(textMenuClearShort) }
+
+// MenuSync says "Sync"
+// in the language the app shows under cx.
+func MenuSync(cx *core.Scope) string { return textFor(cx, textMenuSync) }
+
+// MenuSync is the package's MenuSync in the language of msgs.
+func (msgs Messages) MenuSync() string { return msgs.text(textMenuSync) }
 
 // MenuSettings says "Settings"
 // in the language the app shows under cx.
@@ -372,7 +479,7 @@ func MenuQuit(cx *core.Scope) string { return textFor(cx, textMenuQuit) }
 // MenuQuit is the package's MenuQuit in the language of msgs.
 func (msgs Messages) MenuQuit() string { return msgs.text(textMenuQuit) }
 
-// SearchPlaceholder says "Search clips and OCR text..."
+// SearchPlaceholder says "Search content or kind (e.g. image / text)..."
 // in the language the app shows under cx.
 func SearchPlaceholder(cx *core.Scope) string { return textFor(cx, textSearchPlaceholder) }
 
@@ -448,6 +555,13 @@ func EmptyHistory(cx *core.Scope) string { return textFor(cx, textEmptyHistory) 
 
 // EmptyHistory is the package's EmptyHistory in the language of msgs.
 func (msgs Messages) EmptyHistory() string { return msgs.text(textEmptyHistory) }
+
+// NoMatches says "No matching clips"
+// in the language the app shows under cx.
+func NoMatches(cx *core.Scope) string { return textFor(cx, textNoMatches) }
+
+// NoMatches is the package's NoMatches in the language of msgs.
+func (msgs Messages) NoMatches() string { return msgs.text(textNoMatches) }
 
 // PreviewTitle says "Preview"
 // in the language the app shows under cx.
@@ -882,3 +996,350 @@ func AccessibilityDismiss(cx *core.Scope) string { return textFor(cx, textAccess
 
 // AccessibilityDismiss is the package's AccessibilityDismiss in the language of msgs.
 func (msgs Messages) AccessibilityDismiss() string { return msgs.text(textAccessibilityDismiss) }
+
+// ClipCount says "{count} clips"
+// in the language the app shows under cx.
+func ClipCount(cx *core.Scope, count string) string { return For(cx).ClipCount(count) }
+
+// ClipCount is the package's ClipCount in the language of msgs.
+func (msgs Messages) ClipCount(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ClipCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "clipCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ClipCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "clipCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ClipCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " clips"
+		case "zh-Hans":
+			return "共 " + count + " 条"
+		}
+	}
+}
+
+// MoreActions says "More"
+// in the language the app shows under cx.
+func MoreActions(cx *core.Scope) string { return textFor(cx, textMoreActions) }
+
+// MoreActions is the package's MoreActions in the language of msgs.
+func (msgs Messages) MoreActions() string { return msgs.text(textMoreActions) }
+
+// ToggleSidebar says "Toggle sidebar"
+// in the language the app shows under cx.
+func ToggleSidebar(cx *core.Scope) string { return textFor(cx, textToggleSidebar) }
+
+// ToggleSidebar is the package's ToggleSidebar in the language of msgs.
+func (msgs Messages) ToggleSidebar() string { return msgs.text(textToggleSidebar) }
+
+// ResizeSidebar says "Resize sidebar"
+// in the language the app shows under cx.
+func ResizeSidebar(cx *core.Scope) string { return textFor(cx, textResizeSidebar) }
+
+// ResizeSidebar is the package's ResizeSidebar in the language of msgs.
+func (msgs Messages) ResizeSidebar() string { return msgs.text(textResizeSidebar) }
+
+// ClearSearch says "Clear search"
+// in the language the app shows under cx.
+func ClearSearch(cx *core.Scope) string { return textFor(cx, textClearSearch) }
+
+// ClearSearch is the package's ClearSearch in the language of msgs.
+func (msgs Messages) ClearSearch() string { return msgs.text(textClearSearch) }
+
+// Pin says "Pin"
+// in the language the app shows under cx.
+func Pin(cx *core.Scope) string { return textFor(cx, textPin) }
+
+// Pin is the package's Pin in the language of msgs.
+func (msgs Messages) Pin() string { return msgs.text(textPin) }
+
+// Unpin says "Unpin"
+// in the language the app shows under cx.
+func Unpin(cx *core.Scope) string { return textFor(cx, textUnpin) }
+
+// Unpin is the package's Unpin in the language of msgs.
+func (msgs Messages) Unpin() string { return msgs.text(textUnpin) }
+
+// Delete says "Delete"
+// in the language the app shows under cx.
+func Delete(cx *core.Scope) string { return textFor(cx, textDelete) }
+
+// Delete is the package's Delete in the language of msgs.
+func (msgs Messages) Delete() string { return msgs.text(textDelete) }
+
+// Copy says "Copy"
+// in the language the app shows under cx.
+func Copy(cx *core.Scope) string { return textFor(cx, textCopy) }
+
+// Copy is the package's Copy in the language of msgs.
+func (msgs Messages) Copy() string { return msgs.text(textCopy) }
+
+// Paste says "Paste"
+// in the language the app shows under cx.
+func Paste(cx *core.Scope) string { return textFor(cx, textPaste) }
+
+// Paste is the package's Paste in the language of msgs.
+func (msgs Messages) Paste() string { return msgs.text(textPaste) }
+
+// CopyOCR says "Copy text"
+// in the language the app shows under cx.
+func CopyOCR(cx *core.Scope) string { return textFor(cx, textCopyOCR) }
+
+// CopyOCR is the package's CopyOCR in the language of msgs.
+func (msgs Messages) CopyOCR() string { return msgs.text(textCopyOCR) }
+
+// ClearConfirmTitle says "Clear unpinned clips?"
+// in the language the app shows under cx.
+func ClearConfirmTitle(cx *core.Scope) string { return textFor(cx, textClearConfirmTitle) }
+
+// ClearConfirmTitle is the package's ClearConfirmTitle in the language of msgs.
+func (msgs Messages) ClearConfirmTitle() string { return msgs.text(textClearConfirmTitle) }
+
+// ClearConfirmDesc says "Only unpinned clips will be removed. Pinned clips will be kept."
+// in the language the app shows under cx.
+func ClearConfirmDesc(cx *core.Scope) string { return textFor(cx, textClearConfirmDesc) }
+
+// ClearConfirmDesc is the package's ClearConfirmDesc in the language of msgs.
+func (msgs Messages) ClearConfirmDesc() string { return msgs.text(textClearConfirmDesc) }
+
+// Cancel says "Cancel"
+// in the language the app shows under cx.
+func Cancel(cx *core.Scope) string { return textFor(cx, textCancel) }
+
+// Cancel is the package's Cancel in the language of msgs.
+func (msgs Messages) Cancel() string { return msgs.text(textCancel) }
+
+// ConfirmClear says "Clear"
+// in the language the app shows under cx.
+func ConfirmClear(cx *core.Scope) string { return textFor(cx, textConfirmClear) }
+
+// ConfirmClear is the package's ConfirmClear in the language of msgs.
+func (msgs Messages) ConfirmClear() string { return msgs.text(textConfirmClear) }
+
+// MetaKind says "Kind"
+// in the language the app shows under cx.
+func MetaKind(cx *core.Scope) string { return textFor(cx, textMetaKind) }
+
+// MetaKind is the package's MetaKind in the language of msgs.
+func (msgs Messages) MetaKind() string { return msgs.text(textMetaKind) }
+
+// MetaSource says "Source"
+// in the language the app shows under cx.
+func MetaSource(cx *core.Scope) string { return textFor(cx, textMetaSource) }
+
+// MetaSource is the package's MetaSource in the language of msgs.
+func (msgs Messages) MetaSource() string { return msgs.text(textMetaSource) }
+
+// MetaTime says "Time"
+// in the language the app shows under cx.
+func MetaTime(cx *core.Scope) string { return textFor(cx, textMetaTime) }
+
+// MetaTime is the package's MetaTime in the language of msgs.
+func (msgs Messages) MetaTime() string { return msgs.text(textMetaTime) }
+
+// MetaFile says "File"
+// in the language the app shows under cx.
+func MetaFile(cx *core.Scope) string { return textFor(cx, textMetaFile) }
+
+// MetaFile is the package's MetaFile in the language of msgs.
+func (msgs Messages) MetaFile() string { return msgs.text(textMetaFile) }
+
+// KindTextBadge says "Text"
+// in the language the app shows under cx.
+func KindTextBadge(cx *core.Scope) string { return textFor(cx, textKindTextBadge) }
+
+// KindTextBadge is the package's KindTextBadge in the language of msgs.
+func (msgs Messages) KindTextBadge() string { return msgs.text(textKindTextBadge) }
+
+// KindLinkBadge says "Link"
+// in the language the app shows under cx.
+func KindLinkBadge(cx *core.Scope) string { return textFor(cx, textKindLinkBadge) }
+
+// KindLinkBadge is the package's KindLinkBadge in the language of msgs.
+func (msgs Messages) KindLinkBadge() string { return msgs.text(textKindLinkBadge) }
+
+// KindImageBadge says "Image"
+// in the language the app shows under cx.
+func KindImageBadge(cx *core.Scope) string { return textFor(cx, textKindImageBadge) }
+
+// KindImageBadge is the package's KindImageBadge in the language of msgs.
+func (msgs Messages) KindImageBadge() string { return msgs.text(textKindImageBadge) }
+
+// KindVideoBadge says "Video"
+// in the language the app shows under cx.
+func KindVideoBadge(cx *core.Scope) string { return textFor(cx, textKindVideoBadge) }
+
+// KindVideoBadge is the package's KindVideoBadge in the language of msgs.
+func (msgs Messages) KindVideoBadge() string { return msgs.text(textKindVideoBadge) }
+
+// KindAudioBadge says "Audio"
+// in the language the app shows under cx.
+func KindAudioBadge(cx *core.Scope) string { return textFor(cx, textKindAudioBadge) }
+
+// KindAudioBadge is the package's KindAudioBadge in the language of msgs.
+func (msgs Messages) KindAudioBadge() string { return msgs.text(textKindAudioBadge) }
+
+// KindFileBadge says "File"
+// in the language the app shows under cx.
+func KindFileBadge(cx *core.Scope) string { return textFor(cx, textKindFileBadge) }
+
+// KindFileBadge is the package's KindFileBadge in the language of msgs.
+func (msgs Messages) KindFileBadge() string { return msgs.text(textKindFileBadge) }
+
+// TimeJustNow says "Just now"
+// in the language the app shows under cx.
+func TimeJustNow(cx *core.Scope) string { return textFor(cx, textTimeJustNow) }
+
+// TimeJustNow is the package's TimeJustNow in the language of msgs.
+func (msgs Messages) TimeJustNow() string { return msgs.text(textTimeJustNow) }
+
+// TimeMinutesAgo says "{minutes} min ago"
+// in the language the app shows under cx.
+func TimeMinutesAgo(cx *core.Scope, minutes string) string { return For(cx).TimeMinutesAgo(minutes) }
+
+// TimeMinutesAgo is the package's TimeMinutesAgo in the language of msgs.
+func (msgs Messages) TimeMinutesAgo(minutes string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TimeMinutesAgo(minutes))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "timeMinutesAgo", minutes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TimeMinutesAgo; f != nil {
+					return f(minutes)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "timeMinutesAgo", minutes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TimeMinutesAgo; f != nil {
+					return f(minutes)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(minutes) + " min ago"
+		case "zh-Hans":
+			return minutes + " 分钟前"
+		}
+	}
+}
+
+// TimeHoursAgo says "{hours} hr ago"
+// in the language the app shows under cx.
+func TimeHoursAgo(cx *core.Scope, hours string) string { return For(cx).TimeHoursAgo(hours) }
+
+// TimeHoursAgo is the package's TimeHoursAgo in the language of msgs.
+func (msgs Messages) TimeHoursAgo(hours string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TimeHoursAgo(hours))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "timeHoursAgo", hours); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TimeHoursAgo; f != nil {
+					return f(hours)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "timeHoursAgo", hours); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TimeHoursAgo; f != nil {
+					return f(hours)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(hours) + " hr ago"
+		case "zh-Hans":
+			return hours + " 小时前"
+		}
+	}
+}
+
+// TimeDaysAgo says "{days} d ago"
+// in the language the app shows under cx.
+func TimeDaysAgo(cx *core.Scope, days string) string { return For(cx).TimeDaysAgo(days) }
+
+// TimeDaysAgo is the package's TimeDaysAgo in the language of msgs.
+func (msgs Messages) TimeDaysAgo(days string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TimeDaysAgo(days))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "timeDaysAgo", days); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TimeDaysAgo; f != nil {
+					return f(days)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "timeDaysAgo", days); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TimeDaysAgo; f != nil {
+					return f(days)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(days) + " d ago"
+		case "zh-Hans":
+			return days + " 天前"
+		}
+	}
+}

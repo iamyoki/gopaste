@@ -25,12 +25,8 @@ func (p *fakePaster) Paste(ctx context.Context) error {
 	return p.err
 }
 
-func lastWindowAction(panel *nsgotest.Surface) nsgotest.WindowAction {
-	reqs := panel.Window()
-	if len(reqs) == 0 {
-		return ""
-	}
-	return reqs[len(reqs)-1].Action
+func lastSurfaceWindowAction(panel *nsgotest.Surface) nsgotest.WindowAction {
+	return lastWindowAction(panel.Window())
 }
 
 func TestAutoPasteViaEnterAndButtonWritesBackHidesAndCallsPaster(t *testing.T) {
@@ -58,7 +54,7 @@ func TestAutoPasteViaEnterAndButtonWritesBackHidesAndCallsPaster(t *testing.T) {
 	if app.Clipboard != "second-clip" {
 		t.Fatalf("after enter clipboard = %q, want second-clip", app.Clipboard)
 	}
-	if got := lastWindowAction(panel); got != nsgotest.WindowHide {
+	if got := lastSurfaceWindowAction(panel); got != nsgotest.WindowHide {
 		t.Fatalf("after enter window action = %q, want %q", got, nsgotest.WindowHide)
 	}
 	if got := paster.calls.Load(); got != 0 {
@@ -82,7 +78,7 @@ func TestAutoPasteViaEnterAndButtonWritesBackHidesAndCallsPaster(t *testing.T) {
 	if app.Clipboard != "second-clip" {
 		t.Fatalf("after paste button clipboard = %q, want second-clip", app.Clipboard)
 	}
-	if got := lastWindowAction(panel); got != nsgotest.WindowHide {
+	if got := lastSurfaceWindowAction(panel); got != nsgotest.WindowHide {
 		t.Fatalf("after paste button window action = %q, want %q", got, nsgotest.WindowHide)
 	}
 
@@ -125,7 +121,7 @@ func TestCopyOnlyViaShiftEnterAndButtonNeverCallsPaster(t *testing.T) {
 	if app.Clipboard != "copy-target" {
 		t.Fatalf("after shift+enter clipboard = %q, want copy-target", app.Clipboard)
 	}
-	if got := lastWindowAction(panel); got != nsgotest.WindowHide {
+	if got := lastSurfaceWindowAction(panel); got != nsgotest.WindowHide {
 		t.Fatalf("after shift+enter window action = %q, want %q", got, nsgotest.WindowHide)
 	}
 	app.Advance(200 * time.Millisecond)
@@ -141,7 +137,7 @@ func TestCopyOnlyViaShiftEnterAndButtonNeverCallsPaster(t *testing.T) {
 	if app.Clipboard != "copy-target" {
 		t.Fatalf("after copy button clipboard = %q, want copy-target", app.Clipboard)
 	}
-	if got := lastWindowAction(panel); got != nsgotest.WindowHide {
+	if got := lastSurfaceWindowAction(panel); got != nsgotest.WindowHide {
 		t.Fatalf("after copy button window action = %q, want %q", got, nsgotest.WindowHide)
 	}
 	app.Advance(200 * time.Millisecond)
@@ -159,7 +155,7 @@ func TestCopyOnlyViaShiftEnterAndButtonNeverCallsPaster(t *testing.T) {
 	if app.Clipboard != "copy-target" {
 		t.Fatalf("with alwaysOnTop shift+enter clipboard = %q, want copy-target", app.Clipboard)
 	}
-	if got := lastWindowAction(panel); got == nsgotest.WindowHide {
+	if got := lastSurfaceWindowAction(panel); got == nsgotest.WindowHide {
 		t.Fatal("expected panel to stay visible on shift+enter when alwaysOnTop is enabled")
 	}
 
@@ -168,7 +164,7 @@ func TestCopyOnlyViaShiftEnterAndButtonNeverCallsPaster(t *testing.T) {
 	if app.Clipboard != "copy-target" {
 		t.Fatalf("with alwaysOnTop copy button clipboard = %q, want copy-target", app.Clipboard)
 	}
-	if got := lastWindowAction(panel); got == nsgotest.WindowHide {
+	if got := lastSurfaceWindowAction(panel); got == nsgotest.WindowHide {
 		t.Fatal("expected panel to stay visible on copy button when alwaysOnTop is enabled")
 	}
 
@@ -183,7 +179,7 @@ func TestCopyOnlyViaShiftEnterAndButtonNeverCallsPaster(t *testing.T) {
 	if app.Clipboard != "copy-target" {
 		t.Fatalf("with alwaysOnTop enter clipboard = %q, want copy-target", app.Clipboard)
 	}
-	if got := lastWindowAction(panel); got != nsgotest.WindowHide {
+	if got := lastSurfaceWindowAction(panel); got != nsgotest.WindowHide {
 		t.Fatalf("with alwaysOnTop enter window action = %q, want %q", got, nsgotest.WindowHide)
 	}
 	app.Advance(60 * time.Millisecond)
@@ -214,7 +210,7 @@ func TestAutoPasteAccessibilityDeniedDegradesGracefully(t *testing.T) {
 	if app.Clipboard != "mac-clip" {
 		t.Fatalf("after denied Auto-Paste clipboard = %q, want mac-clip", app.Clipboard)
 	}
-	if got := lastWindowAction(panel); got != nsgotest.WindowHide {
+	if got := lastSurfaceWindowAction(panel); got != nsgotest.WindowHide {
 		t.Fatalf("after denied Auto-Paste window action = %q, want %q", got, nsgotest.WindowHide)
 	}
 

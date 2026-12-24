@@ -120,18 +120,22 @@ func TestImageCaptureDedupThumbnailWriteBackAndGC(t *testing.T) {
 	if !panel.Exists("id:clip-thumb-0") {
 		t.Fatal("expected thumbnail rendered for image row 0")
 	}
-	if got := panel.Find("id:clip-kind-0").Text; got != "Images" {
-		t.Fatalf("clip-kind-0 = %q, want Images", got)
+	if !panel.Exists("id:detail-media") {
+		t.Fatal("expected media preview rendered in detail pane for selected image")
+	}
+	if !panel.Exists("id:detail-kind-badge >> text:Image") {
+		t.Fatalf("expected detail-kind-badge Image for row 0, texts=%v", panel.Texts())
 	}
 
-	// Select older image (row 1 = imgB) -> writes PNG bytes back and hides panel.
+	// Select older image (row 1 = imgB), then Copy -> writes PNG bytes back and hides panel.
 	panel.Press("id:clip-row-1")
+	panel.Press("id:copy-btn")
 	if !bytes.Equal(app.ClipboardImage, imgB) {
-		t.Fatalf("expected clipboard image bytes to match imgB after row press")
+		t.Fatalf("expected clipboard image bytes to match imgB after copy")
 	}
 	reqs := panel.Window()
 	if len(reqs) == 0 || reqs[len(reqs)-1].Action != nsgotest.WindowHide {
-		t.Fatalf("expected panel hide after row press, got %+v", reqs)
+		t.Fatalf("expected panel hide after copy, got %+v", reqs)
 	}
 
 	// Self-write echo suppression: imgA must remain row 0 after polling again.
@@ -139,6 +143,7 @@ func TestImageCaptureDedupThumbnailWriteBackAndGC(t *testing.T) {
 	app.HotKey("alt+v")
 	panel = app.Surface("id:main-panel")
 	panel.Press("id:clip-row-0")
+	panel.Press("id:copy-btn")
 	if !bytes.Equal(app.ClipboardImage, imgA) {
 		t.Fatalf("expected imgA to stay at clip-row-0 (no self-write echo)")
 	}
@@ -189,24 +194,30 @@ func TestVideoAudioFileCaptureWriteBackAndOpenReveal(t *testing.T) {
 	app.HotKey("alt+v")
 	panel := app.Surface("id:main-panel")
 
-	if got := panel.Find("id:clip-kind-0").Text; got != "Files" {
-		t.Fatalf("clip-kind-0 = %q, want Files", got)
+	if !panel.Exists("id:detail-kind-badge >> text:File") {
+		t.Fatalf("expected detail-kind-badge File for row 0, texts=%v", panel.Texts())
 	}
 	if !panel.Exists("id:clip-row-0 >> text:report.pdf") {
 		t.Fatal("expected report.pdf at clip-row-0")
 	}
-	if got := panel.Find("id:clip-kind-1").Text; got != "Audio" {
-		t.Fatalf("clip-kind-1 = %q, want Audio", got)
+	if !panel.Exists("id:action-open-file") || !panel.Exists("id:action-reveal-file") {
+		t.Fatal("expected open and reveal controls in detail pane for file clip")
+	}
+	panel.Press("id:clip-row-1")
+	if !panel.Exists("id:detail-kind-badge >> text:Audio") {
+		t.Fatalf("expected detail-kind-badge Audio for row 1, texts=%v", panel.Texts())
 	}
 	if !panel.Exists("id:clip-row-1 >> text:voice.mp3") {
 		t.Fatal("expected voice.mp3 at clip-row-1")
 	}
-	if got := panel.Find("id:clip-kind-2").Text; got != "Videos" {
-		t.Fatalf("clip-kind-2 = %q, want Videos", got)
+	panel.Press("id:clip-row-2")
+	if !panel.Exists("id:detail-kind-badge >> text:Video") {
+		t.Fatalf("expected detail-kind-badge Video for row 2, texts=%v", panel.Texts())
 	}
 	if !panel.Exists("id:clip-row-2 >> text:demo.mp4") {
 		t.Fatal("expected demo.mp4 at clip-row-2")
 	}
+	panel.Press("id:clip-row-0")
 
 	// Open preview panel to exercise Open and Reveal actions for report.pdf.
 	panel.Key("space")
@@ -237,12 +248,13 @@ func TestVideoAudioFileCaptureWriteBackAndOpenReveal(t *testing.T) {
 		t.Fatalf("write-back file path = %q, want %q", gotFile.Path, filePath)
 	}
 
-	// Click audio row to verify Audio write-back and no echo suppression issue.
+	// Select audio row and copy to verify Audio write-back and no echo suppression issue.
 	app.HotKey("alt+v")
 	panel = app.Surface("id:main-panel")
 	panel.Press("id:clip-row-1")
+	panel.Press("id:copy-btn")
 	if len(app.ClipboardFiles) != 1 {
-		t.Fatalf("expected 1 clipboard file URL after clicking audio row, got %v", app.ClipboardFiles)
+		t.Fatalf("expected 1 clipboard file URL after copying audio row, got %v", app.ClipboardFiles)
 	}
 	gotAudio, err := core.FileFromURL(app.ClipboardFiles[0])
 	if err != nil || gotAudio.Path != audioPath {
