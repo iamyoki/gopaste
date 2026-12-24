@@ -16,6 +16,21 @@ actionOpenFile: 打开
 actionRevealFile: 在文件管理器中显示
 emptyHistory: 复制任意内容，这里会自动记录。
 previewTitle: 预览
+previewClose: 关闭预览
+previewOpenLink: 打开链接
+previewCopyLink: 复制链接
+previewZoomIn: 放大
+previewZoomOut: 缩小
+previewZoomReset: 重置缩放
+previewAudioPlay: 播放
+previewAudioPause: 暂停
+previewAudioUnavailable: 当前平台不支持音频播放。
+previewAudioError: 无法播放该音频文件。
+previewQuickLook: 快速预览
+previewMetaName: 文件名
+previewMetaSize: 大小
+previewMetaPath: 路径
+previewOCRLabel: OCR Text
 hotkeyHint: "快捷键：{shortcut}"
 settingsTitle: 设置
 settingsSectionShortcut: 全局快捷键

@@ -38,6 +38,8 @@ type App struct {
 	settings           *settingsState
 	root               *core.Scope
 	media              *mediaThumbs
+	preview            *previewState
+	quickLookFn        func(cx *core.Scope, path string) bool
 
 	clips               *core.Signal[[]clip.Clip]
 	query               *core.Signal[string]
@@ -75,20 +77,21 @@ func (a *App) Mount(cx *core.Scope) {
 	a.alwaysOnTop = core.NewSignal(cx, a.initialAlwaysOnTop)
 	a.accessibilityDenied = core.NewSignal(cx, false)
 	a.media = newMediaThumbs(cx)
+	a.preview = newPreviewState(cx, a.quickLookFn)
 
 	desktop.SetShutdownMode(cx, desktop.ShutdownOnExplicit)
 
 	a.mainPanel = desktop.OpenPanel(cx, desktop.PanelOptions{
 		Width:      420,
 		Height:     520,
-		HideOnBlur: true,
+		HideOnBlur: false,
 		Key:        "gopaste-main",
 	}, a.mainPanelView)
 
 	a.previewPanel = desktop.OpenPanel(cx, desktop.PanelOptions{
 		Width:      460,
 		Height:     480,
-		HideOnBlur: true,
+		HideOnBlur: false,
 		Key:        "gopaste-preview",
 	}, a.previewPanelView)
 
@@ -124,24 +127,8 @@ func (a *App) toggleMainPanel() {
 	a.mainPanel.Toggle()
 }
 
-func (a *App) togglePreviewPanel() {
-	if a.previewPanel == nil {
-		return
-	}
-	next := !a.previewOpen.GetUntracked()
-	a.previewOpen.Set(next)
-	if next {
-		a.previewPanel.Show()
-	} else {
-		a.previewPanel.Hide()
-	}
-}
-
 func (a *App) hidePanels() {
-	if a.previewPanel != nil {
-		a.previewOpen.Set(false)
-		a.previewPanel.Hide()
-	}
+	a.closePreviewPanel()
 	if a.mainPanel != nil {
 		a.mainPanel.Hide()
 	}
@@ -227,7 +214,20 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 			desktop.SetWindowLevel(cx, desktop.WindowLevelNormal)
 		}
 	})
-	cx.OnKey("space", a.togglePreviewPanel)
+	prevLC := core.Untracked(cx, cx.Env().Lifecycle)
+	cx.Effect(func() {
+		lc := cx.Env().Lifecycle()
+		wasActive := prevLC == core.LifecycleActive
+		prevLC = lc
+		if wasActive && lc != core.LifecycleActive && !a.alwaysOnTop.GetUntracked() {
+			mainVis := a.mainPanel != nil && core.Untracked(cx, a.mainPanel.Visible)
+			prevVis := a.previewPanel != nil && core.Untracked(cx, a.previewPanel.Visible)
+			if mainVis || prevVis {
+				a.hidePanels()
+			}
+		}
+	})
+	cx.OnKeyWith("space", core.KeyOptions{When: core.KeyAuto}, a.togglePreviewPanel)
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, a.hidePanels)
 	cx.OnKeyWith("enter", core.KeyOptions{When: core.KeyAlways}, a.pasteSelected)
 	cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyAlways}, a.copySelected)
@@ -416,73 +416,5 @@ func clipKindLabel(cx *core.Scope, kind clip.Kind) string {
 		return locales.FilterFile(cx)
 	default:
 		return string(kind)
-	}
-}
-
-func (a *App) previewPanelView(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
-	cx.OnKey("space", a.togglePreviewPanel)
-	cx.OnKey("escape", a.togglePreviewPanel)
-
-	return core.View{
-		TestID: "preview-panel",
-		Style: core.Style{
-			FlexGrow: 1,
-			Padding:  core.All(16),
-			Gap:      12,
-		},
-		StyleFunc: func() core.Style {
-			return core.Style{
-				Background: colors.Background(),
-				Color:      colors.Text(),
-			}
-		},
-		Children: []core.Node{
-			core.Text{
-				ContentFunc: func() string { return locales.PreviewTitle(cx) },
-				Role:        core.RoleHeader,
-				Style:       ui.TypeHeading,
-			},
-			core.Scroll{
-				Style: ui.FillRest,
-				Children: []core.Node{
-					core.Dynamic(func(cx *core.Scope) core.Node {
-						c, ok := a.selectedClip()
-						if !ok {
-							return core.Text{
-								ContentFunc: func() string { return locales.EmptyHistory(cx) },
-								Style:       ui.TypeBody,
-							}
-						}
-						children := make([]core.Node, 0, 4)
-						if thumb := a.media.thumbnailNode(c, "preview-media", core.Pct(100), core.Pt(220), core.Contain); thumb != nil {
-							children = append(children, thumb)
-						}
-						bodyText := c.Text
-						if bodyText == "" && c.OCRText != "" {
-							bodyText = c.OCRText
-						}
-						if bodyText == "" && c.FilePath != "" {
-							bodyText = c.FilePath
-						}
-						if bodyText == "" {
-							bodyText = string(c.Kind)
-						}
-						children = append(children, core.Text{Content: bodyText, Style: ui.TypeBody})
-						if sizeStr := formatFileSize(c.FileSize); sizeStr != "" {
-							children = append(children, core.Text{
-								Content:   sizeStr,
-								Style:     core.Style{FontSize: 12},
-								StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
-							})
-						}
-						if actions := mediaActionsNode(cx, c); actions != nil {
-							children = append(children, actions)
-						}
-						return core.View{Style: core.Style{Gap: 10}, Children: children}
-					}),
-				},
-			},
-		},
 	}
 }

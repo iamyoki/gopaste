@@ -103,6 +103,21 @@ const (
 	textActionRevealFile
 	textEmptyHistory
 	textPreviewTitle
+	textPreviewClose
+	textPreviewOpenLink
+	textPreviewCopyLink
+	textPreviewZoomIn
+	textPreviewZoomOut
+	textPreviewZoomReset
+	textPreviewAudioPlay
+	textPreviewAudioPause
+	textPreviewAudioUnavailable
+	textPreviewAudioError
+	textPreviewQuickLook
+	textPreviewMetaName
+	textPreviewMetaSize
+	textPreviewMetaPath
+	textPreviewOCRLabel
 	textSettingsTitle
 	textSettingsSectionShortcut
 	textSettingsSectionShortcutFooter
@@ -151,6 +166,21 @@ var keyOfText = [numTexts]string{
 	"actionRevealFile",
 	"emptyHistory",
 	"previewTitle",
+	"previewClose",
+	"previewOpenLink",
+	"previewCopyLink",
+	"previewZoomIn",
+	"previewZoomOut",
+	"previewZoomReset",
+	"previewAudioPlay",
+	"previewAudioPause",
+	"previewAudioUnavailable",
+	"previewAudioError",
+	"previewQuickLook",
+	"previewMetaName",
+	"previewMetaSize",
+	"previewMetaPath",
+	"previewOCRLabel",
 	"settingsTitle",
 	"settingsSectionShortcut",
 	"settingsSectionShortcutFooter",
@@ -178,19 +208,21 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteClear UnpinnedSettingsQuitSearch clips and OCR text...AllTextLinksImagesVideosAudioFilesOpenReveal in FolderCopy something to see it here.PreviewSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.CopyPasteKeep on topAccessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismiss",
+var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteClear UnpinnedSettingsQuitSearch clips and OCR text...AllTextLinksImagesVideosAudioFilesOpenReveal in FolderCopy something to see it here.PreviewClose previewOpen LinkCopy LinkZoom inZoom outReset zoomPlayPauseAudio playback is unavailable on this platform.Unable to play this audio file.Quick LookNameSizePathOCR TextSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.CopyPasteKeep on topAccessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismiss",
 	[]uint16{
 		7, 17, 12, 14, 8, 4, 28, 3, 4, 5, 6, 6, 5, 5, 4, 16,
-		30, 7, 8, 15, 91, 15, 26, 5, 13, 52, 22, 74, 9, 8, 4, 35,
-		54, 6, 15, 51, 4, 5, 11, 72, 13, 7,
+		30, 7, 13, 9, 9, 7, 8, 10, 4, 5, 47, 31, 10, 4, 4, 4,
+		8, 8, 15, 91, 15, 26, 5, 13, 52, 22, 74, 9, 8, 4, 35, 54,
+		6, 15, 51, 4, 5, 11, 72, 13, 7,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste清空未置顶设置退出搜索剪贴内容与 OCR Text…全部文本链接图片视频音频文件打开在文件管理器中显示复制任意内容，这里会自动记录。预览设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，已置顶记录不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。复制粘贴置于顶层未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭",
+var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste清空未置顶设置退出搜索剪贴内容与 OCR Text…全部文本链接图片视频音频文件打开在文件管理器中显示复制任意内容，这里会自动记录。预览关闭预览打开链接复制链接放大缩小重置缩放播放暂停当前平台不支持音频播放。无法播放该音频文件。快速预览文件名大小路径OCR Text设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，已置顶记录不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。复制粘贴置于顶层未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭",
 	[]uint16{
 		7, 17, 14, 15, 6, 6, 33, 6, 6, 6, 6, 6, 6, 6, 6, 27,
-		45, 6, 6, 15, 102, 15, 29, 6, 12, 71, 12, 77, 12, 12, 6, 33,
-		48, 6, 12, 51, 6, 6, 12, 80, 12, 6,
+		45, 6, 12, 12, 12, 6, 6, 12, 6, 6, 36, 30, 12, 9, 6, 6,
+		8, 6, 15, 102, 15, 29, 6, 12, 71, 12, 77, 12, 12, 6, 33, 48,
+		6, 12, 51, 6, 6, 12, 80, 12, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -455,6 +487,111 @@ func PreviewTitle(cx *core.Scope) string { return textFor(cx, textPreviewTitle) 
 
 // PreviewTitle is the package's PreviewTitle in the language of msgs.
 func (msgs Messages) PreviewTitle() string { return msgs.text(textPreviewTitle) }
+
+// PreviewClose says "Close preview"
+// in the language the app shows under cx.
+func PreviewClose(cx *core.Scope) string { return textFor(cx, textPreviewClose) }
+
+// PreviewClose is the package's PreviewClose in the language of msgs.
+func (msgs Messages) PreviewClose() string { return msgs.text(textPreviewClose) }
+
+// PreviewOpenLink says "Open Link"
+// in the language the app shows under cx.
+func PreviewOpenLink(cx *core.Scope) string { return textFor(cx, textPreviewOpenLink) }
+
+// PreviewOpenLink is the package's PreviewOpenLink in the language of msgs.
+func (msgs Messages) PreviewOpenLink() string { return msgs.text(textPreviewOpenLink) }
+
+// PreviewCopyLink says "Copy Link"
+// in the language the app shows under cx.
+func PreviewCopyLink(cx *core.Scope) string { return textFor(cx, textPreviewCopyLink) }
+
+// PreviewCopyLink is the package's PreviewCopyLink in the language of msgs.
+func (msgs Messages) PreviewCopyLink() string { return msgs.text(textPreviewCopyLink) }
+
+// PreviewZoomIn says "Zoom in"
+// in the language the app shows under cx.
+func PreviewZoomIn(cx *core.Scope) string { return textFor(cx, textPreviewZoomIn) }
+
+// PreviewZoomIn is the package's PreviewZoomIn in the language of msgs.
+func (msgs Messages) PreviewZoomIn() string { return msgs.text(textPreviewZoomIn) }
+
+// PreviewZoomOut says "Zoom out"
+// in the language the app shows under cx.
+func PreviewZoomOut(cx *core.Scope) string { return textFor(cx, textPreviewZoomOut) }
+
+// PreviewZoomOut is the package's PreviewZoomOut in the language of msgs.
+func (msgs Messages) PreviewZoomOut() string { return msgs.text(textPreviewZoomOut) }
+
+// PreviewZoomReset says "Reset zoom"
+// in the language the app shows under cx.
+func PreviewZoomReset(cx *core.Scope) string { return textFor(cx, textPreviewZoomReset) }
+
+// PreviewZoomReset is the package's PreviewZoomReset in the language of msgs.
+func (msgs Messages) PreviewZoomReset() string { return msgs.text(textPreviewZoomReset) }
+
+// PreviewAudioPlay says "Play"
+// in the language the app shows under cx.
+func PreviewAudioPlay(cx *core.Scope) string { return textFor(cx, textPreviewAudioPlay) }
+
+// PreviewAudioPlay is the package's PreviewAudioPlay in the language of msgs.
+func (msgs Messages) PreviewAudioPlay() string { return msgs.text(textPreviewAudioPlay) }
+
+// PreviewAudioPause says "Pause"
+// in the language the app shows under cx.
+func PreviewAudioPause(cx *core.Scope) string { return textFor(cx, textPreviewAudioPause) }
+
+// PreviewAudioPause is the package's PreviewAudioPause in the language of msgs.
+func (msgs Messages) PreviewAudioPause() string { return msgs.text(textPreviewAudioPause) }
+
+// PreviewAudioUnavailable says "Audio playback is unavailable on this platform."
+// in the language the app shows under cx.
+func PreviewAudioUnavailable(cx *core.Scope) string { return textFor(cx, textPreviewAudioUnavailable) }
+
+// PreviewAudioUnavailable is the package's PreviewAudioUnavailable in the language of msgs.
+func (msgs Messages) PreviewAudioUnavailable() string { return msgs.text(textPreviewAudioUnavailable) }
+
+// PreviewAudioError says "Unable to play this audio file."
+// in the language the app shows under cx.
+func PreviewAudioError(cx *core.Scope) string { return textFor(cx, textPreviewAudioError) }
+
+// PreviewAudioError is the package's PreviewAudioError in the language of msgs.
+func (msgs Messages) PreviewAudioError() string { return msgs.text(textPreviewAudioError) }
+
+// PreviewQuickLook says "Quick Look"
+// in the language the app shows under cx.
+func PreviewQuickLook(cx *core.Scope) string { return textFor(cx, textPreviewQuickLook) }
+
+// PreviewQuickLook is the package's PreviewQuickLook in the language of msgs.
+func (msgs Messages) PreviewQuickLook() string { return msgs.text(textPreviewQuickLook) }
+
+// PreviewMetaName says "Name"
+// in the language the app shows under cx.
+func PreviewMetaName(cx *core.Scope) string { return textFor(cx, textPreviewMetaName) }
+
+// PreviewMetaName is the package's PreviewMetaName in the language of msgs.
+func (msgs Messages) PreviewMetaName() string { return msgs.text(textPreviewMetaName) }
+
+// PreviewMetaSize says "Size"
+// in the language the app shows under cx.
+func PreviewMetaSize(cx *core.Scope) string { return textFor(cx, textPreviewMetaSize) }
+
+// PreviewMetaSize is the package's PreviewMetaSize in the language of msgs.
+func (msgs Messages) PreviewMetaSize() string { return msgs.text(textPreviewMetaSize) }
+
+// PreviewMetaPath says "Path"
+// in the language the app shows under cx.
+func PreviewMetaPath(cx *core.Scope) string { return textFor(cx, textPreviewMetaPath) }
+
+// PreviewMetaPath is the package's PreviewMetaPath in the language of msgs.
+func (msgs Messages) PreviewMetaPath() string { return msgs.text(textPreviewMetaPath) }
+
+// PreviewOCRLabel says "OCR Text"
+// in the language the app shows under cx.
+func PreviewOCRLabel(cx *core.Scope) string { return textFor(cx, textPreviewOCRLabel) }
+
+// PreviewOCRLabel is the package's PreviewOCRLabel in the language of msgs.
+func (msgs Messages) PreviewOCRLabel() string { return msgs.text(textPreviewOCRLabel) }
 
 // HotkeyHint says "Shortcut: {shortcut}"
 // in the language the app shows under cx.
