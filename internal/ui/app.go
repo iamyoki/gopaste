@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"gopaste/internal/domain/clip"
-	"gopaste/internal/platform"
 	"gopaste/locales"
 )
 
@@ -28,9 +27,14 @@ func WithClipboard(cb *ScopeClipboard) AppOption {
 
 // App holds GoPaste's UI state and desktop surfaces.
 type App struct {
-	svc       *clip.Service
-	clipboard *ScopeClipboard
-	watcher   *clipboardWatcher
+	svc              *clip.Service
+	clipboard        *ScopeClipboard
+	watcher          *clipboardWatcher
+	settingsStore    clip.SettingsStore
+	settingsSections []SettingsSection
+	launchAtLoginFn  func(cx *core.Scope, on bool)
+	settings         *settingsState
+	root             *core.Scope
 
 	clips       *core.Signal[[]clip.Clip]
 	query       *core.Signal[string]
@@ -57,6 +61,7 @@ func NewApp(svc *clip.Service, opts ...AppOption) *App {
 
 // Mount attaches the tray icon, floating panels, and global shortcut to cx.
 func (a *App) Mount(cx *core.Scope) {
+	a.root = cx
 	a.clips = core.NewSignalFunc[[]clip.Clip](cx, nil, nil)
 	a.query = core.NewSignal(cx, "")
 	a.kind = core.NewSignal[clip.Kind](cx, "")
@@ -93,8 +98,7 @@ func (a *App) Mount(cx *core.Scope) {
 		Menu:    func() []desktop.MenuItem { return a.trayMenu(cx) },
 	})
 
-	shortcut := platform.DefaultHotKey(cx.Env().OS())
-	a.hotKey = desktop.RegisterHotKey(cx, shortcut, a.toggleMainPanel)
+	a.initSettings(cx)
 
 	a.watcher = newClipboardWatcher(cx, clipboardPollInterval, func(text string) {
 		a.handleCapturedText(text)
@@ -205,6 +209,7 @@ func (a *App) trayMenu(cx *core.Scope) []desktop.MenuItem {
 	return []desktop.MenuItem{
 		{Label: locales.MenuShow(cx), OnSelect: a.toggleMainPanel},
 		{Label: locales.MenuClear(cx), OnSelect: a.clearUnpinned},
+		{Label: locales.MenuSettings(cx), OnSelect: a.OpenSettings},
 		{Separator: true},
 		{Label: locales.MenuQuit(cx), OnSelect: func() { cx.Quit() }},
 	}
@@ -225,11 +230,6 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 	cx.OnKey("space", a.togglePreviewPanel)
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, a.hidePanels)
 	cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyAlways}, a.copySelectedAndHide)
-
-	hotkeyLabel := cx.KeyLabel(platform.DefaultHotKey(cx.Env().OS()))
-	if hotkeyLabel == "" {
-		hotkeyLabel = platform.DefaultHotKey(cx.Env().OS())
-	}
 
 	filters := []struct {
 		kind  clip.Kind
@@ -350,9 +350,18 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, AlignItems: core.AlignCenter},
 				Children: []core.Node{
 					core.Text{
-						ContentFunc: func() string { return locales.HotkeyHint(cx, hotkeyLabel) },
+						ContentFunc: func() string { return locales.HotkeyHint(cx, a.activeHotKeyLabel(cx)) },
 						Style:       core.Style{FontSize: 11},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+					},
+					ui.IconButton{
+						TestID:   "open-settings-button",
+						Icon:     lucide.Settings,
+						Label:    locales.MenuSettings(cx),
+						Variant:  ui.IconButtonGhost,
+						Size:     26,
+						IconSize: 14,
+						OnPress:  a.OpenSettings,
 					},
 				},
 			},
