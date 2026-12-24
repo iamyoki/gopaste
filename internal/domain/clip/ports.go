@@ -27,6 +27,12 @@ type Store interface {
 	Close() error
 }
 
+// MediaStore persists and reads content-addressed media blobs (such as Image Clips).
+type MediaStore interface {
+	SaveMedia(hash string, data []byte) (string, error)
+	ReadMedia(path string) ([]byte, error)
+}
+
 // Clipboard writes a Clip back to the System Clipboard.
 type Clipboard interface {
 	WriteText(ctx context.Context, text string) error

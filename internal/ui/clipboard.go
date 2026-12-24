@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+
+	"gopaste/internal/domain/clip"
 )
 
 const clipboardPollInterval = 250 * time.Millisecond
@@ -115,17 +117,17 @@ func isSensitiveClipboardItems(items []core.ClipboardItem) bool {
 type clipboardWatcher struct {
 	cx               *core.Scope
 	interval         time.Duration
-	onText           func(string)
+	onCapture        func(clip.CaptureInput)
 	lastChangeCount  int64
 	selfWritePending int
 	polling          bool
 }
 
-func newClipboardWatcher(cx *core.Scope, interval time.Duration, onText func(string)) *clipboardWatcher {
+func newClipboardWatcher(cx *core.Scope, interval time.Duration, onCapture func(clip.CaptureInput)) *clipboardWatcher {
 	return &clipboardWatcher{
 		cx:              cx,
 		interval:        interval,
-		onText:          onText,
+		onCapture:       onCapture,
 		lastChangeCount: -1,
 	}
 }
@@ -209,11 +211,76 @@ func (w *clipboardWatcher) poll() {
 						finish()
 						return
 					}
-					w.readAndEmitText(seenCount, finish)
+					w.readAndEmitContent(seenCount, finish)
 				})
 				return
 			}
+			w.readAndEmitContent(seenCount, finish)
+		})
+	})
+}
+
+func (w *clipboardWatcher) readAndEmitContent(seenCount int64, finish func()) {
+	w.cx.ReadClipboardFiles(func(uris []string) {
+		if w.aborted() {
+			finish()
+			return
+		}
+		var fileInputs []clip.CaptureInput
+		for _, raw := range uris {
+			f, err := core.FileFromURL(raw)
+			if err != nil || f.Path == "" {
+				continue
+			}
+			fileInputs = append(fileInputs, clip.CaptureInput{
+				Kind:     clip.ClassifyFilePath(f.Path),
+				FilePath: f.Path,
+				FileName: f.Name,
+				FileSize: f.Size,
+			})
+		}
+		if len(fileInputs) > 0 {
+			w.commitIfUnchanged(seenCount, finish, func() {
+				if w.onCapture != nil {
+					for _, in := range fileInputs {
+						w.onCapture(in)
+					}
+				}
+			})
+			return
+		}
+		w.readAndEmitImageOrText(seenCount, finish)
+	})
+}
+
+func (w *clipboardWatcher) readAndEmitImageOrText(seenCount int64, finish func()) {
+	w.cx.HasClipboardImage(func(hasImage bool) {
+		if w.aborted() {
+			finish()
+			return
+		}
+		if !hasImage {
 			w.readAndEmitText(seenCount, finish)
+			return
+		}
+		w.cx.ReadClipboardImage(func(img core.ClipboardImage, ok bool, err error) {
+			if w.aborted() {
+				finish()
+				return
+			}
+			if err != nil || !ok || len(img.PNG) == 0 {
+				w.readAndEmitText(seenCount, finish)
+				return
+			}
+			data := img.PNG
+			w.commitIfUnchanged(seenCount, finish, func() {
+				if w.onCapture != nil {
+					w.onCapture(clip.CaptureInput{
+						Kind:      clip.KindImage,
+						ImageData: data,
+					})
+				}
+			})
 		})
 	})
 }
@@ -224,16 +291,25 @@ func (w *clipboardWatcher) readAndEmitText(seenCount int64, finish func()) {
 			finish()
 			return
 		}
-		// Confirm the clipboard did not change (e.g. to a sensitive clip) while reading.
-		w.cx.ClipboardChangeCount(func(afterCount int64) {
-			defer finish()
-			if w.aborted() || afterCount != seenCount {
-				return
-			}
-			w.lastChangeCount = seenCount
-			if w.onText != nil {
-				w.onText(text)
+		w.commitIfUnchanged(seenCount, finish, func() {
+			if w.onCapture != nil {
+				w.onCapture(clip.CaptureInput{
+					Kind: clip.KindText,
+					Text: text,
+				})
 			}
 		})
+	})
+}
+
+func (w *clipboardWatcher) commitIfUnchanged(seenCount int64, finish func(), emit func()) {
+	// Confirm the clipboard did not change (e.g. to a sensitive clip) while reading.
+	w.cx.ClipboardChangeCount(func(afterCount int64) {
+		defer finish()
+		if w.aborted() || afterCount != seenCount {
+			return
+		}
+		w.lastChangeCount = seenCount
+		emit()
 	})
 }

@@ -31,6 +31,7 @@ type App struct {
 	svc       *clip.Service
 	clipboard *ScopeClipboard
 	watcher   *clipboardWatcher
+	media     *mediaThumbs
 
 	clips       *core.Signal[[]clip.Clip]
 	query       *core.Signal[string]
@@ -62,6 +63,7 @@ func (a *App) Mount(cx *core.Scope) {
 	a.kind = core.NewSignal[clip.Kind](cx, "")
 	a.selectedID = core.NewSignal(cx, "")
 	a.previewOpen = core.NewSignal(cx, false)
+	a.media = newMediaThumbs(cx)
 
 	desktop.SetShutdownMode(cx, desktop.ShutdownOnExplicit)
 
@@ -96,9 +98,7 @@ func (a *App) Mount(cx *core.Scope) {
 	shortcut := platform.DefaultHotKey(cx.Env().OS())
 	a.hotKey = desktop.RegisterHotKey(cx, shortcut, a.toggleMainPanel)
 
-	a.watcher = newClipboardWatcher(cx, clipboardPollInterval, func(text string) {
-		a.handleCapturedText(text)
-	})
+	a.watcher = newClipboardWatcher(cx, clipboardPollInterval, a.handleCaptured)
 	if a.clipboard != nil {
 		a.clipboard.setOnSelfWrite(a.watcher.markSelfWrite)
 	}
@@ -166,11 +166,11 @@ func (a *App) refresh(selectFirst bool) {
 	a.selectedID.Set(items[0].ID)
 }
 
-func (a *App) handleCapturedText(text string) {
+func (a *App) handleCaptured(in clip.CaptureInput) {
 	if a.svc == nil {
 		return
 	}
-	_, stored, err := a.svc.Capture(context.Background(), clip.CaptureInput{Text: text})
+	_, stored, err := a.svc.Capture(context.Background(), in)
 	if err == nil && stored {
 		a.refresh(true)
 	}
@@ -240,6 +240,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 		{clip.KindLink, locales.FilterLink},
 		{clip.KindImage, locales.FilterImage},
 		{clip.KindVideo, locales.FilterVideo},
+		{clip.KindAudio, locales.FilterAudio},
 		{clip.KindFile, locales.FilterFile},
 	}
 
@@ -315,10 +316,27 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 								for i, it := range items {
 									rowItem := it
 									label := clipDisplayLabel(rowItem)
+									thumb := a.media.thumbnailNode(rowItem, fmt.Sprintf("clip-thumb-%d", i), core.Pt(36), core.Pt(36), core.Cover)
+									rowChildren := make([]core.Node, 0, 2)
+									if thumb != nil {
+										rowChildren = append(rowChildren, thumb)
+									}
+									rowChildren = append(rowChildren, core.View{
+										Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
+										Children: []core.Node{
+											core.Text{Content: label, MaxLines: 2},
+											core.Text{
+												TestID:      fmt.Sprintf("clip-kind-%d", i),
+												ContentFunc: func() string { return clipKindLabel(cx, rowItem.Kind) },
+												Style:       core.Style{FontSize: 11},
+												StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+											},
+										},
+									})
 									rows = append(rows, core.View{
 										TestID: fmt.Sprintf("clip-row-%d", i),
 										Role:   core.RoleButton,
-										Style:  core.Style{Padding: core.Symmetric(8, 10), CornerRadius: 6, Gap: 2},
+										Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 10), CornerRadius: 6, Gap: 8},
 										StyleFunc: func() core.Style {
 											bg := core.Transparent
 											if a.selectedID.Get() == rowItem.ID {
@@ -329,15 +347,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 										OnPress: func(core.PressEvent) {
 											a.copyAndHide(rowItem.ID)
 										},
-										Children: []core.Node{
-											core.Text{Content: label, MaxLines: 2},
-											core.Text{
-												TestID:      fmt.Sprintf("clip-kind-%d", i),
-												ContentFunc: func() string { return clipKindLabel(cx, rowItem.Kind) },
-												Style:       core.Style{FontSize: 11},
-												StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
-											},
-										},
+										Children: rowChildren,
 									})
 								}
 								return core.View{Style: core.Style{Gap: 4}, Children: rows}
@@ -383,6 +393,8 @@ func clipKindLabel(cx *core.Scope, kind clip.Kind) string {
 		return locales.FilterImage(cx)
 	case clip.KindVideo:
 		return locales.FilterVideo(cx)
+	case clip.KindAudio:
+		return locales.FilterAudio(cx)
 	case clip.KindFile:
 		return locales.FilterFile(cx)
 	default:
@@ -417,25 +429,41 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 			core.Scroll{
 				Style: ui.FillRest,
 				Children: []core.Node{
-					core.Text{
-						ContentFunc: func() string {
-							c, ok := a.selectedClip()
-							if !ok {
-								return locales.EmptyHistory(cx)
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						c, ok := a.selectedClip()
+						if !ok {
+							return core.Text{
+								ContentFunc: func() string { return locales.EmptyHistory(cx) },
+								Style:       ui.TypeBody,
 							}
-							if c.Text != "" {
-								return c.Text
-							}
-							if c.OCRText != "" {
-								return c.OCRText
-							}
-							if c.FilePath != "" {
-								return c.FilePath
-							}
-							return string(c.Kind)
-						},
-						Style: ui.TypeBody,
-					},
+						}
+						children := make([]core.Node, 0, 4)
+						if thumb := a.media.thumbnailNode(c, "preview-media", core.Pct(100), core.Pt(220), core.Contain); thumb != nil {
+							children = append(children, thumb)
+						}
+						bodyText := c.Text
+						if bodyText == "" && c.OCRText != "" {
+							bodyText = c.OCRText
+						}
+						if bodyText == "" && c.FilePath != "" {
+							bodyText = c.FilePath
+						}
+						if bodyText == "" {
+							bodyText = string(c.Kind)
+						}
+						children = append(children, core.Text{Content: bodyText, Style: ui.TypeBody})
+						if sizeStr := formatFileSize(c.FileSize); sizeStr != "" {
+							children = append(children, core.Text{
+								Content:   sizeStr,
+								Style:     core.Style{FontSize: 12},
+								StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+							})
+						}
+						if actions := mediaActionsNode(cx, c); actions != nil {
+							children = append(children, actions)
+						}
+						return core.View{Style: core.Style{Gap: 10}, Children: children}
+					}),
 				},
 			},
 		},
