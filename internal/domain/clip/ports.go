@@ -57,6 +57,23 @@ type Syncer interface {
 	UploadMedia(ctx context.Context, c Clip, maxBytes int64) error
 }
 
+// SnapshotSyncer is an optional Syncer extension that transfers deletion
+// tombstones alongside Sync Snapshot Clips so deletes/clears/prunes are not
+// resurrected during cross-device merges.
+type SnapshotSyncer interface {
+	Syncer
+	PushSnapshotWithTombstones(ctx context.Context, clips []Clip, deleted map[string]time.Time) error
+	PullSnapshotWithTombstones(ctx context.Context) ([]Clip, map[string]time.Time, error)
+}
+
+// TombstoneStore is an optional Store extension that persists deletion
+// tombstones keyed by Clip hash.
+type TombstoneStore interface {
+	ListTombstones(ctx context.Context) (map[string]time.Time, error)
+	PutTombstones(ctx context.Context, tombstones map[string]time.Time) error
+	DeleteTombstone(ctx context.Context, hash string) error
+}
+
 // Secrets stores sensitive credentials (such as GitHub tokens) in the OS keychain.
 type Secrets interface {
 	Get(ctx context.Context, key string) (string, error)

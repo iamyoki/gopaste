@@ -495,7 +495,7 @@ func TestFileVideoAudioCaptureRefOnlyAndWriteBack(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		c, stored, err := svc.Capture(ctx, CaptureInput{Kind: tc.kind, FilePath: tc.path})
+		c, stored, err := svc.Capture(ctx, CaptureInput{Kind: tc.kind, FilePath: tc.path, FileSize: tc.size})
 		if err != nil || !stored {
 			t.Fatalf("Capture(%s): stored=%v err=%v", tc.kind, stored, err)
 		}
@@ -591,5 +591,143 @@ func TestRecognizeOCRPersistsAndPreservesPinAndHandlesErrors(t *testing.T) {
 	c2, _, _ := unconfigured.Capture(ctx, CaptureInput{Kind: KindImage, ImageData: imgBytes})
 	if _, err := unconfigured.RecognizeOCR(ctx, c2.ID); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("RecognizeOCR(nil ocr) = %v, want ErrNotConfigured", err)
+	}
+}
+
+func TestReadImageRejectsNonImageClipWithAccurateMessage(t *testing.T) {
+	svc := NewService(ServiceOptions{Store: newFakeStore(), Media: newFakeMediaStore()})
+	_, err := svc.ReadImage(Clip{Kind: KindText, Text: "hi"})
+	if err == nil {
+		t.Fatal("expected error reading non-image clip")
+	}
+	if strings.Contains(strings.ToUpper(err.Error()), "OCR") {
+		t.Fatalf("ReadImage error should not say OCR-only, got %q", err.Error())
+	}
+}
+
+func TestMergeSnapshotTombstonesPreventResurrectionAndAllowRecapture(t *testing.T) {
+	t0 := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	tDel := t0.Add(time.Minute)
+	tRecap := tDel.Add(time.Minute)
+
+	hDeleted := ComputeHash(KindText, []byte("deleted"))
+	hRecap := ComputeHash(KindText, []byte("recaptured"))
+	hOldTS := ComputeHash(KindText, []byte("ancient"))
+
+	remote := []Clip{
+		{ID: "r1", Kind: KindText, Hash: hDeleted, Text: "deleted", CreatedAt: t0, UpdatedAt: t0},
+		{ID: "r2", Kind: KindText, Hash: hRecap, Text: "recaptured", CreatedAt: t0, UpdatedAt: t0},
+	}
+	local := []Clip{
+		{ID: "l2", Kind: KindText, Hash: hRecap, Text: "recaptured", CreatedAt: tRecap, UpdatedAt: tRecap},
+	}
+	localDel := map[string]time.Time{
+		hDeleted: tDel,
+		hRecap:   tDel,
+		hOldTS:   t0.Add(-91 * 24 * time.Hour),
+	}
+
+	merged, deleted := MergeSnapshot(local, localDel, remote, nil, tRecap)
+	if len(merged) != 1 || merged[0].Hash != hRecap {
+		t.Fatalf("expected only recaptured clip to survive merge, got %+v", merged)
+	}
+	if _, ok := deleted[hDeleted]; !ok {
+		t.Fatalf("expected tombstone kept for deleted clip, got %+v", deleted)
+	}
+	if _, ok := deleted[hRecap]; ok {
+		t.Fatalf("expected stale tombstone cleared after recapture, got %+v", deleted)
+	}
+	if _, ok := deleted[hOldTS]; ok {
+		t.Fatalf("expected >90d tombstone pruned, got %+v", deleted)
+	}
+}
+
+type fakeTombstoneStore struct {
+	*fakeStore
+	tombstones map[string]time.Time
+}
+
+func newFakeTombstoneStore() *fakeTombstoneStore {
+	return &fakeTombstoneStore{fakeStore: newFakeStore(), tombstones: make(map[string]time.Time)}
+}
+
+func (s *fakeTombstoneStore) ListTombstones(_ context.Context) (map[string]time.Time, error) {
+	out := make(map[string]time.Time, len(s.tombstones))
+	for k, v := range s.tombstones {
+		out[k] = v
+	}
+	return out, nil
+}
+
+func (s *fakeTombstoneStore) PutTombstones(_ context.Context, ts map[string]time.Time) error {
+	for k, v := range ts {
+		if prev, ok := s.tombstones[k]; !ok || v.After(prev) {
+			s.tombstones[k] = v
+		}
+	}
+	return nil
+}
+
+func (s *fakeTombstoneStore) DeleteTombstone(_ context.Context, hash string) error {
+	delete(s.tombstones, hash)
+	return nil
+}
+
+type fakeSnapshotSyncer struct {
+	remote        []Clip
+	remoteDeleted map[string]time.Time
+	pushed        []Clip
+	pushedDeleted map[string]time.Time
+}
+
+func (f *fakeSnapshotSyncer) PushSnapshot(_ context.Context, clips []Clip) error {
+	f.pushed = append([]Clip(nil), clips...)
+	return nil
+}
+
+func (f *fakeSnapshotSyncer) PullSnapshot(_ context.Context) ([]Clip, error) {
+	return append([]Clip(nil), f.remote...), nil
+}
+
+func (f *fakeSnapshotSyncer) PushSnapshotWithTombstones(_ context.Context, clips []Clip, deleted map[string]time.Time) error {
+	f.pushed = append([]Clip(nil), clips...)
+	f.pushedDeleted = deleted
+	return nil
+}
+
+func (f *fakeSnapshotSyncer) PullSnapshotWithTombstones(_ context.Context) ([]Clip, map[string]time.Time, error) {
+	return append([]Clip(nil), f.remote...), f.remoteDeleted, nil
+}
+
+func (f *fakeSnapshotSyncer) UploadMedia(_ context.Context, _ Clip, _ int64) error { return nil }
+
+func TestServiceSyncTombstonePreventsResurrection(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	store := newFakeTombstoneStore()
+	syncer := &fakeSnapshotSyncer{}
+	svc := NewService(ServiceOptions{
+		Store:  store,
+		Syncer: syncer,
+		Now:    func() time.Time { return now },
+	})
+
+	c, _, _ := svc.Capture(ctx, CaptureInput{Text: "ephemeral"})
+	// Remote still holds the pre-deletion copy.
+	syncer.remote = []Clip{c}
+
+	now = now.Add(time.Minute)
+	if err := svc.Delete(ctx, c.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if err := svc.Sync(ctx, true); err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	items, _ := svc.List(ctx, Filter{})
+	if len(items) != 0 {
+		t.Fatalf("deleted clip was resurrected on sync: %+v", items)
+	}
+	if _, ok := syncer.pushedDeleted[c.Hash]; !ok {
+		t.Fatalf("expected deletion tombstone pushed, got %+v", syncer.pushedDeleted)
 	}
 }

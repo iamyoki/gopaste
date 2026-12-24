@@ -181,7 +181,7 @@ func TestAsyncOCRNonBlockingSearchDetailPreviewCopyRerecognizeAndPersist(t *test
 		if !panel.Exists("id:detail-kind-badge >> text:Image") {
 			t.Fatalf("expected detail-kind-badge Image for matched clip, texts=%v", panel.Texts())
 		}
-		panel.Key("escape")
+		panel.Press("id:search-clear")
 
 		// Manual Re-recognize from Preview Panel re-runs OCR even though OCRText already exists.
 		preview.Press("id:preview-ocr-rerecognize")

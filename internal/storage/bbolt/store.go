@@ -30,9 +30,10 @@ const (
 )
 
 var (
-	bucketClips  = []byte("clips")
-	bucketHashes = []byte("hashes")
-	bucketMeta   = []byte("meta")
+	bucketClips      = []byte("clips")
+	bucketHashes     = []byte("hashes")
+	bucketMeta       = []byte("meta")
+	bucketTombstones = []byte("tombstones")
 
 	errStoreClosed = errors.New("bbolt: store is closed")
 )
@@ -96,6 +97,7 @@ func (r clipRecord) toClip() clip.Clip {
 type Store struct {
 	dataDir string
 	mu      sync.Mutex
+	mediaMu sync.Mutex
 	db      *bolt.DB
 }
 
@@ -117,6 +119,9 @@ func Open(dataDir string) (*Store, error) {
 			return err
 		}
 		if _, err := tx.CreateBucketIfNotExists(bucketHashes); err != nil {
+			return err
+		}
+		if _, err := tx.CreateBucketIfNotExists(bucketTombstones); err != nil {
 			return err
 		}
 		meta, err := tx.CreateBucketIfNotExists(bucketMeta)
@@ -165,6 +170,8 @@ func (s *Store) Save(ctx context.Context, c clip.Clip) error {
 		return fmt.Errorf("bbolt: marshal clip: %w", err)
 	}
 	idKey := []byte(c.ID)
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
 	return db.Update(func(tx *bolt.Tx) error {
 		clips := tx.Bucket(bucketClips)
 		hashes := tx.Bucket(bucketHashes)
@@ -185,6 +192,16 @@ func (s *Store) Save(ctx context.Context, c clip.Clip) error {
 		if c.Hash != "" {
 			if err := hashes.Put([]byte(c.Hash), idKey); err != nil {
 				return err
+			}
+			// If a Clip is saved with UpdatedAt newer than an existing tombstone, clear it.
+			if tb := tx.Bucket(bucketTombstones); tb != nil {
+				if rawTS := tb.Get([]byte(c.Hash)); rawTS != nil {
+					if delAt, err := time.Parse(time.RFC3339Nano, string(rawTS)); err == nil && !delAt.After(c.UpdatedAt.UTC()) {
+						if err := tb.Delete([]byte(c.Hash)); err != nil {
+							return err
+						}
+					}
+				}
 			}
 		}
 		return nil
@@ -292,42 +309,84 @@ func (s *Store) List(ctx context.Context, filter clip.Filter) ([]clip.Clip, erro
 	return out, nil
 }
 
-func (s *Store) Delete(ctx context.Context, id string) error {
+func (s *Store) removeAndGC(
+	ctx context.Context,
+	deletedAt time.Time,
+	collect func(clips *bolt.Bucket) ([]keyPair, error),
+) (int, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return 0, err
 	}
 	db, err := s.database()
 	if err != nil {
-		return err
+		return 0, err
 	}
-	idKey := []byte(id)
-	var removed bool
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
+
+	var removed int
 	var referenced map[string]struct{}
 	err = db.Update(func(tx *bolt.Tx) error {
 		clips := tx.Bucket(bucketClips)
 		hashes := tx.Bucket(bucketHashes)
+		tb, err := tx.CreateBucketIfNotExists(bucketTombstones)
+		if err != nil {
+			return err
+		}
+		toDelete, err := collect(clips)
+		if err != nil {
+			return err
+		}
+		tsBytes := []byte(deletedAt.UTC().Format(time.RFC3339Nano))
+		for _, kp := range toDelete {
+			if err := deleteKeyPair(clips, hashes, kp); err != nil {
+				return err
+			}
+			if len(kp.hash) > 0 {
+				if err := tb.Put(kp.hash, tsBytes); err != nil {
+					return err
+				}
+			}
+		}
+		removed = len(toDelete)
+		if removed > 0 {
+			referenced, err = collectReferencedMedia(clips)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	if removed > 0 {
+		if err := s.gcOrphanMedia(referenced); err != nil {
+			return removed, err
+		}
+	}
+	return removed, nil
+}
+
+func (s *Store) Delete(ctx context.Context, id string) error {
+	return s.DeleteAt(ctx, id, time.Now().UTC())
+}
+
+// DeleteAt removes a single Clip by ID and records its deletion tombstone at deletedAt.
+func (s *Store) DeleteAt(ctx context.Context, id string, deletedAt time.Time) error {
+	idKey := []byte(id)
+	_, err := s.removeAndGC(ctx, deletedAt, func(clips *bolt.Bucket) ([]keyPair, error) {
 		raw := clips.Get(idKey)
 		if raw == nil {
-			return nil
+			return nil, nil
 		}
 		var rec clipRecord
 		if err := json.Unmarshal(raw, &rec); err != nil {
-			return fmt.Errorf("bbolt: unmarshal clip: %w", err)
+			return nil, fmt.Errorf("bbolt: unmarshal clip: %w", err)
 		}
-		if err := deleteKeyPair(clips, hashes, newKeyPair(idKey, rec.Hash)); err != nil {
-			return err
-		}
-		removed = true
-		referenced, err = collectReferencedMedia(clips)
-		return err
+		return []keyPair{newKeyPair(idKey, rec.Hash)}, nil
 	})
-	if err != nil {
-		return err
-	}
-	if removed {
-		return s.gcOrphanMedia(referenced)
-	}
-	return nil
+	return err
 }
 
 type keyPair struct {
@@ -360,18 +419,12 @@ func clipUpdatedDesc(atA time.Time, idA string, atB time.Time, idB string) bool 
 }
 
 func (s *Store) ClearUnpinned(ctx context.Context) (int, error) {
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
-	db, err := s.database()
-	if err != nil {
-		return 0, err
-	}
-	var removed int
-	var referenced map[string]struct{}
-	err = db.Update(func(tx *bolt.Tx) error {
-		clips := tx.Bucket(bucketClips)
-		hashes := tx.Bucket(bucketHashes)
+	return s.ClearUnpinnedAt(ctx, time.Now().UTC())
+}
+
+// ClearUnpinnedAt removes all unpinned Clips and records deletion tombstones at deletedAt.
+func (s *Store) ClearUnpinnedAt(ctx context.Context, deletedAt time.Time) (int, error) {
+	return s.removeAndGC(ctx, deletedAt, func(clips *bolt.Bucket) ([]keyPair, error) {
 		var toDelete []keyPair
 		err := clips.ForEach(func(k, v []byte) error {
 			var rec clipRecord
@@ -384,47 +437,12 @@ func (s *Store) ClearUnpinned(ctx context.Context) (int, error) {
 			toDelete = append(toDelete, newKeyPair(k, rec.Hash))
 			return nil
 		})
-		if err != nil {
-			return err
-		}
-		for _, kp := range toDelete {
-			if err := deleteKeyPair(clips, hashes, kp); err != nil {
-				return err
-			}
-		}
-		removed = len(toDelete)
-		if removed > 0 {
-			referenced, err = collectReferencedMedia(clips)
-			if err != nil {
-				return err
-			}
-		}
-		return nil
+		return toDelete, err
 	})
-	if err != nil {
-		return 0, err
-	}
-	if removed > 0 {
-		if err := s.gcOrphanMedia(referenced); err != nil {
-			return removed, err
-		}
-	}
-	return removed, nil
 }
 
 func (s *Store) Prune(ctx context.Context, policy clip.RetentionPolicy, now time.Time) (int, error) {
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
-	db, err := s.database()
-	if err != nil {
-		return 0, err
-	}
-	var removed int
-	var referenced map[string]struct{}
-	err = db.Update(func(tx *bolt.Tx) error {
-		clips := tx.Bucket(bucketClips)
-		hashes := tx.Bucket(bucketHashes)
+	return s.removeAndGC(ctx, now.UTC(), func(clips *bolt.Bucket) ([]keyPair, error) {
 		var unpinned []clipRecord
 		var toDelete []keyPair
 		err := clips.ForEach(func(k, v []byte) error {
@@ -443,7 +461,7 @@ func (s *Store) Prune(ctx context.Context, policy clip.RetentionPolicy, now time
 			return nil
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if policy.MaxItems > 0 && len(unpinned) > policy.MaxItems {
 			sort.Slice(unpinned, func(i, j int) bool {
@@ -453,29 +471,95 @@ func (s *Store) Prune(ctx context.Context, policy clip.RetentionPolicy, now time
 				toDelete = append(toDelete, newKeyPair([]byte(rec.ID), rec.Hash))
 			}
 		}
-		for _, kp := range toDelete {
-			if err := deleteKeyPair(clips, hashes, kp); err != nil {
-				return err
-			}
+		return toDelete, nil
+	})
+}
+
+// ListTombstones returns persisted deletion tombstones keyed by Clip hash.
+func (s *Store) ListTombstones(ctx context.Context) (map[string]time.Time, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	db, err := s.database()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]time.Time)
+	err = db.View(func(tx *bolt.Tx) error {
+		tb := tx.Bucket(bucketTombstones)
+		if tb == nil {
+			return nil
 		}
-		removed = len(toDelete)
-		if removed > 0 {
-			referenced, err = collectReferencedMedia(clips)
+		return tb.ForEach(func(k, v []byte) error {
+			ts, err := time.Parse(time.RFC3339Nano, string(v))
 			if err != nil {
+				return nil
+			}
+			out[string(k)] = ts.UTC()
+			return nil
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// PutTombstones upserts deletion tombstones, keeping the newest timestamp per hash.
+func (s *Store) PutTombstones(ctx context.Context, tombstones map[string]time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if len(tombstones) == 0 {
+		return nil
+	}
+	db, err := s.database()
+	if err != nil {
+		return err
+	}
+	return db.Update(func(tx *bolt.Tx) error {
+		tb, err := tx.CreateBucketIfNotExists(bucketTombstones)
+		if err != nil {
+			return err
+		}
+		for hash, ts := range tombstones {
+			if hash == "" || ts.IsZero() {
+				continue
+			}
+			next := ts.UTC()
+			key := []byte(hash)
+			if raw := tb.Get(key); raw != nil {
+				if prev, err := time.Parse(time.RFC3339Nano, string(raw)); err == nil && prev.After(next) {
+					continue
+				}
+			}
+			if err := tb.Put(key, []byte(next.Format(time.RFC3339Nano))); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// DeleteTombstone removes a deletion tombstone for hash.
+func (s *Store) DeleteTombstone(ctx context.Context, hash string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if hash == "" {
+		return nil
+	}
+	db, err := s.database()
 	if err != nil {
-		return 0, err
+		return err
 	}
-	if removed > 0 {
-		if err := s.gcOrphanMedia(referenced); err != nil {
-			return removed, err
+	return db.Update(func(tx *bolt.Tx) error {
+		tb := tx.Bucket(bucketTombstones)
+		if tb == nil {
+			return nil
 		}
-	}
-	return removed, nil
+		return tb.Delete([]byte(hash))
+	})
 }
 
 func (s *Store) Close() error {

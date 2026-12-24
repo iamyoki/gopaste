@@ -16,8 +16,7 @@ import (
 )
 
 const (
-	syncDebounceDelay   = 2 * time.Second
-	storageKeyEncryptOn = "github.encryption_enabled"
+	syncDebounceDelay = 2 * time.Second
 )
 
 // ScopeSecrets adapts NSGo's OS keychain Secrets API to clip.Secrets.
@@ -83,25 +82,29 @@ func WithSyncDebounce(d time.Duration) AppOption {
 }
 
 type syncState struct {
-	connected       *core.Signal[bool]
-	user            *core.Signal[string]
-	repo            *core.Signal[string]
-	waitingCode     *core.Signal[string]
-	syncing         *core.Signal[bool]
-	statusMsg       *core.Signal[string]
-	errorMsg        *core.Signal[string]
-	encryptionOn    *core.Signal[bool]
-	passphraseDraft *core.Signal[string]
-	passphraseSaved *core.Signal[string]
-	uploading       *core.Signal[bool]
-	uploadClipID    *core.Signal[string]
-	uploadStatus    *core.Signal[string]
-	uploadError     *core.Signal[string]
+	connected            *core.Signal[bool]
+	user                 *core.Signal[string]
+	repo                 *core.Signal[string]
+	waitingCode          *core.Signal[string]
+	syncing              *core.Signal[bool]
+	statusMsg            *core.Signal[string]
+	errorMsg             *core.Signal[string]
+	encryptionOn         *core.Signal[bool]
+	passphraseDraft      *core.Signal[string]
+	passphraseSaved      *core.Signal[string]
+	passphraseConfigured *core.Signal[bool]
+	uploading            *core.Signal[bool]
+	uploadClipID         *core.Signal[string]
+	uploadStatus         *core.Signal[string]
+	uploadError          *core.Signal[string]
 
-	rootCtx      context.Context
-	pollCancel   context.CancelFunc
-	pollGen      uint64
-	stopDebounce func() bool
+	rootCtx       context.Context
+	syncCancel    context.CancelFunc
+	pollCancel    context.CancelFunc
+	pollGen       uint64
+	passphraseGen uint64
+	sessionGen    uint64
+	stopDebounce  func() bool
 }
 
 func (a *App) initSync(cx *core.Scope) {
@@ -111,10 +114,10 @@ func (a *App) initSync(cx *core.Scope) {
 	if a.secrets == nil {
 		a.secrets = NewScopeSecrets(cx)
 	}
-	// Default encryption mode is ON unless the user explicitly persisted "false".
+	// Default encryption mode is ON; read persisted preference from bbolt settings store.
 	encOn := true
-	if raw, ok := cx.Storage().GetItem(storageKeyEncryptOn); ok {
-		encOn = raw != "false"
+	if a.settings != nil {
+		encOn = a.settings.prefs.GetUntracked().IsEncryptionEnabled()
 	}
 	a.syncer.SetEncryptionEnabled(encOn)
 
@@ -124,45 +127,80 @@ func (a *App) initSync(cx *core.Scope) {
 	})
 
 	st := &syncState{
-		connected:       core.NewSignal(cx, false),
-		user:            core.NewSignal(cx, ""),
-		repo:            core.NewSignal(cx, ""),
-		waitingCode:     core.NewSignal(cx, ""),
-		syncing:         core.NewSignal(cx, false),
-		statusMsg:       core.NewSignal(cx, ""),
-		errorMsg:        core.NewSignal(cx, ""),
-		encryptionOn:    core.NewSignal(cx, encOn),
-		passphraseDraft: core.NewSignal(cx, ""),
-		passphraseSaved: core.NewSignal(cx, ""),
-		uploading:       core.NewSignal(cx, false),
-		uploadClipID:    core.NewSignal(cx, ""),
-		uploadStatus:    core.NewSignal(cx, ""),
-		uploadError:     core.NewSignal(cx, ""),
-		rootCtx:         rootCtx,
+		connected:            core.NewSignal(cx, false),
+		user:                 core.NewSignal(cx, ""),
+		repo:                 core.NewSignal(cx, ""),
+		waitingCode:          core.NewSignal(cx, ""),
+		syncing:              core.NewSignal(cx, false),
+		statusMsg:            core.NewSignal(cx, ""),
+		errorMsg:             core.NewSignal(cx, ""),
+		encryptionOn:         core.NewSignal(cx, encOn),
+		passphraseDraft:      core.NewSignal(cx, ""),
+		passphraseSaved:      core.NewSignal(cx, ""),
+		passphraseConfigured: core.NewSignal(cx, false),
+		uploading:            core.NewSignal(cx, false),
+		uploadClipID:         core.NewSignal(cx, ""),
+		uploadStatus:         core.NewSignal(cx, ""),
+		uploadError:          core.NewSignal(cx, ""),
+		rootCtx:              rootCtx,
 	}
 	a.sync = st
 	// Plug into #6's SettingsSection extension seam with zero edits to settings.go.
 	a.settingsSections = append(a.settingsSections, a.syncSettingsSection)
 
-	// Probe existing credentials off the UI thread; if connected, pull on startup.
+	// Probe existing credentials off the UI thread; if a token exists, mark
+	// connected immediately so offline/transient failures can still retry Sync.
 	root := cx
 	bgCtx := st.rootCtx
+	gen := st.sessionGen
 	syncer := a.syncer
 	secrets := a.secrets
 	go func() {
-		tok, err := secrets.Get(bgCtx, github.SecretTokenKey)
-		if err != nil || strings.TrimSpace(tok) == "" {
+		if bgCtx.Err() != nil {
 			return
 		}
+		if pass, passErr := secrets.Get(bgCtx, github.SecretPassphraseKey); passErr == nil && pass != "" {
+			if bgCtx.Err() == nil {
+				root.Post(func() {
+					if st.passphraseGen == 0 {
+						st.passphraseConfigured.Set(true)
+					}
+				})
+			}
+		}
+		tok, err := secrets.Get(bgCtx, github.SecretTokenKey)
+		if err != nil || strings.TrimSpace(tok) == "" || bgCtx.Err() != nil {
+			return
+		}
+		root.Post(func() {
+			if st.sessionGen != gen || bgCtx.Err() != nil {
+				return
+			}
+			st.connected.Set(true)
+		})
 		login, err := syncer.AuthenticatedUser(bgCtx)
+		if bgCtx.Err() != nil {
+			return
+		}
 		if err != nil {
 			root.Post(func() {
+				if st.sessionGen != gen || bgCtx.Err() != nil {
+					return
+				}
+				if errors.Is(err, github.ErrUnauthorized) {
+					st.connected.Set(false)
+					st.user.Set("")
+					st.repo.Set("")
+				}
 				st.errorMsg.Set(a.formatSyncError(root, err))
 			})
 			return
 		}
 		repoName := login + "/" + syncer.Config().RepoName
 		root.Post(func() {
+			if st.sessionGen != gen || bgCtx.Err() != nil {
+				return
+			}
 			st.connected.Set(true)
 			st.user.Set(login)
 			st.repo.Set(repoName)
@@ -219,59 +257,51 @@ func (a *App) runSync(pushAfterMerge bool) {
 	st.statusMsg.Set("")
 
 	root := a.root
-	bgCtx := st.rootCtx
-	syncer := a.syncer
+	gen := st.sessionGen
+	syncCtx, cancel := context.WithCancel(st.rootCtx)
+	st.syncCancel = cancel
 	svc := a.svc
 
 	go func() {
-		remote, err := syncer.PullSnapshot(bgCtx)
-		if err != nil {
+		defer func() {
+			cancel()
 			root.Post(func() {
-				st.syncing.Set(false)
-				st.errorMsg.Set(a.formatSyncError(root, err))
+				if st.sessionGen == gen {
+					st.syncCancel = nil
+				}
 			})
-			return
-		}
-		local, err := svc.List(bgCtx, clip.Filter{})
-		if err != nil {
-			root.Post(func() {
-				st.syncing.Set(false)
-				st.errorMsg.Set(a.formatSyncError(root, err))
-			})
-			return
-		}
-		merged := github.MergeClips(local, remote)
-		for _, c := range merged {
-			if err := svc.SaveMerged(bgCtx, c); err != nil {
-				root.Post(func() {
-					st.syncing.Set(false)
-					st.errorMsg.Set(a.formatSyncError(root, err))
-				})
-				return
-			}
-		}
-		_, _ = svc.Prune(bgCtx)
+		}()
 
-		if pushAfterMerge {
-			finalClips, err := svc.List(bgCtx, clip.Filter{})
-			if err != nil {
-				root.Post(func() {
+		err := svc.Sync(syncCtx, pushAfterMerge)
+		if syncCtx.Err() != nil || errors.Is(err, context.Canceled) {
+			root.Post(func() {
+				if st.sessionGen == gen {
 					st.syncing.Set(false)
-					st.errorMsg.Set(a.formatSyncError(root, err))
-				})
-				return
-			}
-			if err := syncer.PushSnapshot(bgCtx, finalClips); err != nil {
-				root.Post(func() {
-					st.syncing.Set(false)
-					st.errorMsg.Set(a.formatSyncError(root, err))
-					a.refresh(false)
-				})
-				return
-			}
+				}
+			})
+			return
+		}
+		if err != nil {
+			root.Post(func() {
+				if st.sessionGen != gen {
+					return
+				}
+				st.syncing.Set(false)
+				if errors.Is(err, github.ErrUnauthorized) {
+					st.connected.Set(false)
+					st.user.Set("")
+					st.repo.Set("")
+				}
+				st.errorMsg.Set(a.formatSyncError(root, err))
+				a.refresh(false)
+			})
+			return
 		}
 
 		root.Post(func() {
+			if st.sessionGen != gen {
+				return
+			}
 			st.syncing.Set(false)
 			st.errorMsg.Set("")
 			st.statusMsg.Set(locales.SyncLastSynced(root))
@@ -304,6 +334,7 @@ func (a *App) connectGitHub() {
 
 	go func() {
 		defer func() {
+			cancel()
 			root.Post(func() {
 				if st.pollGen == gen {
 					st.pollCancel = nil
@@ -313,17 +344,26 @@ func (a *App) connectGitHub() {
 
 		code, err := syncer.StartDeviceFlow(pollCtx)
 		if err != nil {
-			if errors.Is(err, context.Canceled) {
+			if errors.Is(err, context.Canceled) || pollCtx.Err() != nil {
 				return
 			}
 			root.Post(func() {
+				if st.pollGen != gen || st.rootCtx.Err() != nil {
+					return
+				}
 				st.waitingCode.Set("")
 				st.errorMsg.Set(a.formatSyncError(root, err))
 			})
 			return
 		}
 
+		if pollCtx.Err() != nil {
+			return
+		}
 		root.Post(func() {
+			if st.pollGen != gen || st.rootCtx.Err() != nil {
+				return
+			}
 			st.waitingCode.Set(code.UserCode)
 			st.statusMsg.Set(locales.SyncStatusWaiting(root, code.UserCode))
 			if cb != nil {
@@ -338,48 +378,86 @@ func (a *App) connectGitHub() {
 
 		tok, err := syncer.PollDeviceToken(pollCtx, code, nil)
 		if err != nil {
-			if errors.Is(err, context.Canceled) {
+			if errors.Is(err, context.Canceled) || pollCtx.Err() != nil {
 				return
 			}
 			root.Post(func() {
+				if st.pollGen != gen || st.rootCtx.Err() != nil {
+					return
+				}
 				st.waitingCode.Set("")
 				st.errorMsg.Set(a.formatSyncError(root, err))
 			})
 			return
 		}
 
+		if pollCtx.Err() != nil {
+			return
+		}
 		if err := secrets.Set(pollCtx, github.SecretTokenKey, tok); err != nil {
+			if errors.Is(err, context.Canceled) || pollCtx.Err() != nil {
+				return
+			}
 			root.Post(func() {
+				if st.pollGen != gen || st.rootCtx.Err() != nil {
+					return
+				}
 				st.waitingCode.Set("")
 				st.errorMsg.Set(a.formatSyncError(root, err))
 			})
+			return
+		}
+		if pollCtx.Err() != nil {
 			return
 		}
 		syncer.ResetSession()
 		login, err := syncer.AuthenticatedUser(pollCtx)
 		if err != nil {
+			if errors.Is(err, context.Canceled) || pollCtx.Err() != nil {
+				return
+			}
 			root.Post(func() {
+				if st.pollGen != gen || st.rootCtx.Err() != nil {
+					return
+				}
 				st.waitingCode.Set("")
 				st.errorMsg.Set(a.formatSyncError(root, err))
 			})
 			return
 		}
+		if pollCtx.Err() != nil {
+			return
+		}
 		repoInfo, err := syncer.EnsurePrivateRepo(pollCtx, login)
 		if err != nil {
+			if errors.Is(err, context.Canceled) || pollCtx.Err() != nil {
+				return
+			}
 			root.Post(func() {
+				if st.pollGen != gen || st.rootCtx.Err() != nil {
+					return
+				}
 				st.waitingCode.Set("")
 				st.errorMsg.Set(a.formatSyncError(root, err))
 			})
 			return
 		}
 
+		if pollCtx.Err() != nil {
+			return
+		}
 		root.Post(func() {
+			if st.pollGen != gen || st.rootCtx.Err() != nil {
+				return
+			}
+			st.sessionGen++
 			st.waitingCode.Set("")
 			st.connected.Set(true)
 			st.user.Set(login)
 			st.repo.Set(repoInfo.FullName)
 			st.errorMsg.Set("")
 			st.statusMsg.Set("")
+			a.runSync(false)
 		})
 	}()
 }
@@ -389,9 +467,16 @@ func (a *App) disconnectGitHub() {
 		return
 	}
 	st := a.sync
+	st.pollGen++
+	st.passphraseGen++
+	st.sessionGen++
 	if st.pollCancel != nil {
 		st.pollCancel()
 		st.pollCancel = nil
+	}
+	if st.syncCancel != nil {
+		st.syncCancel()
+		st.syncCancel = nil
 	}
 	if st.stopDebounce != nil {
 		st.stopDebounce()
@@ -414,22 +499,30 @@ func (a *App) disconnectGitHub() {
 	st.syncing.Set(false)
 	st.statusMsg.Set("")
 	st.errorMsg.Set("")
+	st.passphraseSaved.Set("")
+	st.passphraseDraft.Set("")
+	st.passphraseConfigured.Set(false)
 }
 
-func (a *App) setEncryptionEnabled(cx *core.Scope, on bool) {
+func (a *App) setEncryptionEnabled(_ *core.Scope, on bool) {
 	if a.sync == nil || a.syncer == nil {
 		return
 	}
+	if a.settings != nil {
+		cur := a.settings.prefs.GetUntracked()
+		cur.SetEncryptionEnabled(on)
+		if err := a.persistSettings(cur); err != nil {
+			a.sync.errorMsg.Set(err.Error())
+			return
+		}
+		a.settings.prefs.Set(cur)
+	}
 	a.syncer.SetEncryptionEnabled(on)
 	a.sync.encryptionOn.Set(on)
-	val := "true"
-	if !on {
-		val = "false"
-	}
-	_ = cx.Storage().SetItem(storageKeyEncryptOn, val)
+	a.sync.errorMsg.Set("")
 }
 
-func (a *App) saveSyncPassphrase(cx *core.Scope) {
+func (a *App) saveSyncPassphrase(_ *core.Scope) {
 	if a.sync == nil || a.secrets == nil {
 		return
 	}
@@ -438,20 +531,32 @@ func (a *App) saveSyncPassphrase(cx *core.Scope) {
 	root := a.root
 	st := a.sync
 	bgCtx := st.rootCtx
+	st.passphraseGen++
+	gen := st.passphraseGen
 	go func() {
+		if bgCtx.Err() != nil {
+			return
+		}
 		var err error
 		if pass == "" {
 			err = secrets.Delete(bgCtx, github.SecretPassphraseKey)
 		} else {
 			err = secrets.Set(bgCtx, github.SecretPassphraseKey, pass)
 		}
+		if bgCtx.Err() != nil {
+			return
+		}
 		root.Post(func() {
+			if st.passphraseGen != gen || bgCtx.Err() != nil {
+				return
+			}
 			if err != nil {
 				st.errorMsg.Set(a.formatSyncError(root, err))
 				st.passphraseSaved.Set("")
 				return
 			}
 			st.errorMsg.Set("")
+			st.passphraseConfigured.Set(pass != "")
 			st.passphraseSaved.Set(locales.SyncPassphraseSaved(root))
 		})
 	}()
@@ -600,6 +705,24 @@ func (a *App) syncSettingsSection(cx *core.Scope) core.Node {
 								ContentFunc: st.passphraseSaved.Get,
 								Style:       core.Style{FontSize: 12},
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Up()} },
+							},
+						},
+					}
+				},
+			},
+			core.Show{
+				When: func() bool {
+					return st.encryptionOn.Get() && st.passphraseConfigured.Get() && st.passphraseSaved.Get() == ""
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Padding: core.Symmetric(4, 12)},
+						Children: []core.Node{
+							core.Text{
+								TestID:      "settings-sync-passphrase-configured",
+								ContentFunc: func() string { return locales.SyncPassphraseConfigured(cx) },
+								Style:       core.Style{FontSize: 12},
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 							},
 						},
 					}

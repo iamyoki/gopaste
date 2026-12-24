@@ -32,7 +32,7 @@ const (
 	SelectCopyOnly
 )
 
-// Clip is a single item captured from the System Clipboard into Clip History.
+// Clip is a single record captured from the System Clipboard into Clip History.
 type Clip struct {
 	ID        string
 	Kind      Kind

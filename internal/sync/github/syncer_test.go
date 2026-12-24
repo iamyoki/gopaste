@@ -280,6 +280,42 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"sha": sha})
 
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repoPrefix+"/git/refs/heads/"):
+		branch := strings.TrimPrefix(r.URL.Path, repoPrefix+"/git/refs/heads/")
+		sha, ok := f.refs[branch]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ref": "refs/heads/" + branch, "object": map[string]any{"sha": sha}})
+
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repoPrefix+"/git/commits/"):
+		sha := strings.TrimPrefix(r.URL.Path, repoPrefix+"/git/commits/")
+		c, ok := f.commits[sha]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"sha":     sha,
+			"message": c.Message,
+			"tree":    map[string]any{"sha": c.Tree},
+			"parents": c.Parents,
+		})
+
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repoPrefix+"/git/trees/"):
+		sha := strings.TrimPrefix(r.URL.Path, repoPrefix+"/git/trees/")
+		entries, ok := f.trees[sha]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"sha":       sha,
+			"tree":      entries,
+			"truncated": false,
+		})
+
 	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, repoPrefix+"/git/refs/heads/"):
 		branch := strings.TrimPrefix(r.URL.Path, repoPrefix+"/git/refs/heads/")
 		if _, ok := f.refs[branch]; !ok {
@@ -354,6 +390,32 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.uploads[filePath] = raw
+		// Also place the uploaded blob into the current HEAD tree, matching GitHub's Contents API.
+		upSHA := shaOf(raw)
+		f.blobs[upSHA] = raw
+		if branch := req.Branch; branch != "" {
+			if headSHA := f.refs[branch]; headSHA != "" {
+				if headCommit, ok := f.commits[headSHA]; ok {
+					entries := append([]fakeTreeEntry(nil), f.trees[headCommit.Tree]...)
+					replaced := false
+					for i := range entries {
+						if entries[i].Path == filePath {
+							entries[i].SHA = upSHA
+							replaced = true
+							break
+						}
+					}
+					if !replaced {
+						entries = append(entries, fakeTreeEntry{Path: filePath, Mode: "100644", Type: "blob", SHA: upSHA})
+					}
+					newTreeSHA := shaOf([]byte(headCommit.Tree + ":" + filePath + ":" + upSHA))
+					f.trees[newTreeSHA] = entries
+					newCommitSHA := shaOf([]byte("commit:" + newTreeSHA))
+					f.commits[newCommitSHA] = fakeCommit{Message: req.Message, Tree: newTreeSHA, Parents: []string{headSHA}}
+					f.refs[branch] = newCommitSHA
+				}
+			}
+		}
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"content": map[string]any{"path": filePath, "sha": shaOf(raw)},
@@ -715,5 +777,122 @@ func TestSyncerManualUploadValidationAndSuccess(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected uploaded report.pdf under uploads/, got %v", fg.uploads)
+	}
+}
+
+func TestSyncerPushSnapshotPreservesUploads(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "tok")
+	media := newMemMedia(t)
+	s := NewSyncerWithConfig(sec, media, Config{APIBaseURL: fg.server.URL})
+	s.SetEncryptionEnabled(false)
+
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	imgBytes := []byte("\x89PNG\r\n\x1a\nimg")
+	imgHash := clip.ComputeHash(clip.KindImage, imgBytes)
+	imgPath, err := media.SaveMedia(imgHash, imgBytes)
+	if err != nil {
+		t.Fatalf("SaveMedia: %v", err)
+	}
+
+	// Push initial snapshot with an image and text clip.
+	if err := s.PushSnapshot(context.Background(), []clip.Clip{
+		{ID: "img1", Kind: clip.KindImage, Hash: imgHash, MediaPath: imgPath, CreatedAt: now, UpdatedAt: now},
+		{ID: "txt1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("keep")), Text: "keep", CreatedAt: now, UpdatedAt: now},
+	}); err != nil {
+		t.Fatalf("initial PushSnapshot: %v", err)
+	}
+
+	// Upload a manual file under uploads/.
+	dir := t.TempDir()
+	docPath := filepath.Join(dir, "manual.pdf")
+	if err := os.WriteFile(docPath, []byte("manual-doc"), 0o600); err != nil {
+		t.Fatalf("write manual.pdf: %v", err)
+	}
+	if err := s.UploadMedia(context.Background(), clip.Clip{
+		Kind:     clip.KindFile,
+		Hash:     clip.ComputeHash(clip.KindFile, []byte(docPath)),
+		FilePath: docPath,
+		FileName: "manual.pdf",
+		FileSize: int64(len("manual-doc")),
+	}, DefaultMaxManualUploadBytes); err != nil {
+		t.Fatalf("UploadMedia: %v", err)
+	}
+
+	// Compact snapshot dropping the image clip: uploads/* MUST survive while media/* is dropped.
+	if err := s.PushSnapshot(context.Background(), []clip.Clip{
+		{ID: "txt1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("keep")), Text: "keep", CreatedAt: now, UpdatedAt: now.Add(time.Second)},
+	}); err != nil {
+		t.Fatalf("compact PushSnapshot: %v", err)
+	}
+
+	fg.mu.Lock()
+	files := fg.currentFilesLocked("main")
+	fg.mu.Unlock()
+
+	if _, ok := files["media/"+imgHash+".png"]; ok {
+		t.Fatalf("expected removed image blob dropped from compacted tree, got %v", files)
+	}
+	var keptUpload bool
+	for p := range files {
+		if strings.HasPrefix(p, "uploads/") && strings.HasSuffix(p, "manual.pdf") {
+			keptUpload = true
+		}
+	}
+	if !keptUpload {
+		t.Fatalf("expected uploads/* entry preserved across PushSnapshot compaction, got %v", files)
+	}
+}
+
+func TestSyncerUploadMediaErrorsOnMissingFileAndDir(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "tok")
+	s := NewSyncerWithConfig(sec, newMemMedia(t), Config{APIBaseURL: fg.server.URL})
+	s.SetEncryptionEnabled(false)
+
+	missing := filepath.Join(t.TempDir(), "does-not-exist.pdf")
+	if err := s.UploadMedia(context.Background(), clip.Clip{Kind: clip.KindFile, FilePath: missing}, 1024); err == nil {
+		t.Fatal("expected error for missing upload file")
+	}
+	dirPath := t.TempDir()
+	if err := s.UploadMedia(context.Background(), clip.Clip{Kind: clip.KindFile, FilePath: dirPath}, 1024); err == nil {
+		t.Fatal("expected error for directory upload path")
+	}
+	fg.mu.Lock()
+	calls := fg.uploadCalls
+	fg.mu.Unlock()
+	if calls != 0 {
+		t.Fatalf("expected 0 uploads on stat errors, got %d", calls)
+	}
+}
+
+func TestSyncerAuthenticatedUserErrorClassification(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   int
+		wantAuth bool
+	}{
+		{name: "401 returns ErrUnauthorized", status: http.StatusUnauthorized, wantAuth: true},
+		{name: "503 is transient not ErrUnauthorized", status: http.StatusServiceUnavailable, wantAuth: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+			}))
+			defer srv.Close()
+
+			sec := newMemSecrets()
+			_ = sec.Set(context.Background(), SecretTokenKey, "bad")
+			s := NewSyncerWithConfig(sec, nil, Config{APIBaseURL: srv.URL})
+			_, err := s.AuthenticatedUser(context.Background())
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			if got := errors.Is(err, ErrUnauthorized); got != tc.wantAuth {
+				t.Fatalf("errors.Is(ErrUnauthorized) = %v, want %v (err=%v)", got, tc.wantAuth, err)
+			}
+		})
 	}
 }

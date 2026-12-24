@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -477,4 +478,61 @@ func TestPreviewPanelFileMetadataOpenRevealAndQuickLook(t *testing.T) {
 			t.Fatalf("RevealedFiles = %+v, want [%s]", app.RevealedFiles, filePath)
 		}
 	})
+}
+
+func TestMainPanelEscapeClosesPreviewFirstAndLongOCRBounded(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	dataDir := t.TempDir()
+	store, err := bbolt.Open(dataDir)
+	if err != nil {
+		t.Fatalf("bbolt.Open: %v", err)
+	}
+	img := makeTestPNG(t, 12, 34, 56)
+	hash := clip.ComputeHash(clip.KindImage, img)
+	mediaPath, err := store.SaveMedia(hash, img)
+	if err != nil {
+		_ = store.Close()
+		t.Fatalf("SaveMedia: %v", err)
+	}
+	now := time.Now().UTC()
+	longOCR := strings.Repeat("Long OCR line with searchable invoice token.\n", 80)
+	if err := store.Save(context.Background(), clip.Clip{
+		ID:        "img-long-ocr",
+		Kind:      clip.KindImage,
+		Hash:      hash,
+		MediaPath: mediaPath,
+		OCRText:   longOCR,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}); err != nil {
+		_ = store.Close()
+		t.Fatalf("store.Save: %v", err)
+	}
+	_ = store.Close()
+
+	app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+
+	panel.Type("id:search-input", "invoice")
+	panel.Key("down")
+	panel.Key("space")
+	preview := app.Surface("id:preview-panel")
+	if !preview.Exists("id:preview-image") || !preview.Exists("id:preview-ocr-card") {
+		t.Fatal("expected preview-image and preview-ocr-card rendered for long OCR image")
+	}
+
+	// Escape on main-panel while Preview Panel is open MUST close Preview Panel FIRST,
+	// preserving both the non-empty search query and the visible main panel.
+	panel.Key("escape")
+	if got := lastWindowAction(preview.Window()); got != nsgotest.WindowHide {
+		t.Fatalf("expected preview panel hidden on main-panel escape, got %q", got)
+	}
+	if got := panel.Find("id:search-input").Text; got != "invoice" {
+		t.Fatalf("expected search query preserved when closing preview, got %q", got)
+	}
+	if got := lastWindowAction(panel.Window()); got == nsgotest.WindowHide {
+		t.Fatal("expected main panel to stay visible when closing preview")
+	}
 }

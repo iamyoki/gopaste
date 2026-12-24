@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -90,6 +89,37 @@ func (o *ocrState) errorOf(id string) string {
 
 func (o *ocrState) isRunning(id string) bool {
 	return o.statusOf(id) == ocrRunning
+}
+
+// pruneTo drops stale status/error entries for Clips that have been deleted or pruned.
+func (o *ocrState) pruneTo(items []clip.Clip) {
+	if o == nil || (len(o.status) == 0 && len(o.errors) == 0) {
+		return
+	}
+	live := make(map[string]struct{}, len(items))
+	for _, c := range items {
+		live[c.ID] = struct{}{}
+	}
+	var changed bool
+	for id := range o.status {
+		if _, ok := live[id]; !ok && !o.inFlight[id] {
+			delete(o.status, id)
+			changed = true
+		}
+	}
+	for id := range o.errors {
+		if _, ok := live[id]; !ok && !o.inFlight[id] {
+			delete(o.errors, id)
+			changed = true
+		}
+	}
+	if changed {
+		o.bump()
+	}
+}
+
+func (a *App) hasOCR() bool {
+	return a != nil && (a.ocrAdapter != nil || (a.svc != nil && a.svc.HasOCR()))
 }
 
 func (a *App) enqueueOCR(clipID string, force bool) {
@@ -185,23 +215,7 @@ func (o *ocrState) runWorker() {
 }
 
 func (o *ocrState) executeJob(clipID string) error {
-	if o.app.ocrAdapter == nil {
-		_, err := o.app.svc.RecognizeOCR(o.ctx, clipID)
-		return err
-	}
-	c, err := o.app.svc.Get(o.ctx, clipID)
-	if err != nil {
-		return err
-	}
-	data, err := o.app.svc.ReadImage(c)
-	if err != nil {
-		return err
-	}
-	text, err := o.app.ocrAdapter.Recognize(o.ctx, data)
-	if err != nil {
-		return err
-	}
-	_, err = o.app.svc.UpdateOCR(o.ctx, clipID, strings.TrimSpace(text))
+	_, err := o.app.svc.RecognizeOCRWith(o.ctx, clipID, o.app.ocrAdapter)
 	return err
 }
 
@@ -211,6 +225,7 @@ type ocrCardIDs struct {
 	status      string
 	copyBtn     string
 	rerecognize string
+	maxHeight   core.Length
 }
 
 func (a *App) clipOCRText(id string, fallback string) string {
@@ -234,15 +249,77 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 	kind := c.Kind
 	initialOCR := c.OCRText
 
+	cardStyle := core.Style{
+		Padding:      core.All(12),
+		CornerRadius: 8,
+		BorderCurve:  core.BorderCurveContinuous,
+		Gap:          6,
+		FlexShrink:   core.NoShrink,
+	}
+	hasMaxHeight := ids.maxHeight != (core.Length{})
+	if hasMaxHeight {
+		cardStyle.MaxHeight = ids.maxHeight
+	}
+
+	bodyNode := core.Dynamic(func(cx *core.Scope) core.Node {
+		ocrText := a.clipOCRText(id, initialOCR)
+		st := a.ocr.statusOf(id)
+		switch st {
+		case ocrRunning:
+			return core.Text{
+				TestID:    ids.status,
+				Content:   locales.OcrRecognizing(cx),
+				Style:     ui.TypeCaption,
+				StyleFunc: ui.Colored(colors.Muted),
+			}
+		case ocrError:
+			errMsg := a.ocr.errorOf(id)
+			nodes := []core.Node{
+				core.Text{
+					TestID:    ids.status,
+					Content:   locales.OcrErrorPrefix(cx, errMsg),
+					Style:     ui.TypeCaption,
+					StyleFunc: ui.Colored(colors.Warn),
+				},
+			}
+			if ocrText != "" {
+				nodes = append(nodes, core.Text{
+					TestID:     ids.text,
+					Content:    ocrText,
+					Selectable: core.SelectableOn,
+					Style:      ui.TypeBody,
+				})
+			}
+			return core.View{Style: core.Style{Gap: 4}, Children: nodes}
+		default:
+			if ocrText != "" {
+				return core.Text{
+					TestID:     ids.text,
+					Content:    ocrText,
+					Selectable: core.SelectableOn,
+					Style:      ui.TypeBody,
+				}
+			}
+			return core.Text{
+				TestID:    ids.status,
+				Content:   locales.OcrEmpty(cx),
+				Style:     ui.TypeCaption,
+				StyleFunc: ui.Colored(colors.Muted),
+			}
+		}
+	})
+
+	var body core.Node = bodyNode
+	if hasMaxHeight {
+		body = core.Scroll{
+			Style:    core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
+			Children: []core.Node{bodyNode},
+		}
+	}
+
 	return core.View{
-		TestID: ids.card,
-		Style: core.Style{
-			Padding:      core.All(12),
-			CornerRadius: 8,
-			BorderCurve:  core.BorderCurveContinuous,
-			Gap:          6,
-			FlexShrink:   core.NoShrink,
-		},
+		TestID:    ids.card,
+		Style:     cardStyle,
 		StyleFunc: ui.Filled(colors.Inset),
 		Children: []core.Node{
 			core.View{
@@ -251,6 +328,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifySpaceBetween,
 					Gap:            8,
+					FlexShrink:     core.NoShrink,
 				},
 				Children: []core.Node{
 					core.View{
@@ -301,53 +379,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 					}),
 				},
 			},
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				ocrText := a.clipOCRText(id, initialOCR)
-				st := a.ocr.statusOf(id)
-				switch st {
-				case ocrRunning:
-					return core.Text{
-						TestID:    ids.status,
-						Content:   locales.OcrRecognizing(cx),
-						Style:     ui.TypeCaption,
-						StyleFunc: ui.Colored(colors.Muted),
-					}
-				case ocrError:
-					errMsg := a.ocr.errorOf(id)
-					nodes := []core.Node{
-						core.Text{
-							TestID:    ids.status,
-							Content:   locales.OcrErrorPrefix(cx, errMsg),
-							Style:     ui.TypeCaption,
-							StyleFunc: ui.Colored(colors.Warn),
-						},
-					}
-					if ocrText != "" {
-						nodes = append(nodes, core.Text{
-							TestID:     ids.text,
-							Content:    ocrText,
-							Selectable: core.SelectableOn,
-							Style:      ui.TypeBody,
-						})
-					}
-					return core.View{Style: core.Style{Gap: 4}, Children: nodes}
-				default:
-					if ocrText != "" {
-						return core.Text{
-							TestID:     ids.text,
-							Content:    ocrText,
-							Selectable: core.SelectableOn,
-							Style:      ui.TypeBody,
-						}
-					}
-					return core.Text{
-						TestID:    ids.status,
-						Content:   locales.OcrEmpty(cx),
-						Style:     ui.TypeCaption,
-						StyleFunc: ui.Colored(colors.Muted),
-					}
-				}
-			}),
+			body,
 		},
 	}
 }

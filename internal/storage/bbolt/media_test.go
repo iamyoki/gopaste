@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -169,5 +170,110 @@ func TestOrphanMediaGCOnDeleteClearAndPrune(t *testing.T) {
 	}
 	if _, err := os.Stat(pinnedImg.MediaPath); err != nil {
 		t.Fatalf("expected pinnedImg media kept after Prune: %v", err)
+	}
+}
+
+func TestStoreConcurrentSaveMediaAndGC(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	store, err := Open(dataDir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	svc := clip.NewService(clip.ServiceOptions{
+		Store:  store,
+		Policy: clip.RetentionPolicy{MaxItems: 50, MaxAge: 24 * time.Hour},
+	})
+
+	pinned, _, err := svc.Capture(ctx, clip.CaptureInput{Kind: clip.KindImage, ImageData: samplePNG})
+	if err != nil {
+		t.Fatalf("capture pinned: %v", err)
+	}
+	if _, err := svc.TogglePin(ctx, pinned.ID); err != nil {
+		t.Fatalf("toggle pin: %v", err)
+	}
+
+	var wg sync.WaitGroup
+	errCh := make(chan error, 16)
+
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 40; i++ {
+			payload := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, byte(i), byte(i>>8))
+			if _, _, err := svc.Capture(ctx, clip.CaptureInput{Kind: clip.KindImage, ImageData: payload}); err != nil {
+				errCh <- err
+				return
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 40; i++ {
+			if _, err := store.ClearUnpinned(ctx); err != nil {
+				errCh <- err
+				return
+			}
+			if _, err := store.Prune(ctx, clip.RetentionPolicy{MaxItems: 5, MaxAge: time.Hour}, time.Now()); err != nil {
+				errCh <- err
+				return
+			}
+		}
+	}()
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("concurrent SaveMedia/GC error: %v", err)
+	}
+	if _, err := os.Stat(pinned.MediaPath); err != nil {
+		t.Fatalf("pinned media file lost during concurrent GC: %v", err)
+	}
+}
+
+func TestStoreTombstonesPersistAndClearOnNewerSave(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	t0 := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	t1 := t0.Add(time.Minute)
+	t2 := t1.Add(time.Minute)
+
+	store, err := Open(dataDir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	hash := clip.ComputeHash(clip.KindText, []byte("gone"))
+	if err := store.Save(ctx, clip.Clip{ID: "c1", Kind: clip.KindText, Hash: hash, Text: "gone", CreatedAt: t0, UpdatedAt: t0}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if err := store.DeleteAt(ctx, "c1", t1); err != nil {
+		t.Fatalf("DeleteAt: %v", err)
+	}
+	_ = store.Close()
+
+	reopened, err := Open(dataDir)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer func() { _ = reopened.Close() }()
+
+	ts, err := reopened.ListTombstones(ctx)
+	if err != nil {
+		t.Fatalf("ListTombstones: %v", err)
+	}
+	if got, ok := ts[hash]; !ok || !got.Equal(t1) {
+		t.Fatalf("tombstone[%s] = %v ok=%v, want %v", hash, got, ok, t1)
+	}
+
+	if err := reopened.Save(ctx, clip.Clip{ID: "c2", Kind: clip.KindText, Hash: hash, Text: "gone", CreatedAt: t2, UpdatedAt: t2}); err != nil {
+		t.Fatalf("Save newer: %v", err)
+	}
+	ts, err = reopened.ListTombstones(ctx)
+	if err != nil {
+		t.Fatalf("ListTombstones after recapture: %v", err)
+	}
+	if _, ok := ts[hash]; ok {
+		t.Fatalf("expected tombstone cleared after saving newer Clip, got %+v", ts)
 	}
 }

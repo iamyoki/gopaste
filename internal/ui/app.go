@@ -65,36 +65,27 @@ func WithOnSettings(fn func()) AppOption {
 	}
 }
 
-// WithOnPreviewToggle overrides the default space-key Preview Panel toggle.
-func WithOnPreviewToggle(fn func(clip.Clip)) AppOption {
-	return func(a *App) {
-		a.onPreviewToggle = fn
-	}
-}
-
 // App holds GoPaste's UI state and desktop surfaces.
 type App struct {
-	svc                *clip.Service
-	clipboard          *ScopeClipboard
-	paster             clip.Paster
-	ocrAdapter         clip.OCR
-	initialAlwaysOnTop bool
-	watcher            *clipboardWatcher
-	settingsStore      clip.SettingsStore
-	settingsSections   []SettingsSection
-	launchAtLoginFn    func(cx *core.Scope, on bool)
-	settings           *settingsState
-	syncer             *github.Syncer
-	secrets            clip.Secrets
-	syncDebounce       time.Duration
-	sync               *syncState
-	media              *mediaThumbs
-	ocr                *ocrState
-	preview            *previewState
-	quickLookFn        func(cx *core.Scope, path string) bool
-	onSync             func()
-	onSettings         func()
-	onPreviewToggle    func(clip.Clip)
+	svc              *clip.Service
+	clipboard        *ScopeClipboard
+	paster           clip.Paster
+	ocrAdapter       clip.OCR
+	watcher          *clipboardWatcher
+	settingsStore    clip.SettingsStore
+	settingsSections []SettingsSection
+	launchAtLoginFn  func(cx *core.Scope, on bool)
+	settings         *settingsState
+	syncer           *github.Syncer
+	secrets          clip.Secrets
+	syncDebounce     time.Duration
+	sync             *syncState
+	media            *mediaThumbs
+	ocr              *ocrState
+	preview          *previewState
+	quickLookFn      func(cx *core.Scope, path string) bool
+	onSync           func()
+	onSettings       func()
 
 	root                *core.Scope
 	allClips            *core.Signal[[]clip.Clip]
@@ -108,6 +99,7 @@ type App struct {
 	clearConfirmOpen    *core.Signal[bool]
 	previewOpen         *core.Signal[bool]
 	accessibilityDenied *core.Signal[bool]
+	pasteError          *core.Signal[string]
 
 	searchRef     core.Ref
 	panelFocusRef core.Ref
@@ -141,8 +133,9 @@ func (a *App) Mount(cx *core.Scope) {
 	a.menuOpen = core.NewSignal(cx, false)
 	a.clearConfirmOpen = core.NewSignal(cx, false)
 	a.previewOpen = core.NewSignal(cx, false)
-	a.alwaysOnTop = core.NewSignal(cx, a.initialAlwaysOnTop)
+	a.alwaysOnTop = core.NewSignal(cx, false)
 	a.accessibilityDenied = core.NewSignal(cx, false)
+	a.pasteError = core.NewSignal(cx, "")
 	a.media = newMediaThumbs(cx)
 	a.ocr = newOCRState(a, cx)
 	a.preview = newPreviewState(cx, a.quickLookFn)
@@ -224,12 +217,14 @@ func (a *App) showAndFocusSearch() {
 	a.mainPanel.Show()
 	a.mainPanel.Focus()
 	if a.root != nil {
-		a.root.AfterFunc(0, func() { a.searchRef.Focus() })
+		a.root.Run(func() {
+			a.root.AfterFunc(0, func() { a.searchRef.Focus() })
+		})
 	}
 }
 
 func (a *App) hidePanels() {
-	a.closePreviewPanel()
+	a.closePreviewPanelNoFocus()
 	a.menuOpen.Set(false)
 	a.clearConfirmOpen.Set(false)
 	if a.mainPanel != nil {
@@ -241,9 +236,9 @@ func (a *App) toggleAlwaysOnTop() {
 	a.alwaysOnTop.Set(!a.alwaysOnTop.GetUntracked())
 }
 
-func (a *App) visibleKinds() []clip.Kind {
+func filterVisibleKinds(all []clip.Clip) []clip.Kind {
 	present := make(map[clip.Kind]bool)
-	for _, c := range a.allClips.Get() {
+	for _, c := range all {
 		present[c.Kind] = true
 	}
 	out := make([]clip.Kind, 0, len(allKindOrder)+1)
@@ -256,19 +251,12 @@ func (a *App) visibleKinds() []clip.Kind {
 	return out
 }
 
+func (a *App) visibleKinds() []clip.Kind {
+	return filterVisibleKinds(a.allClips.Get())
+}
+
 func (a *App) visibleKindsUntracked() []clip.Kind {
-	present := make(map[clip.Kind]bool)
-	for _, c := range a.allClips.GetUntracked() {
-		present[c.Kind] = true
-	}
-	out := make([]clip.Kind, 0, len(allKindOrder)+1)
-	out = append(out, "")
-	for _, k := range allKindOrder {
-		if present[k] {
-			out = append(out, k)
-		}
-	}
-	return out
+	return filterVisibleKinds(a.allClips.GetUntracked())
 }
 
 func (a *App) ensureValidKind(all []clip.Clip) {
@@ -294,6 +282,7 @@ func (a *App) refresh(selectFirst bool) {
 	}
 	a.allClips.Set(all)
 	a.ensureValidKind(all)
+	a.ocr.pruneTo(all)
 
 	kindVal := a.kind.GetUntracked()
 	queryVal := a.query.GetUntracked()
@@ -331,9 +320,15 @@ func (a *App) handleCaptured(in clip.CaptureInput) {
 	}
 	c, stored, err := a.svc.Capture(context.Background(), in)
 	if err == nil && stored {
-		a.refresh(true)
+		selectFirst := true
+		if a.alwaysOnTop != nil && a.alwaysOnTop.GetUntracked() &&
+			a.mainPanel != nil && a.root != nil && core.Untracked(a.root, a.mainPanel.Visible) &&
+			a.selectedID.GetUntracked() != "" {
+			selectFirst = false
+		}
+		a.refresh(selectFirst)
 		a.scheduleSync()
-		if c.Kind == clip.KindImage && c.OCRText == "" {
+		if c.Kind == clip.KindImage && c.OCRText == "" && a.hasOCR() {
 			a.enqueueOCR(c.ID, false)
 		}
 	}
@@ -551,6 +546,10 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 			a.menuOpen.Set(false)
 			return
 		}
+		if a.previewOpen.GetUntracked() {
+			a.closePreviewPanel()
+			return
+		}
 		if a.query.GetUntracked() != "" {
 			a.query.Set("")
 			a.refresh(false)
@@ -580,144 +579,143 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 		Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 		Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 		Children: []core.Node{
-			ui.SidebarShell{
-				TestID:         "sidebar-shell",
-				Variant:        ui.SidebarShellInset,
-				DefaultWidth:   310,
-				MinWidth:       260,
-				MaxWidth:       420,
-				Open:           a.sidebarOpen.Get,
-				OnOpenChange:   func(open bool) { a.sidebarOpen.Set(open) },
-				ToggleLabel:    locales.ToggleSidebar(cx),
-				ResizeLabel:    locales.ResizeSidebar(cx),
-				SidebarActions: []core.Node{a.kindIconToolbar(cx)},
-				Sidebar: []core.Node{
-					core.View{
-						Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-						Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Gap: 8},
-						Children: []core.Node{
-							core.View{
-								Style:    core.Style{Padding: core.Symmetric(0, 8), FlexShrink: core.NoShrink},
-								Children: []core.Node{a.searchBar(cx)},
-							},
-							core.View{
-								Style:    ui.FillRest,
-								Children: []core.Node{a.flatClipList(cx)},
-							},
-						},
-					},
-				},
-				SidebarFooter: []core.Node{
-					core.View{
-						Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-						Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, Gap: 2},
-						Children: []core.Node{
-							core.Text{
-								TestID:      "clip-count",
-								ContentFunc: func() string { return locales.ClipCount(cx, strconv.Itoa(len(a.clips.Get()))) },
-								Style:       ui.TypeCaption,
-								StyleFunc:   ui.Colored(colors.Muted),
-							},
-							ui.Spacer{},
-							ui.IconButton{
-								TestID:    "always-on-top-btn",
-								Icon:      lucide.ArrowUpToLine,
-								Size:      26,
-								IconSize:  14,
-								LabelFunc: func() string { return locales.MenuAlwaysOnTop(cx) },
-								Tooltip:   func() string { return locales.MenuAlwaysOnTop(cx) },
-								Selected:  a.alwaysOnTop.Get,
-								OnPress:   a.toggleAlwaysOnTop,
-							},
-							ui.Menu{
-								TestID:       "more-menu-btn",
-								Open:         a.menuOpen.Get,
-								OnOpenChange: func(open bool, _ base.Reason) { a.menuOpen.Set(open) },
-								Placement:    core.PlaceTop,
-								Align:        core.AlignEnd,
-								Trigger: ui.Button{
-									Icon:    lucide.Ellipsis,
-									Label:   locales.MoreActions(cx),
-									Variant: ui.ButtonGhost,
-									Size:    ui.SizeSmall,
+			vstack(core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+				ui.SidebarShell{
+					TestID:         "sidebar-shell",
+					Variant:        ui.SidebarShellInset,
+					DefaultWidth:   310,
+					MinWidth:       260,
+					MaxWidth:       420,
+					Open:           a.sidebarOpen.Get,
+					OnOpenChange:   func(open bool) { a.sidebarOpen.Set(open) },
+					ToggleLabel:    locales.ToggleSidebar(cx),
+					ResizeLabel:    locales.ResizeSidebar(cx),
+					SidebarActions: []core.Node{a.kindIconToolbar(cx)},
+					Sidebar: []core.Node{
+						core.View{
+							Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+							Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Gap: 8},
+							Children: []core.Node{
+								core.View{
+									Style:    core.Style{Padding: core.Symmetric(0, 8), FlexShrink: core.NoShrink},
+									Children: []core.Node{a.searchBar(cx)},
 								},
-								Children: []core.Node{
-									ui.MenuItem{
-										TestID:   "menu-clear",
-										TextFunc: func() string { return locales.MenuClearShort(cx) },
-										Icon:     lucide.Eraser,
-										Variant:  ui.MenuItemDanger,
-										OnSelect: func() { a.clearConfirmOpen.Set(true) },
-									},
-									ui.MenuItem{
-										TestID:   "menu-sync",
-										TextFunc: func() string { return locales.MenuSync(cx) },
-										Icon:     lucide.RefreshCw,
-										OnSelect: func() {
-											if a.onSync != nil {
-												a.onSync()
-												return
-											}
-											a.SyncNow()
-										},
-									},
-									ui.MenuItem{
-										TestID:   "menu-settings",
-										TextFunc: func() string { return locales.MenuSettings(cx) },
-										Icon:     lucide.Settings,
-										OnSelect: func() {
-											if a.onSettings != nil {
-												a.onSettings()
-												return
-											}
-											a.OpenSettings()
-										},
-									},
-									ui.MenuSeparator{},
-									ui.MenuItem{
-										TestID:   "menu-quit",
-										TextFunc: func() string { return locales.MenuQuit(cx) },
-										Icon:     lucide.LogOut,
-										OnSelect: func() { cx.Quit() },
-									},
+								core.View{
+									Style:    ui.FillRest,
+									Children: []core.Node{a.flatClipList(cx)},
 								},
 							},
 						},
 					},
-				},
-				Header: []core.Node{
-					core.Dynamic(func(cx *core.Scope) core.Node {
-						c, ok := a.selectedClip()
-						if !ok {
-							return core.Text{ContentFunc: func() string { return locales.AppName(cx) }, Style: ui.TypeLabel}
-						}
-						metaText := formatRelativeTime(cx, c.UpdatedAt)
-						if c.Source != "" {
-							metaText += " · " + c.Source
-						}
-						return hstack(core.Style{Gap: 8},
-							ui.Badge{
-								TestID:   "detail-kind-badge",
-								TextFunc: func() string { return kindBadgeLabel(cx, c.Kind) },
-								Variant:  kindBadgeVariant(c.Kind),
+					SidebarFooter: []core.Node{
+						core.View{
+							Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+							Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, Gap: 2},
+							Children: []core.Node{
+								core.Text{
+									TestID: "clip-count",
+									ContentFunc: func() string {
+										n := len(a.clips.Get())
+										if n == 1 {
+											return locales.ClipCountOne(cx)
+										}
+										return locales.ClipCount(cx, strconv.Itoa(n))
+									},
+									Style:     ui.TypeCaption,
+									StyleFunc: ui.Colored(colors.Muted),
+								},
+								ui.Spacer{},
+								ui.IconButton{
+									TestID:    "always-on-top-btn",
+									Icon:      lucide.ArrowUpToLine,
+									Size:      26,
+									IconSize:  14,
+									LabelFunc: func() string { return locales.MenuAlwaysOnTop(cx) },
+									Tooltip:   func() string { return locales.MenuAlwaysOnTop(cx) },
+									Selected:  a.alwaysOnTop.Get,
+									OnPress:   a.toggleAlwaysOnTop,
+								},
+								ui.Menu{
+									TestID:       "more-menu-btn",
+									Open:         a.menuOpen.Get,
+									OnOpenChange: func(open bool, _ base.Reason) { a.menuOpen.Set(open) },
+									Placement:    core.PlaceTop,
+									Align:        core.AlignEnd,
+									Trigger: ui.Button{
+										Icon:    lucide.Ellipsis,
+										Label:   locales.MoreActions(cx),
+										Variant: ui.ButtonGhost,
+										Size:    ui.SizeSmall,
+									},
+									Children: []core.Node{
+										ui.MenuItem{
+											TestID:   "menu-clear",
+											TextFunc: func() string { return locales.MenuClearShort(cx) },
+											Icon:     lucide.Eraser,
+											Variant:  ui.MenuItemDanger,
+											OnSelect: func() { a.clearConfirmOpen.Set(true) },
+										},
+										ui.MenuItem{
+											TestID:   "menu-sync",
+											TextFunc: func() string { return locales.MenuSync(cx) },
+											Icon:     lucide.RefreshCw,
+											OnSelect: func() {
+												if a.onSync != nil {
+													a.onSync()
+													return
+												}
+												a.SyncNow()
+											},
+										},
+										ui.MenuItem{
+											TestID:   "menu-settings",
+											TextFunc: func() string { return locales.MenuSettings(cx) },
+											Icon:     lucide.Settings,
+											OnSelect: func() {
+												if a.onSettings != nil {
+													a.onSettings()
+													return
+												}
+												a.OpenSettings()
+											},
+										},
+									},
+								},
 							},
-							core.Text{
-								TestID:    "detail-header-meta",
-								Content:   metaText,
-								MaxLines:  1,
-								Style:     ui.TypeCaption,
-								StyleFunc: ui.Colored(colors.Muted),
-							},
-						)
-					}),
-				},
-				Content: []core.Node{
-					vstack(core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-						a.accessibilityBanner(cx),
+						},
+					},
+					Header: []core.Node{
+						core.Dynamic(func(cx *core.Scope) core.Node {
+							c, ok := a.selectedClip()
+							if !ok {
+								return core.Text{ContentFunc: func() string { return locales.AppName(cx) }, Style: ui.TypeLabel}
+							}
+							metaText := formatRelativeTime(cx, c.UpdatedAt)
+							if c.Source != "" {
+								metaText += " · " + c.Source
+							}
+							return hstack(core.Style{Gap: 8},
+								ui.Badge{
+									TestID:   "detail-kind-badge",
+									TextFunc: func() string { return kindBadgeLabel(cx, c.Kind) },
+									Variant:  kindBadgeVariant(c.Kind),
+								},
+								core.Text{
+									TestID:    "detail-header-meta",
+									Content:   metaText,
+									MaxLines:  1,
+									Style:     ui.TypeCaption,
+									StyleFunc: ui.Colored(colors.Muted),
+								},
+							)
+						}),
+					},
+					Content: []core.Node{
 						a.detailPane(cx),
-					),
+					},
 				},
-			},
+				a.accessibilityBanner(cx),
+			),
 			ui.AlertDialog{
 				TestID:          "clear-confirm-dialog",
 				Open:            a.clearConfirmOpen.Get,
@@ -1034,16 +1032,18 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			if label == "" {
 				label = c.FilePath
 			}
-			if label == "" {
+			if label == "" && c.Kind != clip.KindImage {
 				label = string(c.Kind)
 			}
-			mediaChildren = append(mediaChildren, core.View{
-				Style:     core.Style{Padding: core.All(12), CornerRadius: 8, BorderCurve: core.BorderCurveContinuous},
-				StyleFunc: ui.Filled(colors.Inset),
-				Children: []core.Node{
-					core.Text{Content: label, Style: ui.TypeCode},
-				},
-			})
+			if label != "" {
+				mediaChildren = append(mediaChildren, core.View{
+					Style:     core.Style{Padding: core.All(12), CornerRadius: 8, BorderCurve: core.BorderCurveContinuous},
+					StyleFunc: ui.Filled(colors.Inset),
+					Children: []core.Node{
+						core.Text{Content: label, Style: ui.TypeCode},
+					},
+				})
+			}
 			if sizeStr := formatFileSize(c.FileSize); sizeStr != "" {
 				mediaChildren = append(mediaChildren, core.Text{
 					TestID:    "detail-file-size",

@@ -199,12 +199,6 @@ func (p *previewState) resetZoom() {
 }
 
 func (a *App) togglePreviewPanel() {
-	if a.onPreviewToggle != nil {
-		if c, ok := a.SelectedClip(); ok {
-			a.onPreviewToggle(c)
-		}
-		return
-	}
 	if a.previewPanel == nil {
 		return
 	}
@@ -218,6 +212,14 @@ func (a *App) togglePreviewPanel() {
 }
 
 func (a *App) closePreviewPanel() {
+	a.closePreviewPanelWithFocus(true)
+}
+
+func (a *App) closePreviewPanelNoFocus() {
+	a.closePreviewPanelWithFocus(false)
+}
+
+func (a *App) closePreviewPanelWithFocus(restoreFocus bool) {
 	if a.preview != nil {
 		a.preview.releaseAudio()
 	}
@@ -226,6 +228,9 @@ func (a *App) closePreviewPanel() {
 	}
 	if a.previewPanel != nil {
 		a.previewPanel.Hide()
+	}
+	if restoreFocus && a.mainPanel != nil && a.root != nil && core.Untracked(a.root, a.mainPanel.Visible) {
+		a.mainPanel.Focus()
 	}
 }
 
@@ -398,7 +403,7 @@ func (a *App) previewTextNode(cx *core.Scope, c clip.Clip) core.Node {
 				Children: []core.Node{
 					ui.Button{
 						TestID:   "preview-copy-text",
-						TextFunc: func() string { return locales.ActionCopy(cx) },
+						TextFunc: func() string { return locales.Copy(cx) },
 						Icon:     lucide.Copy,
 						Variant:  ui.ButtonGhost,
 						Size:     ui.SizeSmall,
@@ -546,6 +551,7 @@ func (a *App) previewOCRCard(cx *core.Scope, c clip.Clip) core.Node {
 		status:      "preview-ocr-status",
 		copyBtn:     "preview-ocr-copy",
 		rerecognize: "preview-ocr-rerecognize",
+		maxHeight:   core.Pt(180),
 	})
 }
 

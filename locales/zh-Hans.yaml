@@ -7,7 +7,7 @@ menuClearShort: 清空
 menuSync: 同步
 menuSettings: 设置
 menuQuit: 退出
-searchPlaceholder: "搜索内容或类型（如 图片 / image）…"
+searchPlaceholder: "搜索内容或类别（如 图片 / image）…"
 filterAll: 全部
 filterText: 文本
 filterLink: 链接
@@ -17,7 +17,7 @@ filterAudio: 音频
 filterFile: 文件
 actionOpenFile: 打开
 actionRevealFile: 在文件管理器中显示
-emptyHistory: 复制任意内容，这里会自动记录。
+emptyHistory: 复制任意内容，这里会自动捕获。
 noMatches: 没有匹配的 Clip
 previewTitle: 预览
 previewClose: 关闭预览
@@ -53,7 +53,7 @@ settingsHotkeyInvalid: 请输入有效的快捷键组合（例如 alt+v 或 ctrl
 settingsHotkeyTaken: "{shortcut} 已被系统或其他应用占用，已保留原快捷键。"
 settingsHotkeyUnsupported: "当前平台不支持 {shortcut}，已保留原快捷键。"
 settingsSectionRetention: 留存策略
-settingsSectionRetentionFooter: 保存后立即应用于未置顶的 Clip，已置顶记录不会被淘汰。
+settingsSectionRetentionFooter: 保存后立即应用于未置顶的 Clip，Pinned Clip 不会被淘汰。
 settingsMaxItemsLabel: 最大条数
 settingsMaxDaysLabel: 保留天数
 settingsRetentionSave: 保存
@@ -62,12 +62,10 @@ settingsRetentionInvalid: 最大条数与保留天数必须为正整数。
 settingsSectionSystem: 系统
 settingsLaunchAtLoginLabel: 开机自启
 settingsLaunchAtLoginDetail: 登录系统后自动安静启动并常驻托盘。
-actionCopy: 复制
-actionPaste: 粘贴
-actionAlwaysOnTop: 置于顶层
 accessibilityDeniedBanner: 未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。
 accessibilityOpenSettings: 打开设置
 accessibilityDismiss: 关闭
+pasteErrorPrefix: "Auto-Paste 失败：{error}"
 syncSectionTitle: GitHub 同步
 syncSectionFooter: 将有效的 Text、Link 与 Image（单图 ≤ 10 MiB）以单提交 Sync Snapshot 形式同步至个人私有仓库，凭证与口令仅保存在系统钥匙串中。
 syncStatusLabel: 状态
@@ -85,6 +83,7 @@ syncPassphraseLabel: 加密口令
 syncPassphrasePlaceholder: 输入加密口令
 syncPassphraseSave: 保存
 syncPassphraseSaved: 加密口令已保存到系统钥匙串。
+syncPassphraseConfigured: 系统钥匙串中已保存加密口令。
 syncPassphraseRequired: 请先设置加密口令，或关闭加密开关后再同步。
 syncLastSynced: Sync Snapshot 已同步。
 syncErrorPrefix: "同步失败：{error}"
@@ -92,12 +91,13 @@ syncErrorPublicRepo: 同步仓库必须为私有仓库，以防泄露 Clip Histo
 syncErrorDecrypt: 无法解密 Sync Snapshot，请检查加密口令。
 syncErrorAccessDenied: GitHub 授权已取消。
 syncErrorExpired: 验证码已过期，请重新连接。
-syncErrorNotConfigured: 尚未配置 GitHub OAuth Client ID。
+syncErrorNotConfigured: 尚未配置 GitHub OAuth Client ID（请设置 GOPASTE_GITHUB_CLIENT_ID 或在构建时注入）。
 actionUploadSource: 手动上传源文件
 uploadSucceeded: 源文件已上传至私有仓库。
 uploadTooLarge: 文件超过 25 MiB 上限，已拒绝上传。
 uploadNotConnected: 请先在设置中连接 GitHub 账号后再上传源文件。
 uploadFailed: "上传失败：{error}"
+clipCountOne: "共 1 条"
 clipCount: "共 {count} 条"
 moreActions: 更多
 toggleSidebar: 切换侧边栏
@@ -110,10 +110,10 @@ copy: 复制
 paste: 粘贴
 copyOCR: 复制文字
 clearConfirmTitle: 清空未置顶的 Clip？
-clearConfirmDesc: 将仅移除未置顶的记录，Pinned Clip 会保留。
+clearConfirmDesc: 将仅移除未置顶的 Clip，Pinned Clip 会保留。
 cancel: 取消
 confirmClear: 清空
-metaKind: 类型
+metaKind: 类别
 metaSource: 来源
 metaTime: 时间
 metaFile: 规格

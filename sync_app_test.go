@@ -314,16 +314,21 @@ func TestSyncSettingsDeviceFlowCopiesCodeOpensBrowserStoresSecretAndDisconnects(
 	if !win.Exists("text:alice/gopaste-sync") {
 		t.Fatal("expected repo row showing alice/gopaste-sync")
 	}
-	if !win.Exists("text:@alice") {
-		t.Fatal("expected connected status mentioning @alice")
-	}
+	// Triggering connect initiates initial sync; wait until @alice is rendered.
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return win.Exists("text:@alice")
+	}, "connected status mentioning @alice")
 
-	// Disconnect clears secret and restores Connect button.
+	// Disconnect clears secret, resets passphrase draft, and restores Connect button.
+	win.Type("id:settings-sync-passphrase", "draft-secret")
 	win.Press("id:settings-sync-disconnect")
 	waitForCondition(t, app, 2*time.Second, func() bool {
 		_, stillThere := secretValue(app, github.SecretTokenKey)
 		return !stillThere && win.Exists("id:settings-sync-connect")
 	}, "GitHub disconnect")
+	if got := win.Find("id:settings-sync-passphrase").Text; got != "" {
+		t.Fatalf("expected passphrase draft cleared on disconnect, got %q", got)
+	}
 }
 
 func TestSyncNowDisconnectedOpensSettingsAndConnectedMergesRemote(t *testing.T) {
@@ -450,4 +455,125 @@ func TestManualUploadRejectsFileOver25MiB(t *testing.T) {
 	if got := gh.uploadCalls.Load(); got != 0 {
 		t.Fatalf("expected 0 HTTP upload requests for >25 MiB file, got %d", got)
 	}
+}
+
+func TestSyncOfflineStartupStaysConnectedAndPassphraseIndicator(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	// HTTP 503 during startup probe is transient -> stay connected so Sync retries.
+	offlineSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer offlineSrv.Close()
+
+	var appInstance *ui.App
+	dataDir := t.TempDir()
+	makeOfflineApp := func(cx *core.Scope) {
+		store, err := bbolt.Open(dataDir)
+		if err != nil {
+			panic(err)
+		}
+		cx.Cleanup(func() { _ = store.Close() })
+		cb := ui.NewClipboard(cx)
+		sec := ui.NewScopeSecrets(cx)
+		syncer := github.NewSyncerWithConfig(sec, store, github.Config{
+			OAuthBaseURL: offlineSrv.URL,
+			APIBaseURL:   offlineSrv.URL,
+			ClientID:     "test-client-id",
+			RepoName:     "gopaste-sync",
+		})
+		svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Syncer: syncer, Now: cx.WallTime})
+		appInstance = ui.NewApp(svc, ui.WithClipboard(cb), ui.WithSettingsStore(store), ui.WithSecrets(sec), ui.WithSyncer(syncer))
+		appInstance.Mount(cx)
+	}
+
+	app := nsgotest.StartApp(t, makeOfflineApp, desktopEnv(core.OSWindows), nsgotest.Secrets(map[string]string{
+		github.SecretTokenKey:      "gho_offline",
+		github.SecretPassphraseKey: "saved-pass",
+	}))
+	_ = appInstance
+
+	win := openSettingsFromTray(t, app)
+	waitForCondition(t, app, 2*time.Second, func() bool {
+		return win.Exists("id:settings-sync-disconnect") && win.Exists("id:settings-sync-passphrase-configured")
+	}, "offline startup stays connected with passphrase indicator")
+}
+
+func TestSyncUnconfiguredClientIDShowsClearError(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	dataDir := t.TempDir()
+	makeUnconfigured := func(cx *core.Scope) {
+		store, err := bbolt.Open(dataDir)
+		if err != nil {
+			panic(err)
+		}
+		cx.Cleanup(func() { _ = store.Close() })
+		cb := ui.NewClipboard(cx)
+		sec := ui.NewScopeSecrets(cx)
+		syncer := github.NewSyncerWithConfig(sec, store, github.Config{}) // empty ClientID
+		svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Syncer: syncer, Now: cx.WallTime})
+		ui.NewApp(svc, ui.WithClipboard(cb), ui.WithSettingsStore(store), ui.WithSecrets(sec), ui.WithSyncer(syncer)).Mount(cx)
+	}
+
+	app := nsgotest.StartApp(t, makeUnconfigured, desktopEnv(core.OSWindows))
+	win := openSettingsFromTray(t, app)
+	win.Press("id:settings-sync-connect")
+	waitForCondition(t, app, 2*time.Second, func() bool {
+		return win.Exists("id:settings-sync-error")
+	}, "unconfigured ClientID error")
+	if msg := win.Find("id:settings-sync-error").Text; !strings.Contains(msg, "GOPASTE_GITHUB_CLIENT_ID") {
+		t.Fatalf("expected clear error mentioning GOPASTE_GITHUB_CLIENT_ID, got %q", msg)
+	}
+}
+
+func TestSyncRetentionShrinkTriggersSyncAndEncryptionPersistsInBbolt(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	gh := newTestGitHubServer(t, "alice", "gopaste-sync")
+	dataDir := t.TempDir()
+
+	// Seed 3 clips in bbolt and save encryption=false, verifying persistence across restart.
+	t.Run("retention shrink pushes compacted snapshot", func(t *testing.T) {
+		app := nsgotest.StartApp(
+			t,
+			makeSyncTestApp(dataDir, gh, nil),
+			desktopEnv(core.OSWindows),
+			nsgotest.Secrets(map[string]string{github.SecretTokenKey: "gho_preseeded"}),
+		)
+		waitForCondition(t, app, 2*time.Second, func() bool {
+			return openSettingsFromTray(t, app).Exists("id:settings-sync-disconnect")
+		}, "connected")
+
+		win := openSettingsFromTray(t, app)
+		// Turn encryption OFF so snapshot.json is inspectable and persisted in bbolt.
+		win.Press("id:settings-sync-encryption")
+		app.Settle()
+
+		for _, txt := range []string{"old-1", "old-2", "keep-3"} {
+			simulateCopy(app, txt)
+			app.Advance(time.Second)
+		}
+
+		// Shrink retention to MaxItems=1 -> must trigger background sync excluding old-1 and old-2.
+		replaceField(win, "id:settings-max-items", "1")
+		replaceField(win, "id:settings-max-days", "7")
+		win.Press("id:settings-retention-save")
+
+		waitForCondition(t, app, 3*time.Second, func() bool {
+			gh.mu.Lock()
+			defer gh.mu.Unlock()
+			return gh.lastSnapPath == "snapshot.json" &&
+				bytes.Contains(gh.lastSnapRaw, []byte("keep-3")) &&
+				!bytes.Contains(gh.lastSnapRaw, []byte("old-1"))
+		}, "compacted snapshot pushed after retention shrink")
+	})
+
+	t.Run("encryption toggle persists in bbolt across restart", func(t *testing.T) {
+		app := nsgotest.StartApp(t, makeSyncTestApp(dataDir, gh, nil), desktopEnv(core.OSWindows))
+		win := openSettingsFromTray(t, app)
+		if win.Find("id:settings-sync-encryption").Props.Checked {
+			t.Fatal("expected encryption OFF persisted in bbolt across restart")
+		}
+	})
 }
