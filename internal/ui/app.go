@@ -74,24 +74,27 @@ func WithOnPreviewToggle(fn func(clip.Clip)) AppOption {
 
 // App holds GoPaste's UI state and desktop surfaces.
 type App struct {
-	svc             *clip.Service
-	clipboard       *ScopeClipboard
-	watcher         *clipboardWatcher
-	onSync          func()
-	onSettings      func()
-	onPreviewToggle func(clip.Clip)
+	svc                *clip.Service
+	clipboard          *ScopeClipboard
+	paster             clip.Paster
+	initialAlwaysOnTop bool
+	watcher            *clipboardWatcher
+	onSync             func()
+	onSettings         func()
+	onPreviewToggle    func(clip.Clip)
 
-	app              *core.Scope
-	allClips         *core.Signal[[]clip.Clip]
-	clips            *core.Signal[[]clip.Clip]
-	query            *core.Signal[string]
-	kind             *core.Signal[clip.Kind]
-	selectedID       *core.Signal[string]
-	sidebarOpen      *core.Signal[bool]
-	alwaysOnTop      *core.Signal[bool]
-	menuOpen         *core.Signal[bool]
-	clearConfirmOpen *core.Signal[bool]
-	previewOpen      *core.Signal[bool]
+	root                *core.Scope
+	allClips            *core.Signal[[]clip.Clip]
+	clips               *core.Signal[[]clip.Clip]
+	query               *core.Signal[string]
+	kind                *core.Signal[clip.Kind]
+	selectedID          *core.Signal[string]
+	sidebarOpen         *core.Signal[bool]
+	alwaysOnTop         *core.Signal[bool]
+	menuOpen            *core.Signal[bool]
+	clearConfirmOpen    *core.Signal[bool]
+	previewOpen         *core.Signal[bool]
+	accessibilityDenied *core.Signal[bool]
 
 	searchRef     core.Ref
 	panelFocusRef core.Ref
@@ -115,17 +118,18 @@ func NewApp(svc *clip.Service, opts ...AppOption) *App {
 
 // Mount attaches the tray icon, floating panels, and global shortcut to cx.
 func (a *App) Mount(cx *core.Scope) {
-	a.app = cx
+	a.root = cx
 	a.allClips = core.NewSignalFunc[[]clip.Clip](cx, nil, nil)
 	a.clips = core.NewSignalFunc[[]clip.Clip](cx, nil, nil)
 	a.query = core.NewSignal(cx, "")
 	a.kind = core.NewSignal[clip.Kind](cx, "")
 	a.selectedID = core.NewSignal(cx, "")
 	a.sidebarOpen = core.NewSignal(cx, true)
-	a.alwaysOnTop = core.NewSignal(cx, false)
 	a.menuOpen = core.NewSignal(cx, false)
 	a.clearConfirmOpen = core.NewSignal(cx, false)
 	a.previewOpen = core.NewSignal(cx, false)
+	a.alwaysOnTop = core.NewSignal(cx, a.initialAlwaysOnTop)
+	a.accessibilityDenied = core.NewSignal(cx, false)
 
 	desktop.SetShutdownMode(cx, desktop.ShutdownOnExplicit)
 
@@ -206,8 +210,8 @@ func (a *App) showAndFocusSearch() {
 	}
 	a.mainPanel.Show()
 	a.mainPanel.Focus()
-	if a.app != nil {
-		a.app.AfterFunc(0, func() { a.searchRef.Focus() })
+	if a.root != nil {
+		a.root.AfterFunc(0, func() { a.searchRef.Focus() })
 	}
 }
 
@@ -235,7 +239,6 @@ func (a *App) hidePanels() {
 		a.previewOpen.Set(false)
 		a.previewPanel.Hide()
 	}
-	a.alwaysOnTop.Set(false)
 	a.menuOpen.Set(false)
 	a.clearConfirmOpen.Set(false)
 	if a.mainPanel != nil {
@@ -338,41 +341,6 @@ func (a *App) handleCapturedText(text string) {
 	_, stored, err := a.svc.Capture(context.Background(), clip.CaptureInput{Text: text})
 	if err == nil && stored {
 		a.refresh(true)
-	}
-}
-
-func (a *App) copyClip(id string) {
-	if a.svc == nil || id == "" {
-		return
-	}
-	a.selectedID.Set(id)
-	if _, err := a.svc.Select(context.Background(), id, clip.SelectCopyOnly); err == nil {
-		if !a.alwaysOnTop.GetUntracked() {
-			a.hidePanels()
-		}
-	}
-}
-
-func (a *App) pasteClip(id string) {
-	if a.svc == nil || id == "" {
-		return
-	}
-	a.selectedID.Set(id)
-	_, _ = a.svc.Select(context.Background(), id, clip.SelectAutoPaste)
-	if !a.alwaysOnTop.GetUntracked() {
-		a.hidePanels()
-	}
-}
-
-func (a *App) copySelected() {
-	if id := a.selectedID.GetUntracked(); id != "" {
-		a.copyClip(id)
-	}
-}
-
-func (a *App) pasteSelected() {
-	if id := a.selectedID.GetUntracked(); id != "" {
-		a.pasteClip(id)
 	}
 }
 
@@ -739,7 +707,10 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 					}),
 				},
 				Content: []core.Node{
-					a.detailPane(cx),
+					vstack(core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+						a.accessibilityBanner(cx),
+						a.detailPane(cx),
+					),
 				},
 			},
 			ui.AlertDialog{

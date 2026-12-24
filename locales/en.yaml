@@ -19,6 +19,12 @@ emptyHistory: Copy something to see it here.
 noMatches: No matching clips
 previewTitle: Preview
 hotkeyHint: "Shortcut: {shortcut}"
+actionCopy: Copy
+actionPaste: Paste
+actionAlwaysOnTop: Keep on top
+accessibilityDeniedBanner: Accessibility permission is required for Auto-Paste. Content was copied.
+accessibilityOpenSettings: Open Settings
+accessibilityDismiss: Dismiss
 clipCount: "{count} clips"
 moreActions: More
 toggleSidebar: Toggle sidebar

@@ -19,6 +19,12 @@ emptyHistory: 复制任意内容，这里会自动记录。
 noMatches: 没有匹配的 Clip
 previewTitle: 预览
 hotkeyHint: "快捷键：{shortcut}"
+actionCopy: 复制
+actionPaste: 粘贴
+actionAlwaysOnTop: 置于顶层
+accessibilityDeniedBanner: 未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。
+accessibilityOpenSettings: 打开设置
+accessibilityDismiss: 关闭
 clipCount: "共 {count} 条"
 moreActions: 更多
 toggleSidebar: 切换侧边栏
