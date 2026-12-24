@@ -91,6 +91,12 @@ const (
 	textFilterFile
 	textEmptyHistory
 	textPreviewTitle
+	textActionCopy
+	textActionPaste
+	textActionAlwaysOnTop
+	textAccessibilityDeniedBanner
+	textAccessibilityOpenSettings
+	textAccessibilityDismiss
 	numTexts
 )
 
@@ -111,18 +117,26 @@ var keyOfText = [numTexts]string{
 	"filterFile",
 	"emptyHistory",
 	"previewTitle",
+	"actionCopy",
+	"actionPaste",
+	"actionAlwaysOnTop",
+	"accessibilityDeniedBanner",
+	"accessibilityOpenSettings",
+	"accessibilityDismiss",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteClear UnpinnedQuitSearch clips and OCR text...AllTextLinksImagesVideosFilesCopy something to see it here.Preview",
+var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteClear UnpinnedQuitSearch clips and OCR text...AllTextLinksImagesVideosFilesCopy something to see it here.PreviewCopyPasteKeep on topAccessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismiss",
 	[]uint16{
-		7, 17, 12, 14, 4, 28, 3, 4, 5, 6, 6, 5, 30, 7,
+		7, 17, 12, 14, 4, 28, 3, 4, 5, 6, 6, 5, 30, 7, 4, 5,
+		11, 72, 13, 7,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste清空未置顶退出搜索剪贴内容与 OCR Text…全部文本链接图片视频文件复制任意内容，这里会自动记录。预览",
+var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste清空未置顶退出搜索剪贴内容与 OCR Text…全部文本链接图片视频文件复制任意内容，这里会自动记录。预览复制粘贴置于顶层未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭",
 	[]uint16{
-		7, 17, 14, 15, 6, 33, 6, 6, 6, 6, 6, 6, 45, 6,
+		7, 17, 14, 15, 6, 33, 6, 6, 6, 6, 6, 6, 45, 6, 6, 6,
+		12, 80, 12, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -386,3 +400,53 @@ func (msgs Messages) HotkeyHint(shortcut string) string {
 		}
 	}
 }
+
+// ActionCopy says "Copy"
+// in the language the app shows under cx.
+func ActionCopy(cx *core.Scope) string { return textFor(cx, textActionCopy) }
+
+// ActionCopy is the package's ActionCopy in the language of msgs.
+func (msgs Messages) ActionCopy() string { return msgs.text(textActionCopy) }
+
+// ActionPaste says "Paste"
+// in the language the app shows under cx.
+func ActionPaste(cx *core.Scope) string { return textFor(cx, textActionPaste) }
+
+// ActionPaste is the package's ActionPaste in the language of msgs.
+func (msgs Messages) ActionPaste() string { return msgs.text(textActionPaste) }
+
+// ActionAlwaysOnTop says "Keep on top"
+// in the language the app shows under cx.
+func ActionAlwaysOnTop(cx *core.Scope) string { return textFor(cx, textActionAlwaysOnTop) }
+
+// ActionAlwaysOnTop is the package's ActionAlwaysOnTop in the language of msgs.
+func (msgs Messages) ActionAlwaysOnTop() string { return msgs.text(textActionAlwaysOnTop) }
+
+// AccessibilityDeniedBanner says "Accessibility permission is required for Auto-Paste. Content was copied."
+// in the language the app shows under cx.
+func AccessibilityDeniedBanner(cx *core.Scope) string {
+	return textFor(cx, textAccessibilityDeniedBanner)
+}
+
+// AccessibilityDeniedBanner is the package's AccessibilityDeniedBanner in the language of msgs.
+func (msgs Messages) AccessibilityDeniedBanner() string {
+	return msgs.text(textAccessibilityDeniedBanner)
+}
+
+// AccessibilityOpenSettings says "Open Settings"
+// in the language the app shows under cx.
+func AccessibilityOpenSettings(cx *core.Scope) string {
+	return textFor(cx, textAccessibilityOpenSettings)
+}
+
+// AccessibilityOpenSettings is the package's AccessibilityOpenSettings in the language of msgs.
+func (msgs Messages) AccessibilityOpenSettings() string {
+	return msgs.text(textAccessibilityOpenSettings)
+}
+
+// AccessibilityDismiss says "Dismiss"
+// in the language the app shows under cx.
+func AccessibilityDismiss(cx *core.Scope) string { return textFor(cx, textAccessibilityDismiss) }
+
+// AccessibilityDismiss is the package's AccessibilityDismiss in the language of msgs.
+func (msgs Messages) AccessibilityDismiss() string { return msgs.text(textAccessibilityDismiss) }
