@@ -1,10 +1,13 @@
 appName: GoPaste
 trayTooltip: GoPaste Clipboard
 menuShow: Show GoPaste
+menuAlwaysOnTop: Always on top
 menuClear: Clear Unpinned
+menuClearShort: Clear
+menuSync: Sync
 menuSettings: Settings
 menuQuit: Quit
-searchPlaceholder: Search clips and OCR text...
+searchPlaceholder: "Search content or kind (e.g. image / text)..."
 filterAll: All
 filterText: Text
 filterLink: Links
@@ -15,6 +18,7 @@ filterFile: Files
 actionOpenFile: Open
 actionRevealFile: Reveal in Folder
 emptyHistory: Copy something to see it here.
+noMatches: No matching clips
 previewTitle: Preview
 previewClose: Close preview
 previewOpenLink: Open Link
@@ -60,3 +64,32 @@ actionAlwaysOnTop: Keep on top
 accessibilityDeniedBanner: Accessibility permission is required for Auto-Paste. Content was copied.
 accessibilityOpenSettings: Open Settings
 accessibilityDismiss: Dismiss
+clipCount: "{count} clips"
+moreActions: More
+toggleSidebar: Toggle sidebar
+resizeSidebar: Resize sidebar
+clearSearch: Clear search
+pin: Pin
+unpin: Unpin
+delete: Delete
+copy: Copy
+paste: Paste
+copyOCR: Copy text
+clearConfirmTitle: Clear unpinned clips?
+clearConfirmDesc: Only unpinned clips will be removed. Pinned clips will be kept.
+cancel: Cancel
+confirmClear: Clear
+metaKind: Kind
+metaSource: Source
+metaTime: Time
+metaFile: File
+kindTextBadge: Text
+kindLinkBadge: Link
+kindImageBadge: Image
+kindVideoBadge: Video
+kindAudioBadge: Audio
+kindFileBadge: File
+timeJustNow: Just now
+timeMinutesAgo: "{minutes} min ago"
+timeHoursAgo: "{hours} hr ago"
+timeDaysAgo: "{days} d ago"

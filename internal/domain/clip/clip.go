@@ -43,6 +43,7 @@ type Clip struct {
 	FileName  string
 	FileSize  int64
 	MediaPath string
+	Source    string
 	OCRText   string
 	Pinned    bool
 	CreatedAt time.Time
@@ -57,6 +58,7 @@ type CaptureInput struct {
 	FilePath  string
 	FileName  string
 	FileSize  int64
+	Source    string
 	Sensitive bool
 }
 

@@ -284,3 +284,134 @@ func TestStoreDeleteAndClearUnpinnedCleanHashIndex(t *testing.T) {
 		t.Fatalf("unexpected items after reopen: %+v", items)
 	}
 }
+
+func TestStoreSearchMatchesFieldsAndBilingualKindKeywords(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	base := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+
+	store, err := Open(dataDir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	fixtures := []clip.Clip{
+		{
+			ID:        "c-text",
+			Kind:      clip.KindText,
+			Hash:      "h-text",
+			Text:      "GoPaste 架构笔记 Architecture",
+			Source:    "VS Code",
+			CreatedAt: base,
+			UpdatedAt: base,
+		},
+		{
+			ID:        "c-link",
+			Kind:      clip.KindLink,
+			Hash:      "h-link",
+			Text:      "https://nsgo.dev/docs/ui",
+			URL:       "https://nsgo.dev/docs/ui",
+			Source:    "Chrome",
+			CreatedAt: base.Add(time.Minute),
+			UpdatedAt: base.Add(time.Minute),
+		},
+		{
+			ID:        "c-image",
+			Kind:      clip.KindImage,
+			Hash:      "h-image",
+			FileName:  "invoice-2026.png",
+			Source:    "Snipaste",
+			OCRText:   "实付金额 298 元",
+			Pinned:    true,
+			CreatedAt: base.Add(-time.Hour),
+			UpdatedAt: base.Add(-time.Hour),
+		},
+		{
+			ID:        "c-video",
+			Kind:      clip.KindVideo,
+			Hash:      "h-video",
+			FileName:  "screen-demo.mp4",
+			Source:    "OBS",
+			CreatedAt: base.Add(2 * time.Minute),
+			UpdatedAt: base.Add(2 * time.Minute),
+		},
+		{
+			ID:        "c-audio",
+			Kind:      clip.KindAudio,
+			Hash:      "h-audio",
+			FileName:  "design-review.m4a",
+			Source:    "录音机",
+			CreatedAt: base.Add(3 * time.Minute),
+			UpdatedAt: base.Add(3 * time.Minute),
+		},
+		{
+			ID:        "c-file",
+			Kind:      clip.KindFile,
+			Hash:      "h-file",
+			FileName:  "report.pdf",
+			Source:    "Finder",
+			CreatedAt: base.Add(4 * time.Minute),
+			UpdatedAt: base.Add(4 * time.Minute),
+		},
+	}
+	for _, c := range fixtures {
+		if err := store.Save(ctx, c); err != nil {
+			t.Fatalf("Save(%s): %v", c.ID, err)
+		}
+	}
+
+	// Reopen to verify Source and KindAudio persist across restarts.
+	if err := store.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	store, err = Open(dataDir)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+
+	cases := []struct {
+		name    string
+		query   string
+		kind    clip.Kind
+		wantIDs []string
+	}{
+		{name: "english text case-insensitive", query: "ARCHITECTURE", wantIDs: []string{"c-text"}},
+		{name: "chinese text substring", query: "架构笔记", wantIDs: []string{"c-text"}},
+		{name: "source english", query: "snipaste", wantIDs: []string{"c-image"}},
+		{name: "source chinese", query: "录音机", wantIDs: []string{"c-audio"}},
+		{name: "ocr text", query: "实付金额", wantIDs: []string{"c-image"}},
+		{name: "url match", query: "nsgo.dev", wantIDs: []string{"c-link"}},
+		{name: "filename match", query: "REPORT.PDF", wantIDs: []string{"c-file"}},
+		{name: "kind image en", query: "IMAGE", wantIDs: []string{"c-image"}},
+		{name: "kind image zh", query: "图片", wantIDs: []string{"c-image"}},
+		{name: "kind audio en", query: "audio", wantIDs: []string{"c-audio"}},
+		{name: "kind audio zh", query: "音频", wantIDs: []string{"c-audio"}},
+		{name: "kind video en", query: "video", wantIDs: []string{"c-video"}},
+		{name: "kind video zh", query: "视频", wantIDs: []string{"c-video"}},
+		{name: "kind link en", query: "link", wantIDs: []string{"c-link"}},
+		{name: "kind link zh", query: "链接", wantIDs: []string{"c-link"}},
+		{name: "kind text en", query: "text", wantIDs: []string{"c-text"}},
+		{name: "kind text zh", query: "文本", wantIDs: []string{"c-text"}},
+		{name: "kind file en", query: "file", wantIDs: []string{"c-file"}},
+		{name: "kind file zh", query: "文件", wantIDs: []string{"c-file"}},
+		{name: "kind filter audio", kind: clip.KindAudio, wantIDs: []string{"c-audio"}},
+		{name: "pinned sorted first", wantIDs: []string{"c-image", "c-file", "c-audio", "c-video", "c-link", "c-text"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := store.List(ctx, clip.Filter{Kind: tc.kind, Query: tc.query})
+			if err != nil {
+				t.Fatalf("List: %v", err)
+			}
+			if len(got) != len(tc.wantIDs) {
+				t.Fatalf("got %d clips (%+v), want %v", len(got), got, tc.wantIDs)
+			}
+			for i, want := range tc.wantIDs {
+				if got[i].ID != want {
+					t.Fatalf("got[%d].ID = %q, want %q", i, got[i].ID, want)
+				}
+			}
+		})
+	}
+}

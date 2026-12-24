@@ -20,10 +20,17 @@ func openPreviewForLatestClip(t *testing.T, app *nsgotest.App) (*nsgotest.Surfac
 	t.Helper()
 	app.HotKey("alt+v")
 	panel := app.Surface("id:main-panel")
+	// V3 shell auto-focuses search-input on show; navigating moves focus to the panel
+	// so Space toggles Preview Panel instead of typing into the search field.
+	panel.Key("down")
+	panel.Key("up")
 	panel.Key("space")
 	preview := app.Surface("id:preview-panel")
 	if !preview.Exists("id:preview-panel") {
 		t.Fatal("expected preview panel surface after pressing space")
+	}
+	if got := lastWindowAction(preview.Window()); got != nsgotest.WindowShow && got != nsgotest.WindowOrderFront {
+		t.Fatalf("expected preview panel shown after space, got %q", got)
 	}
 	return panel, preview
 }
@@ -62,11 +69,13 @@ func TestPreviewPanelSpaceAndEscapePreserveSelectionAndMainPanel(t *testing.T) {
 
 	app2.HotKey("alt+v")
 	panel = app2.Surface("id:main-panel")
+	panel.Key("down")
+	panel.Key("up")
 
 	// Space opens Preview Panel.
 	panel.Key("space")
 	preview := app2.Surface("id:preview-panel")
-	if got := lastWindowAction(preview); got != nsgotest.WindowShow && got != nsgotest.WindowOrderFront {
+	if got := lastWindowAction(preview.Window()); got != nsgotest.WindowShow && got != nsgotest.WindowOrderFront {
 		t.Fatalf("expected preview panel shown after space, got %q", got)
 	}
 	if !preview.Exists("text:second note") {
@@ -76,24 +85,24 @@ func TestPreviewPanelSpaceAndEscapePreserveSelectionAndMainPanel(t *testing.T) {
 	// App blur hides both panels when alwaysOnTop is off; keep preview focused and verify
 	// Space inside Preview Panel closes only Preview Panel, keeping mainPanel visible.
 	preview.Key("space")
-	if got := lastWindowAction(preview); got != nsgotest.WindowHide {
+	if got := lastWindowAction(preview.Window()); got != nsgotest.WindowHide {
 		t.Fatalf("expected preview panel hidden after second space, got %q", got)
 	}
-	if got := lastWindowAction(panel); got == nsgotest.WindowHide {
+	if got := lastWindowAction(panel.Window()); got == nsgotest.WindowHide {
 		t.Fatal("closing preview panel with space must not hide main panel")
 	}
 
 	// Re-open and close with Escape.
 	panel.Key("space")
 	preview = app2.Surface("id:preview-panel")
-	if got := lastWindowAction(preview); got != nsgotest.WindowShow && got != nsgotest.WindowOrderFront {
+	if got := lastWindowAction(preview.Window()); got != nsgotest.WindowShow && got != nsgotest.WindowOrderFront {
 		t.Fatalf("expected preview panel shown again after space, got %q", got)
 	}
 	preview.Key("escape")
-	if got := lastWindowAction(preview); got != nsgotest.WindowHide {
+	if got := lastWindowAction(preview.Window()); got != nsgotest.WindowHide {
 		t.Fatalf("expected preview panel hidden after escape, got %q", got)
 	}
-	if got := lastWindowAction(panel); got == nsgotest.WindowHide {
+	if got := lastWindowAction(panel.Window()); got == nsgotest.WindowHide {
 		t.Fatal("closing preview panel with escape must not hide main panel")
 	}
 
@@ -441,8 +450,13 @@ func TestPreviewPanelFileMetadataOpenRevealAndQuickLook(t *testing.T) {
 
 		app.HotKey("ctrl+v")
 		panel := app.Surface("id:main-panel")
+		panel.Key("down")
+		panel.Key("up")
 		panel.Key("space")
 		preview := app.Surface("id:preview-panel")
+		if got := lastWindowAction(preview.Window()); got != nsgotest.WindowShow && got != nsgotest.WindowOrderFront {
+			t.Fatalf("expected preview panel shown after space, got %q", got)
+		}
 
 		if !preview.Exists("id:action-quick-look") {
 			t.Fatal("expected action-quick-look button when Quick Look is supported")

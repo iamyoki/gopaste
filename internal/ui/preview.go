@@ -199,6 +199,12 @@ func (p *previewState) resetZoom() {
 }
 
 func (a *App) togglePreviewPanel() {
+	if a.onPreviewToggle != nil {
+		if c, ok := a.SelectedClip(); ok {
+			a.onPreviewToggle(c)
+		}
+		return
+	}
 	if a.previewPanel == nil {
 		return
 	}
