@@ -80,6 +80,7 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 		kind = ClassifyText(text)
 		if kind == KindLink {
 			rawURL = strings.TrimSpace(text)
+			text = rawURL
 		}
 		hashData = []byte(text)
 	case KindImage:

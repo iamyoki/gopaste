@@ -258,3 +258,46 @@ func TestSelectModes(t *testing.T) {
 		t.Fatalf("SelectAutoPaste wrote %q, paste calls=%d", cb.text, paster.calls)
 	}
 }
+
+func TestDuplicateLinkTrimsSurroundingWhitespace(t *testing.T) {
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	store := newFakeStore()
+	cb := &fakeClipboard{}
+	svc := NewService(ServiceOptions{
+		Store:     store,
+		Clipboard: cb,
+		Now:       func() time.Time { return now },
+	})
+
+	first, stored, err := svc.Capture(context.Background(), CaptureInput{Text: "https://example.com/path"})
+	if err != nil || !stored {
+		t.Fatalf("first Capture: stored=%v err=%v", stored, err)
+	}
+
+	now = now.Add(time.Minute)
+	second, stored, err := svc.Capture(context.Background(), CaptureInput{Text: "  https://example.com/path\n"})
+	if err != nil || !stored {
+		t.Fatalf("second Capture: stored=%v err=%v", stored, err)
+	}
+	if second.ID != first.ID {
+		t.Fatalf("expected trimmed URL to deduplicate to %q, got %q", first.ID, second.ID)
+	}
+	if second.Kind != KindLink || second.URL != "https://example.com/path" || second.Text != "https://example.com/path" {
+		t.Fatalf("unexpected Link clip: %+v", second)
+	}
+
+	items, err := svc.List(context.Background(), Filter{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("expected 1 deduplicated clip, got %d: %+v", len(items), items)
+	}
+
+	if _, err := svc.Select(context.Background(), second.ID, SelectCopyOnly); err != nil {
+		t.Fatalf("Select: %v", err)
+	}
+	if cb.text != "https://example.com/path" {
+		t.Fatalf("expected trimmed URL written to clipboard, got %q", cb.text)
+	}
+}
