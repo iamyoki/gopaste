@@ -474,8 +474,8 @@ func TestKeyboardNavigationTypeToSearchAndEsc(t *testing.T) {
 
 	// Arrow Right cycles visible Clip Kinds (All -> Text).
 	panel.Key("right")
-	if got := panel.Find("id:clip-count").Text; got != "1 clips" {
-		t.Fatalf("after Arrow Right (Text filter) clip-count = %q, want 1 clips", got)
+	if got := panel.Find("id:clip-count").Text; got != "1 clip" {
+		t.Fatalf("after Arrow Right (Text filter) clip-count = %q, want 1 clip", got)
 	}
 
 	// Arrow Left cycles back to All.
@@ -559,8 +559,8 @@ func TestPinTogglePersistsAcrossRestartAndClearConfirmKeepsPinned(t *testing.T) 
 		panel.Press("id:more-menu-btn")
 		panel.Press("id:menu-clear")
 		panel.Press("id:clear-confirm-btn")
-		if got := panel.Find("id:clip-count").Text; got != "1 clips" {
-			t.Fatalf("after confirming clear clip-count = %q, want 1 clips", got)
+		if got := panel.Find("id:clip-count").Text; got != "1 clip" {
+			t.Fatalf("after confirming clear clip-count = %q, want 1 clip", got)
 		}
 		if !panel.Exists("id:clip-row-0 >> text:older clip to pin") {
 			t.Fatal("expected pinned clip to survive clear")
@@ -574,8 +574,8 @@ func TestPinTogglePersistsAcrossRestartAndClearConfirmKeepsPinned(t *testing.T) 
 		if !panel.Exists("id:clip-row-0 >> text:older clip to pin") {
 			t.Fatal("expected pinned clip restored after restart")
 		}
-		if got := panel.Find("id:clip-count").Text; got != "1 clips" {
-			t.Fatalf("clip-count after restart = %q, want 1 clips", got)
+		if got := panel.Find("id:clip-count").Text; got != "1 clip" {
+			t.Fatalf("clip-count after restart = %q, want 1 clip", got)
 		}
 	})
 }
@@ -668,5 +668,83 @@ func TestMenuSyncAndSettingsHooks(t *testing.T) {
 	panel.Press("id:menu-settings")
 	if settingsCalls != 1 {
 		t.Fatalf("settingsCalls = %d, want 1", settingsCalls)
+	}
+}
+
+func TestMainPanelMenuHasNoQuitItemAndSourceCapturedFromFrontmost(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	env := nsgotest.Environment(core.Environment{
+		OS:                  core.OSWindows,
+		Idiom:               core.IdiomDesktop,
+		Locale:              "en-US",
+		Lifecycle:           core.LifecycleActive,
+		CanReadFrontmostApp: true,
+		FrontmostApp:        core.FrontmostAppInfo{ID: "com.microsoft.VSCode", Name: "VS Code"},
+	})
+	app := nsgotest.StartApp(t, App, env)
+
+	simulateCopy(app, "from editor")
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+
+	if !strings.Contains(panel.Find("id:detail-header-meta").Text, "VS Code") {
+		t.Fatalf("expected Source 'VS Code' in detail header, got %q", panel.Find("id:detail-header-meta").Text)
+	}
+
+	panel.Press("id:more-menu-btn")
+	if panel.Exists("id:menu-quit") {
+		t.Fatal("expected main panel ... menu NOT to contain menu-quit (Quit stays in tray menu)")
+	}
+}
+
+func TestDetailPaneOmitsLiteralImageLabelAndUnconfiguredOCRStaysSilent(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	dataDir := t.TempDir()
+	img := makeTestPNG(t, 10, 80, 120)
+	app := nsgotest.StartApp(t, appWithOCR(dataDir, nil), desktopEnv(core.OSWindows))
+
+	simulateImageCopy(app, img)
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+
+	if panel.Exists("id:detail-ocr-status >> text:OCR failed") {
+		t.Fatalf("expected unconfigured OCR to emit no error spam, got %q", panel.Find("id:detail-ocr-status").Text)
+	}
+	// Only the sidebar row preview fallback may show "image"; the detail pane omits any literal "image" code block.
+	var imageTextCount int
+	for _, txt := range panel.Texts() {
+		if txt == "image" {
+			imageTextCount++
+		}
+	}
+	if imageTextCount > 1 {
+		t.Fatalf("expected no literal 'image' code block in detail pane (only row preview fallback), count=%d texts=%v", imageTextCount, panel.Texts())
+	}
+}
+
+func TestAlwaysOnTopPreservesSelectionOnNewCapture(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
+	simulateCopy(app, "older-reading")
+	app.Advance(time.Second)
+	simulateCopy(app, "newer-top")
+
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+	panel.Press("id:always-on-top-btn")
+	panel.Press("id:clip-row-1") // select older-reading
+
+	// Capturing a new clip while Always-on-Top is open must NOT jump selection away.
+	simulateCopy(app, "latest-bg")
+	if !panel.Exists("id:clip-row-0 >> text:latest-bg") {
+		t.Fatal("expected latest-bg at row 0")
+	}
+	app.Clipboard = "sentinel"
+	panel.Press("id:copy-btn")
+	if app.Clipboard != "older-reading" {
+		t.Fatalf("expected selection preserved on 'older-reading', copied %q", app.Clipboard)
 	}
 }

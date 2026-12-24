@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +51,9 @@ const (
 // ErrPublicRepository is returned when the configured sync repository exists
 // on GitHub but is public, preventing accidental exposure of Clip History.
 var ErrPublicRepository = errors.New("github sync: sync repository must be private")
+
+// ErrUnauthorized indicates GitHub explicitly rejected the stored token (HTTP 401).
+var ErrUnauthorized = errors.New("github sync: unauthorized")
 
 // Config customizes GitHub OAuth and REST API endpoints and limits.
 type Config struct {
@@ -94,9 +96,10 @@ type RepoInfo struct {
 
 // Snapshot is the JSON document persisted as snapshot.json or snapshot.enc.
 type Snapshot struct {
-	Version   int            `json:"version"`
-	UpdatedAt time.Time      `json:"updated_at"`
-	Clips     []SnapshotClip `json:"clips"`
+	Version   int                  `json:"version"`
+	UpdatedAt time.Time            `json:"updated_at"`
+	Clips     []SnapshotClip       `json:"clips"`
+	Deleted   map[string]time.Time `json:"deleted,omitempty"`
 }
 
 // SnapshotClip is the portable, machine-independent representation of a Clip.
@@ -121,6 +124,7 @@ type Syncer struct {
 	secrets clip.Secrets
 	media   clip.MediaStore
 	cfg     Config
+	client  *http.Client
 
 	mu      sync.RWMutex
 	encrypt bool
@@ -136,10 +140,16 @@ func NewSyncer(secrets clip.Secrets) *Syncer {
 // NewSyncerWithConfig constructs a Syncer with explicit MediaStore and Config.
 // Client-side AES-256-GCM encryption defaults to ON.
 func NewSyncerWithConfig(secrets clip.Secrets, media clip.MediaStore, cfg Config) *Syncer {
+	resolved := cfg.withDefaults()
+	client := resolved.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 60 * time.Second}
+	}
 	return &Syncer{
 		secrets: secrets,
 		media:   media,
-		cfg:     cfg.withDefaults(),
+		cfg:     resolved,
+		client:  client,
 		encrypt: true,
 	}
 }
@@ -179,10 +189,7 @@ func (s *Syncer) ResetSession() {
 }
 
 func (s *Syncer) httpClient() *http.Client {
-	if s.cfg.HTTPClient != nil {
-		return s.cfg.HTTPClient
-	}
-	return &http.Client{Timeout: 60 * time.Second}
+	return s.client
 }
 
 func (s *Syncer) mediaStore() clip.MediaStore {
@@ -274,6 +281,9 @@ func (s *Syncer) fetchUser(ctx context.Context, tok string) (string, error) {
 	status, raw, err := s.apiRequest(ctx, http.MethodGet, "/user", tok, nil)
 	if err != nil {
 		return "", fmt.Errorf("github sync: get user: %w", err)
+	}
+	if status == http.StatusUnauthorized {
+		return "", fmt.Errorf("%w: HTTP %d: %s", ErrUnauthorized, status, strings.TrimSpace(string(raw)))
 	}
 	if status != http.StatusOK {
 		return "", fmt.Errorf("github sync: get user HTTP %d: %s", status, strings.TrimSpace(string(raw)))
@@ -432,10 +442,74 @@ func (s *Syncer) getContentBytes(ctx context.Context, tok, owner, filePath strin
 	return data, true, nil
 }
 
+func (s *Syncer) existingUploadEntries(ctx context.Context, tok, owner string) []gitTreeEntry {
+	repoBase := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(s.cfg.RepoName))
+	refPath := repoBase + "/git/refs/heads/" + url.PathEscape(s.cfg.Branch)
+	status, raw, err := s.apiRequest(ctx, http.MethodGet, refPath, tok, nil)
+	if err != nil || status != http.StatusOK {
+		return nil
+	}
+	var refRes struct {
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
+	}
+	if json.Unmarshal(raw, &refRes) != nil || refRes.Object.SHA == "" {
+		return nil
+	}
+
+	status, raw, err = s.apiRequest(ctx, http.MethodGet, repoBase+"/git/commits/"+url.PathEscape(refRes.Object.SHA), tok, nil)
+	if err != nil || status != http.StatusOK {
+		return nil
+	}
+	var commitRes struct {
+		Tree struct {
+			SHA string `json:"sha"`
+		} `json:"tree"`
+	}
+	if json.Unmarshal(raw, &commitRes) != nil || commitRes.Tree.SHA == "" {
+		return nil
+	}
+
+	status, raw, err = s.apiRequest(ctx, http.MethodGet, repoBase+"/git/trees/"+url.PathEscape(commitRes.Tree.SHA)+"?recursive=1", tok, nil)
+	if err != nil || status != http.StatusOK {
+		return nil
+	}
+	var treeRes struct {
+		Tree []gitTreeEntry `json:"tree"`
+	}
+	if json.Unmarshal(raw, &treeRes) != nil {
+		return nil
+	}
+	var kept []gitTreeEntry
+	for _, entry := range treeRes.Tree {
+		if entry.Type == "blob" && strings.HasPrefix(entry.Path, "uploads/") && entry.SHA != "" {
+			mode := entry.Mode
+			if mode == "" {
+				mode = "100644"
+			}
+			kept = append(kept, gitTreeEntry{
+				Path: entry.Path,
+				Mode: mode,
+				Type: "blob",
+				SHA:  entry.SHA,
+			})
+		}
+	}
+	return kept
+}
+
 // PushSnapshot writes Text, Link, and Image Clips (<= MaxAutoImageSize) as a
 // compacted single-commit Sync Snapshot (no base_tree, empty parents, force ref update).
 // Video, Audio, and File Clips are excluded from automatic background sync.
 func (s *Syncer) PushSnapshot(ctx context.Context, clips []clip.Clip) error {
+	return s.PushSnapshotWithTombstones(ctx, clips, nil)
+}
+
+// PushSnapshotWithTombstones writes Text, Link, and Image Clips along with
+// deletion tombstones as a compacted single-commit Sync Snapshot, preserving
+// existing uploads/* blobs from the current branch HEAD tree.
+func (s *Syncer) PushSnapshotWithTombstones(ctx context.Context, clips []clip.Clip, deleted map[string]time.Time) error {
 	tok, err := s.token(ctx)
 	if err != nil {
 		return err
@@ -487,7 +561,7 @@ func (s *Syncer) PushSnapshot(ctx context.Context, clips []clip.Clip) error {
 				// Skip oversized images (> 10 MiB default) from auto background sync.
 				continue
 			}
-			mediaPath := "media/" + c.Hash + sniffImageExtension(imgBytes)
+			mediaPath := "media/" + c.Hash + clip.SniffImageExtension(imgBytes)
 			blobBytes := imgBytes
 			if enc {
 				mediaPath += ".enc"
@@ -526,10 +600,21 @@ func (s *Syncer) PushSnapshot(ctx context.Context, clips []clip.Clip) error {
 		}
 	}
 
+	var deletedCopy map[string]time.Time
+	if len(deleted) > 0 {
+		deletedCopy = make(map[string]time.Time, len(deleted))
+		for h, ts := range deleted {
+			if h != "" && !ts.IsZero() {
+				deletedCopy[h] = ts.UTC()
+			}
+		}
+	}
+
 	snap := Snapshot{
 		Version:   snapshotVersion,
 		UpdatedAt: time.Now().UTC(),
 		Clips:     snapClips,
+		Deleted:   deletedCopy,
 	}
 	snapBytes, err := json.Marshal(snap)
 	if err != nil {
@@ -553,6 +638,14 @@ func (s *Syncer) PushSnapshot(ctx context.Context, clips []clip.Clip) error {
 		Type: "blob",
 		SHA:  snapSHA,
 	})
+
+	// Preserve manually uploaded files under uploads/* while dropping removed media/* blobs.
+	for _, entry := range s.existingUploadEntries(ctx, tok, owner) {
+		if _, dup := seenBlobs[entry.Path]; !dup {
+			treeEntries = append(treeEntries, entry)
+			seenBlobs[entry.Path] = struct{}{}
+		}
+	}
 
 	// Build a fresh tree with NO base_tree so deleted images are excluded.
 	repoBase := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(s.cfg.RepoName))
@@ -617,60 +710,67 @@ func (s *Syncer) PushSnapshot(ctx context.Context, clips []clip.Clip) error {
 // PullSnapshot fetches the remote Sync Snapshot, decrypts it when encrypted,
 // downloads referenced Image blobs into the local MediaStore, and returns Clips.
 func (s *Syncer) PullSnapshot(ctx context.Context) ([]clip.Clip, error) {
+	clips, _, err := s.PullSnapshotWithTombstones(ctx)
+	return clips, err
+}
+
+// PullSnapshotWithTombstones fetches the remote Sync Snapshot along with its
+// deletion tombstones.
+func (s *Syncer) PullSnapshotWithTombstones(ctx context.Context) ([]clip.Clip, map[string]time.Time, error) {
 	tok, err := s.token(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	owner, err := s.fetchUser(ctx, tok)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	repoPath := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(s.cfg.RepoName))
 	status, raw, err := s.apiRequest(ctx, http.MethodGet, repoPath, tok, nil)
 	if err != nil {
-		return nil, fmt.Errorf("github sync: check repo: %w", err)
+		return nil, nil, fmt.Errorf("github sync: check repo: %w", err)
 	}
 	if status == http.StatusNotFound {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if status != http.StatusOK {
-		return nil, fmt.Errorf("github sync: check repo HTTP %d: %s", status, strings.TrimSpace(string(raw)))
+		return nil, nil, fmt.Errorf("github sync: check repo HTTP %d: %s", status, strings.TrimSpace(string(raw)))
 	}
 	var repo RepoInfo
 	if err := json.Unmarshal(raw, &repo); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !repo.Private {
-		return nil, ErrPublicRepository
+		return nil, nil, ErrPublicRepository
 	}
 
 	snapBytes, found, err := s.getContentBytes(ctx, tok, owner, snapshotEncPath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var pass string
 	if found {
 		pass, err = s.passphrase(ctx)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		snapBytes, err = Decrypt(snapBytes, pass)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	} else {
 		snapBytes, found, err = s.getContentBytes(ctx, tok, owner, snapshotPlainPath)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !found {
-			return nil, nil
+			return nil, nil, nil
 		}
 	}
 
 	var snap Snapshot
 	if err := json.Unmarshal(snapBytes, &snap); err != nil {
-		return nil, fmt.Errorf("github sync: parse snapshot: %w", err)
+		return nil, nil, fmt.Errorf("github sync: parse snapshot: %w", err)
 	}
 
 	media := s.mediaStore()
@@ -692,90 +792,36 @@ func (s *Syncer) PullSnapshot(ctx context.Context) ([]clip.Clip, error) {
 		if sc.Kind == clip.KindImage && sc.MediaFile != "" && media != nil {
 			blob, ok, err := s.getContentBytes(ctx, tok, owner, sc.MediaFile)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if ok {
 				if strings.HasSuffix(sc.MediaFile, ".enc") {
 					if pass == "" {
 						pass, err = s.passphrase(ctx)
 						if err != nil {
-							return nil, err
+							return nil, nil, err
 						}
 					}
 					blob, err = Decrypt(blob, pass)
 					if err != nil {
-						return nil, err
+						return nil, nil, err
 					}
 				}
 				mediaPath, err := media.SaveMedia(sc.Hash, blob)
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				c.MediaPath = mediaPath
 			}
 		}
 		out = append(out, c)
 	}
-	return out, nil
+	return out, snap.Deleted, nil
 }
 
 // MergeClips merges local and remote Clips by content hash.
-// Newer UpdatedAt wins (local breaks ties), Pinned is preserved via logical OR,
-// and non-empty OCRText / local ID / local MediaPath are preserved.
 func MergeClips(local, remote []clip.Clip) []clip.Clip {
-	byHash := make(map[string]clip.Clip, len(local)+len(remote))
-	for _, lc := range local {
-		byHash[lc.Hash] = lc
-	}
-	for _, rc := range remote {
-		existing, ok := byHash[rc.Hash]
-		if !ok {
-			byHash[rc.Hash] = rc
-			continue
-		}
-		winner := existing
-		loser := rc
-		if rc.UpdatedAt.After(existing.UpdatedAt) {
-			winner = rc
-			loser = existing
-		}
-		// Always preserve local ID to prevent churn in local bbolt keys.
-		if existing.ID != "" {
-			winner.ID = existing.ID
-		}
-		// Union Pinned so pinning on either device is never lost.
-		winner.Pinned = existing.Pinned || rc.Pinned
-		// Keep non-empty OCRText if winner lacks it.
-		if winner.OCRText == "" && loser.OCRText != "" {
-			winner.OCRText = loser.OCRText
-		}
-		// Prefer existing local MediaPath when available.
-		if existing.MediaPath != "" {
-			winner.MediaPath = existing.MediaPath
-		} else if rc.MediaPath != "" {
-			winner.MediaPath = rc.MediaPath
-		}
-		// Preserve local FilePath (remote snapshot omits machine-local paths).
-		if existing.FilePath != "" {
-			winner.FilePath = existing.FilePath
-		}
-		// Keep earliest CreatedAt when both are set.
-		if !loser.CreatedAt.IsZero() && (winner.CreatedAt.IsZero() || loser.CreatedAt.Before(winner.CreatedAt)) {
-			winner.CreatedAt = loser.CreatedAt
-		}
-		byHash[rc.Hash] = winner
-	}
-	merged := make([]clip.Clip, 0, len(byHash))
-	for _, c := range byHash {
-		merged = append(merged, c)
-	}
-	sort.Slice(merged, func(i, j int) bool {
-		if !merged[i].UpdatedAt.Equal(merged[j].UpdatedAt) {
-			return merged[i].UpdatedAt.After(merged[j].UpdatedAt)
-		}
-		return merged[i].ID < merged[j].ID
-	})
-	return merged
+	return clip.MergeClips(local, remote)
 }
 
 // UploadMedia validates the pre-upload size cap before sending Video, Audio, or
@@ -792,7 +838,13 @@ func (s *Syncer) UploadMedia(ctx context.Context, c clip.Clip, maxBytes int64) e
 		return errors.New("github sync: file path is empty")
 	}
 	info, err := os.Stat(c.FilePath)
-	if err == nil && !info.IsDir() && info.Size() > maxBytes {
+	if err != nil {
+		return fmt.Errorf("github sync: stat upload file: %w", err)
+	}
+	if info.IsDir() {
+		return errors.New("github sync: upload path is a directory")
+	}
+	if info.Size() > maxBytes {
 		return clip.ErrFileTooLarge
 	}
 
@@ -809,9 +861,14 @@ func (s *Syncer) UploadMedia(ctx context.Context, c clip.Clip, maxBytes int64) e
 		}
 	}
 
-	data, err := os.ReadFile(c.FilePath)
+	f, err := os.Open(c.FilePath)
 	if err != nil {
-		return fmt.Errorf("github sync: read upload file: %w", err)
+		return fmt.Errorf("github sync: open upload file: %w", err)
+	}
+	data, readErr := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	_ = f.Close()
+	if readErr != nil {
+		return fmt.Errorf("github sync: read upload file: %w", readErr)
 	}
 	if int64(len(data)) > maxBytes {
 		return clip.ErrFileTooLarge
@@ -893,19 +950,4 @@ func sanitizeUploadName(name string) string {
 	}
 	replacer := strings.NewReplacer("/", "_", "\\", "_", ":", "_", "\x00", "")
 	return replacer.Replace(base)
-}
-
-func sniffImageExtension(data []byte) string {
-	switch {
-	case bytes.HasPrefix(data, []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}):
-		return ".png"
-	case bytes.HasPrefix(data, []byte{0xff, 0xd8, 0xff}):
-		return ".jpg"
-	case bytes.HasPrefix(data, []byte("GIF87a")) || bytes.HasPrefix(data, []byte("GIF89a")):
-		return ".gif"
-	case len(data) >= 12 && bytes.Equal(data[0:4], []byte("RIFF")) && bytes.Equal(data[8:12], []byte("WEBP")):
-		return ".webp"
-	default:
-		return ".png"
-	}
 }

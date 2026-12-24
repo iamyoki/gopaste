@@ -158,12 +158,18 @@ func newHString(s string) (uintptr, error) {
 	if len(u) == 0 {
 		return 0, nil
 	}
+	if err := procWindowsCreateString.Find(); err != nil {
+		return 0, err
+	}
 	var h uintptr
-	hr, _, _ := procWindowsCreateString.Call(
+	hr, _, _ := syscall.SyscallN(
+		procWindowsCreateString.Addr(),
 		uintptr(unsafe.Pointer(&u[0])),
 		uintptr(len(u)),
 		uintptr(unsafe.Pointer(&h)),
 	)
+	runtime.KeepAlive(u)
+	runtime.KeepAlive(&h)
 	if hrFailed(hr) {
 		return 0, hrErr("WindowsCreateString", hr)
 	}
@@ -180,8 +186,16 @@ func hstringToString(h uintptr) string {
 	if h == 0 {
 		return ""
 	}
+	if err := procWindowsGetStringRawBuffer.Find(); err != nil {
+		return ""
+	}
 	var length uint32
-	ptr, _, _ := procWindowsGetStringRawBuffer.Call(h, uintptr(unsafe.Pointer(&length)))
+	ptr, _, _ := syscall.SyscallN(
+		procWindowsGetStringRawBuffer.Addr(),
+		h,
+		uintptr(unsafe.Pointer(&length)),
+	)
+	runtime.KeepAlive(&length)
 	if ptr == 0 || length == 0 {
 		return ""
 	}
@@ -191,13 +205,21 @@ func hstringToString(h uintptr) string {
 }
 
 func activateInstance(className string) (*comObject, error) {
+	if err := procRoActivateInstance.Find(); err != nil {
+		return nil, err
+	}
 	h, err := newHString(className)
 	if err != nil {
 		return nil, err
 	}
 	defer freeHString(h)
 	var obj *comObject
-	hr, _, _ := procRoActivateInstance.Call(h, uintptr(unsafe.Pointer(&obj)))
+	hr, _, _ := syscall.SyscallN(
+		procRoActivateInstance.Addr(),
+		h,
+		uintptr(unsafe.Pointer(&obj)),
+	)
+	runtime.KeepAlive(&obj)
 	if hrFailed(hr) {
 		return nil, hrErr("RoActivateInstance("+className+")", hr)
 	}
@@ -208,17 +230,23 @@ func activateInstance(className string) (*comObject, error) {
 }
 
 func activationFactory(className string, iid *windows.GUID) (*comObject, error) {
+	if err := procRoGetActivationFactory.Find(); err != nil {
+		return nil, err
+	}
 	h, err := newHString(className)
 	if err != nil {
 		return nil, err
 	}
 	defer freeHString(h)
 	var factory *comObject
-	hr, _, _ := procRoGetActivationFactory.Call(
+	hr, _, _ := syscall.SyscallN(
+		procRoGetActivationFactory.Addr(),
 		h,
 		uintptr(unsafe.Pointer(iid)),
 		uintptr(unsafe.Pointer(&factory)),
 	)
+	runtime.KeepAlive(iid)
+	runtime.KeepAlive(&factory)
 	if hrFailed(hr) {
 		return nil, hrErr("RoGetActivationFactory("+className+")", hr)
 	}
@@ -238,6 +266,9 @@ func awaitAsyncOp(ctx context.Context, op *comObject, step string) (*comObject, 
 		info.release()
 	}()
 
+	ticker := time.NewTicker(asyncPollInterval)
+	defer ticker.Stop()
+
 	var status int32
 	for {
 		hr, _, _ := syscall.SyscallN(
@@ -255,7 +286,7 @@ func awaitAsyncOp(ctx context.Context, op *comObject, step string) (*comObject, 
 		case <-ctx.Done():
 			syscall.SyscallN(info.method(vtblAsyncInfoCancel), uintptr(unsafe.Pointer(info)))
 			return nil, ctx.Err()
-		case <-time.After(asyncPollInterval):
+		case <-ticker.C:
 		}
 	}
 
@@ -291,12 +322,19 @@ func awaitAsyncOp(ctx context.Context, op *comObject, step string) (*comObject, 
 }
 
 func writeBytesToStream(ras *comObject, data []byte) error {
+	if err := procCreateStreamOverRandomAccessStr.Find(); err != nil {
+		return err
+	}
 	var stream *comObject
-	hr, _, _ := procCreateStreamOverRandomAccessStr.Call(
+	hr, _, _ := syscall.SyscallN(
+		procCreateStreamOverRandomAccessStr.Addr(),
 		uintptr(unsafe.Pointer(ras)),
 		uintptr(unsafe.Pointer(&iidIStream)),
 		uintptr(unsafe.Pointer(&stream)),
 	)
+	runtime.KeepAlive(ras)
+	runtime.KeepAlive(&iidIStream)
+	runtime.KeepAlive(&stream)
 	if hrFailed(hr) {
 		return hrErr("CreateStreamOverRandomAccessStream", hr)
 	}
@@ -358,7 +396,7 @@ func (windowsOCR) Recognize(ctx context.Context, imageData []byte) (string, erro
 		return "", hrErr("RoInitialize", hr)
 	}
 
-	// Create OCR engine first so missing language packs fail fast with a clear message.
+	// Create OCR engine using the user's installed profile OCR language packs (see ADR-0003).
 	ocrStatics, err := activationFactory("Windows.Media.Ocr.OcrEngine", &iidIOcrEngineStatics)
 	if err != nil {
 		return "", err

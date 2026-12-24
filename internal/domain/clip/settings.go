@@ -3,12 +3,13 @@ package clip
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 )
 
 const (
-	// DefaultMaxItems is the default rolling Clip History item cap.
+	// DefaultMaxItems is the default rolling Clip History Clip cap.
 	DefaultMaxItems = 200
 	// DefaultMaxDays is the default rolling Clip History age limit in days.
 	DefaultMaxDays = 30
@@ -23,10 +24,26 @@ var (
 
 // Settings stores user-configurable GoPaste preferences.
 type Settings struct {
-	HotKey        string `json:"hot_key"`
-	MaxItems      int    `json:"max_items"`
-	MaxDays       int    `json:"max_days"`
-	LaunchAtLogin bool   `json:"launch_at_login"`
+	HotKey            string `json:"hot_key"`
+	MaxItems          int    `json:"max_items"`
+	MaxDays           int    `json:"max_days"`
+	LaunchAtLogin     bool   `json:"launch_at_login"`
+	EncryptionEnabled *bool  `json:"encryption_enabled,omitempty"`
+}
+
+// IsEncryptionEnabled returns whether client-side Sync Snapshot encryption is
+// active, defaulting to true when unset.
+func (s Settings) IsEncryptionEnabled() bool {
+	if s.EncryptionEnabled == nil {
+		return true
+	}
+	return *s.EncryptionEnabled
+}
+
+// SetEncryptionEnabled sets the EncryptionEnabled preference pointer.
+func (s *Settings) SetEncryptionEnabled(on bool) {
+	v := on
+	s.EncryptionEnabled = &v
 }
 
 // SettingsStore persists user Settings locally.
@@ -37,11 +54,13 @@ type SettingsStore interface {
 
 // DefaultSettings returns GoPaste's default preferences for defaultHotKey.
 func DefaultSettings(defaultHotKey string) Settings {
+	encOn := true
 	return Settings{
-		HotKey:        NormalizeHotKey(defaultHotKey),
-		MaxItems:      DefaultMaxItems,
-		MaxDays:       DefaultMaxDays,
-		LaunchAtLogin: false,
+		HotKey:            NormalizeHotKey(defaultHotKey),
+		MaxItems:          DefaultMaxItems,
+		MaxDays:           DefaultMaxDays,
+		LaunchAtLogin:     false,
+		EncryptionEnabled: &encOn,
 	}
 }
 
@@ -53,20 +72,78 @@ func (s Settings) RetentionPolicy() RetentionPolicy {
 	}
 }
 
-// NormalizeHotKey trims whitespace, lowercases, and normalizes spacing around '+'.
+func canonicalModifier(tok string) (string, int, bool) {
+	switch tok {
+	case "ctrl", "control":
+		return "ctrl", 0, true
+	case "alt", "option":
+		return "alt", 1, true
+	case "shift":
+		return "shift", 2, true
+	case "cmd", "command":
+		return "cmd", 3, true
+	case "meta":
+		return "meta", 4, true
+	case "super":
+		return "super", 5, true
+	case "win":
+		return "win", 6, true
+	case "mod":
+		return "mod", 7, true
+	default:
+		return tok, 0, false
+	}
+}
+
+// NormalizeHotKey trims whitespace, lowercases, canonicalizes modifier aliases
+// (control->ctrl, command->cmd, option->alt), deduplicates modifiers, and sorts
+// modifiers deterministically ahead of the trigger key.
 func NormalizeHotKey(raw string) string {
 	trimmed := strings.TrimSpace(strings.ToLower(raw))
 	if trimmed == "" {
 		return ""
 	}
 	parts := strings.Split(trimmed, "+")
-	for i := range parts {
-		parts[i] = strings.TrimSpace(parts[i])
+	type modEntry struct {
+		name  string
+		order int
 	}
-	return strings.Join(parts, "+")
+	var mods []modEntry
+	seenMods := make(map[string]bool)
+	var keys []string
+
+	for _, p := range parts {
+		tok := strings.TrimSpace(p)
+		if tok == "" {
+			// Preserve empty tokens so Validate catches malformed inputs like "alt+".
+			keys = append(keys, "")
+			continue
+		}
+		canon, order, isMod := canonicalModifier(tok)
+		if isMod {
+			if !seenMods[canon] {
+				seenMods[canon] = true
+				mods = append(mods, modEntry{name: canon, order: order})
+			}
+			continue
+		}
+		keys = append(keys, tok)
+	}
+
+	sort.Slice(mods, func(i, j int) bool {
+		return mods[i].order < mods[j].order
+	})
+
+	out := make([]string, 0, len(mods)+len(keys))
+	for _, m := range mods {
+		out = append(out, m.name)
+	}
+	out = append(out, keys...)
+	return strings.Join(out, "+")
 }
 
-// Validate checks that HotKey is well-formed and retention limits are positive.
+// Validate checks that HotKey is well-formed (at least one modifier + one
+// non-modifier trigger key) and retention limits are positive.
 func (s Settings) Validate() error {
 	hk := NormalizeHotKey(s.HotKey)
 	if !isValidHotKey(hk) {
@@ -83,20 +160,20 @@ func isValidHotKey(key string) bool {
 		return false
 	}
 	parts := strings.Split(key, "+")
+	if len(parts) < 2 {
+		return false
+	}
 	for _, p := range parts {
 		if p == "" {
 			return false
 		}
 	}
-	last := parts[len(parts)-1]
-	return !isModifierToken(last)
-}
-
-func isModifierToken(tok string) bool {
-	switch tok {
-	case "ctrl", "control", "alt", "option", "shift", "cmd", "command", "meta", "super", "win", "mod":
-		return true
-	default:
-		return false
+	// All leading tokens must be modifiers and the final token must be a trigger key.
+	for _, p := range parts[:len(parts)-1] {
+		if _, _, isMod := canonicalModifier(p); !isMod {
+			return false
+		}
 	}
+	_, _, lastIsMod := canonicalModifier(parts[len(parts)-1])
+	return !lastIsMod
 }

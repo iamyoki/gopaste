@@ -5,6 +5,8 @@ package platform
 import (
 	"context"
 	"fmt"
+	"runtime"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -58,12 +60,17 @@ func (windowsPaster) Paste(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if err := procSendInput.Find(); err != nil {
+		return fmt.Errorf("platform: find SendInput: %w", err)
+	}
 	events := buildPasteInputs()
-	sent, _, err := procSendInput.Call(
+	sent, _, err := syscall.SyscallN(
+		procSendInput.Addr(),
 		uintptr(len(events)),
 		uintptr(unsafe.Pointer(&events[0])),
 		unsafe.Sizeof(events[0]),
 	)
+	runtime.KeepAlive(&events)
 	if sent != uintptr(len(events)) {
 		return fmt.Errorf("platform: SendInput sent %d/%d events: %w", sent, len(events), err)
 	}

@@ -42,12 +42,10 @@ func WithLaunchAtLoginFunc(fn func(cx *core.Scope, on bool)) AppOption {
 }
 
 type hotKeyRegistration struct {
-	scope     *core.Scope
-	handle    *desktop.HotKey
-	key       string
-	fallback  string
-	persist   bool
-	keepError bool
+	scope   *core.Scope
+	handle  *desktop.HotKey
+	key     string
+	persist bool
 }
 
 type settingsState struct {
@@ -95,7 +93,7 @@ func (a *App) initSettings(cx *core.Scope) {
 	a.settings = st
 
 	a.bindHotKeyEffect(cx)
-	a.registerHotKey(prefs.HotKey, "", false, false)
+	a.registerHotKey(prefs.HotKey, false)
 
 	// On first run (no persisted settings), seed the login-item toggle from the OS.
 	if !found && a.launchAtLoginFn == nil {
@@ -122,20 +120,33 @@ func (a *App) bindHotKeyEffect(cx *core.Scope) {
 		case core.HotKeyPending:
 			return
 		case core.HotKeyRegistered:
+			// Promote the newly registered candidate scope and dispose the old one.
+			if st.hotKeyScope != nil && st.hotKeyScope != reg.scope {
+				st.hotKeyScope.Dispose()
+			}
+			st.hotKeyScope = reg.scope
+			a.hotKey = reg.handle
 			st.activeHotKey.Set(reg.key)
 			if reg.persist {
 				reg.persist = false
 				cur := st.prefs.GetUntracked()
 				cur.HotKey = reg.key
+				if err := a.persistSettings(cur); err != nil {
+					st.hotkeyError.Set(err.Error())
+					st.hotkeyStatus.Set("")
+					return
+				}
 				st.prefs.Set(cur)
 				st.hotkeyDraft.Set(reg.key)
 				st.hotkeyStatus.Set(locales.SettingsHotkeySaved(cx, a.formatKeyLabel(cx, reg.key)))
-				a.persistSettings(cur)
 			}
-			if !reg.keepError {
-				st.hotkeyError.Set("")
-			}
+			st.hotkeyError.Set("")
 		case core.HotKeyTaken, core.HotKeyUnsupported:
+			// Keep the previous working hotkey scope alive; only dispose the failed candidate.
+			if reg.scope != nil && reg.scope != st.hotKeyScope {
+				reg.scope.Dispose()
+				reg.scope = nil
+			}
 			label := a.formatKeyLabel(cx, reg.key)
 			if state == core.HotKeyTaken {
 				st.hotkeyError.Set(locales.SettingsHotkeyTaken(cx, label))
@@ -143,61 +154,48 @@ func (a *App) bindHotKeyEffect(cx *core.Scope) {
 				st.hotkeyError.Set(locales.SettingsHotkeyUnsupported(cx, label))
 			}
 			st.hotkeyStatus.Set("")
-			if reg.fallback != "" && reg.fallback != reg.key {
-				fb := reg.fallback
-				reg.fallback = ""
-				cx.Post(func() {
-					a.registerHotKey(fb, "", false, true)
-				})
-			}
 		}
 	})
 }
 
-func (a *App) registerHotKey(key, fallback string, persist, keepError bool) {
+func (a *App) registerHotKey(key string, persist bool) {
 	if a.root == nil || a.settings == nil {
 		return
 	}
 	st := a.settings
-	if st.hotKeyScope != nil {
-		st.hotKeyScope.Dispose()
-		st.hotKeyScope = nil
-	}
 	a.root.Run(func() {
+		// Register in a fresh child scope FIRST so any existing working hotkey
+		// remains active if the candidate is taken or unsupported.
 		child := a.root.Child()
-		st.hotKeyScope = child
 		child.Run(func() {
 			hk := desktop.RegisterHotKey(child, key, a.toggleMainPanel)
-			a.hotKey = hk
 			st.hotKeyReg.Set(&hotKeyRegistration{
-				scope:     child,
-				handle:    hk,
-				key:       key,
-				fallback:  fallback,
-				persist:   persist,
-				keepError: keepError,
+				scope:   child,
+				handle:  hk,
+				key:     key,
+				persist: persist,
 			})
 		})
 	})
 }
 
 // OpenSettings opens the single-instance Settings window, or shows and focuses
-// it if it is already open.
+// it if it is already open (preserving any unsaved drafts).
 func (a *App) OpenSettings() {
 	if a.root == nil || a.settings == nil {
 		return
 	}
 	st := a.settings
-	cur := st.prefs.GetUntracked()
-	st.hotkeyDraft.Set(st.activeHotKey.GetUntracked())
-	st.maxItemsDraft.Set(strconv.Itoa(cur.MaxItems))
-	st.maxDaysDraft.Set(strconv.Itoa(cur.MaxDays))
-
 	if st.window != nil && !st.window.Closed() {
 		st.window.Show()
 		st.window.Focus()
 		return
 	}
+
+	cur := st.prefs.GetUntracked()
+	st.hotkeyDraft.Set(st.activeHotKey.GetUntracked())
+	st.maxItemsDraft.Set(strconv.Itoa(cur.MaxItems))
+	st.maxDaysDraft.Set(strconv.Itoa(cur.MaxDays))
 
 	win := desktop.OpenWindow(a.root, desktop.WindowOptions{
 		Title:  locales.SettingsTitle(a.root),
@@ -237,7 +235,7 @@ func (a *App) applyHotKey(cx *core.Scope, raw string) {
 	}
 	st.hotkeyError.Set("")
 	st.hotkeyStatus.Set("")
-	a.registerHotKey(normalized, prev, true, false)
+	a.registerHotKey(normalized, true)
 }
 
 func (a *App) resetHotKey(cx *core.Scope) {
@@ -274,13 +272,18 @@ func (a *App) saveRetention(cx *core.Scope) {
 			return
 		}
 		a.refresh(false)
+		a.scheduleSync()
+	}
+	if err := a.persistSettings(cur); err != nil {
+		st.retError.Set(err.Error())
+		st.retStatus.Set("")
+		return
 	}
 	st.prefs.Set(cur)
 	st.maxItemsDraft.Set(strconv.Itoa(maxItems))
 	st.maxDaysDraft.Set(strconv.Itoa(maxDays))
 	st.retError.Set("")
 	st.retStatus.Set(locales.SettingsRetentionSaved(cx))
-	a.persistSettings(cur)
 }
 
 func (a *App) setLaunchAtLogin(cx *core.Scope, on bool) {
@@ -290,20 +293,24 @@ func (a *App) setLaunchAtLogin(cx *core.Scope, on bool) {
 	st := a.settings
 	cur := st.prefs.GetUntracked()
 	cur.LaunchAtLogin = on
+	if err := a.persistSettings(cur); err != nil {
+		st.retError.Set(err.Error())
+		st.retStatus.Set("")
+		return
+	}
 	st.prefs.Set(cur)
 	if a.launchAtLoginFn != nil {
 		a.launchAtLoginFn(cx, on)
 	} else {
 		desktop.SetLaunchAtLogin(cx, on)
 	}
-	a.persistSettings(cur)
 }
 
-func (a *App) persistSettings(s clip.Settings) {
+func (a *App) persistSettings(s clip.Settings) error {
 	if a.settingsStore == nil {
-		return
+		return nil
 	}
-	_ = a.settingsStore.SaveSettings(context.Background(), s)
+	return a.settingsStore.SaveSettings(context.Background(), s)
 }
 
 func (a *App) activeHotKeyLabel(cx *core.Scope) string {

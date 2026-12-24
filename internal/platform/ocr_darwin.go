@@ -101,6 +101,8 @@ func (darwinOCR) Recognize(ctx context.Context, imageData []byte) (string, error
 		nsDataClass := objc.GetClass("NSData")
 		nsDictClass := objc.GetClass("NSDictionary")
 		nsArrayClass := objc.GetClass("NSArray")
+		nsMutableArrayClass := objc.GetClass("NSMutableArray")
+		nsStringClass := objc.GetClass("NSString")
 		handlerClass := objc.GetClass("VNImageRequestHandler")
 		reqClass := objc.GetClass("VNRecognizeTextRequest")
 		if nsDataClass == 0 || nsDictClass == 0 || nsArrayClass == 0 || handlerClass == 0 || reqClass == 0 {
@@ -113,10 +115,16 @@ func (darwinOCR) Recognize(ctx context.Context, imageData []byte) (string, error
 		selRelease := objc.RegisterName("release")
 		selDataWithBytesLen := objc.RegisterName("dataWithBytes:length:")
 		selDictionary := objc.RegisterName("dictionary")
+		selArray := objc.RegisterName("array")
+		selAddObject := objc.RegisterName("addObject:")
 		selArrayWithObject := objc.RegisterName("arrayWithObject:")
+		selStringWithUTF8 := objc.RegisterName("stringWithUTF8String:")
 		selInitWithDataOpts := objc.RegisterName("initWithData:options:")
+		selRespondsToSel := objc.RegisterName("respondsToSelector:")
 		selSetRecLevel := objc.RegisterName("setRecognitionLevel:")
 		selSetLangCorr := objc.RegisterName("setUsesLanguageCorrection:")
+		selSetAutoDetectLang := objc.RegisterName("setAutomaticallyDetectsLanguage:")
+		selSetRecLangs := objc.RegisterName("setRecognitionLanguages:")
 		selPerformReqsErr := objc.RegisterName("performRequests:error:")
 		selResults := objc.RegisterName("results")
 		selCount := objc.RegisterName("count")
@@ -165,6 +173,28 @@ func (darwinOCR) Recognize(ctx context.Context, imageData []byte) (string, error
 
 		req.Send(selSetRecLevel, vnRequestTextRecognitionLevelAccurate)
 		req.Send(selSetLangCorr, true)
+		// Enable automatic language detection on macOS 13+ and configure
+		// zh-Hans + en-US as explicit recognition languages for offline CJK/Latin OCR.
+		if selRespondsToSel != 0 {
+			if selSetRecLangs != 0 && nsMutableArrayClass != 0 && nsStringClass != 0 &&
+				selArray != 0 && selAddObject != 0 && selStringWithUTF8 != 0 &&
+				objc.Send[bool](req, selRespondsToSel, selSetRecLangs) {
+				langs := objc.ID(nsMutableArrayClass).Send(selArray)
+				if langs != 0 {
+					for _, raw := range [][]byte{[]byte("zh-Hans\x00"), []byte("en-US\x00")} {
+						nsLang := objc.ID(nsStringClass).Send(selStringWithUTF8, unsafe.Pointer(&raw[0]))
+						runtime.KeepAlive(raw)
+						if nsLang != 0 {
+							langs.Send(selAddObject, nsLang)
+						}
+					}
+					req.Send(selSetRecLangs, langs)
+				}
+			}
+			if selSetAutoDetectLang != 0 && objc.Send[bool](req, selRespondsToSel, selSetAutoDetectLang) {
+				req.Send(selSetAutoDetectLang, true)
+			}
+		}
 
 		requests := objc.ID(nsArrayClass).Send(selArrayWithObject, req)
 		if requests == 0 {

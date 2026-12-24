@@ -3,10 +3,12 @@ package ui
 import (
 	"context"
 	"encoding/binary"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 
 	"gopaste/internal/domain/clip"
 )
@@ -220,23 +222,50 @@ func (w *clipboardWatcher) poll() {
 	})
 }
 
+func (w *clipboardWatcher) frontmostSource() string {
+	if w.cx == nil || w.cx.Disposed() {
+		return ""
+	}
+	return core.Untracked(w.cx, func() string {
+		if !desktop.CanReadFrontmostApp(w.cx) {
+			return ""
+		}
+		front := desktop.FrontmostApp(w.cx)
+		if front.Name == "" {
+			return ""
+		}
+		if selfID := core.App().ID; selfID != "" && front.ID == selfID {
+			return ""
+		}
+		return front.Name
+	})
+}
+
 func (w *clipboardWatcher) readAndEmitContent(seenCount int64, finish func()) {
 	w.cx.ReadClipboardFiles(func(uris []string) {
 		if w.aborted() {
 			finish()
 			return
 		}
+		source := w.frontmostSource()
 		var fileInputs []clip.CaptureInput
 		for _, raw := range uris {
 			f, err := core.FileFromURL(raw)
 			if err != nil || f.Path == "" {
 				continue
 			}
+			size := f.Size
+			if size <= 0 {
+				if info, err := os.Stat(f.Path); err == nil && !info.IsDir() {
+					size = info.Size()
+				}
+			}
 			fileInputs = append(fileInputs, clip.CaptureInput{
 				Kind:     clip.ClassifyFilePath(f.Path),
 				FilePath: f.Path,
 				FileName: f.Name,
-				FileSize: f.Size,
+				FileSize: size,
+				Source:   source,
 			})
 		}
 		if len(fileInputs) > 0 {
@@ -249,18 +278,18 @@ func (w *clipboardWatcher) readAndEmitContent(seenCount int64, finish func()) {
 			})
 			return
 		}
-		w.readAndEmitImageOrText(seenCount, finish)
+		w.readAndEmitImageOrText(seenCount, source, finish)
 	})
 }
 
-func (w *clipboardWatcher) readAndEmitImageOrText(seenCount int64, finish func()) {
+func (w *clipboardWatcher) readAndEmitImageOrText(seenCount int64, source string, finish func()) {
 	w.cx.HasClipboardImage(func(hasImage bool) {
 		if w.aborted() {
 			finish()
 			return
 		}
 		if !hasImage {
-			w.readAndEmitText(seenCount, finish)
+			w.readAndEmitText(seenCount, source, finish)
 			return
 		}
 		w.cx.ReadClipboardImage(func(img core.ClipboardImage, ok bool, err error) {
@@ -269,7 +298,7 @@ func (w *clipboardWatcher) readAndEmitImageOrText(seenCount int64, finish func()
 				return
 			}
 			if err != nil || !ok || len(img.PNG) == 0 {
-				w.readAndEmitText(seenCount, finish)
+				w.readAndEmitText(seenCount, source, finish)
 				return
 			}
 			data := img.PNG
@@ -278,6 +307,7 @@ func (w *clipboardWatcher) readAndEmitImageOrText(seenCount int64, finish func()
 					w.onCapture(clip.CaptureInput{
 						Kind:      clip.KindImage,
 						ImageData: data,
+						Source:    source,
 					})
 				}
 			})
@@ -285,7 +315,7 @@ func (w *clipboardWatcher) readAndEmitImageOrText(seenCount int64, finish func()
 	})
 }
 
-func (w *clipboardWatcher) readAndEmitText(seenCount int64, finish func()) {
+func (w *clipboardWatcher) readAndEmitText(seenCount int64, source string, finish func()) {
 	w.cx.ReadClipboard(func(text string) {
 		if w.aborted() {
 			finish()
@@ -294,8 +324,9 @@ func (w *clipboardWatcher) readAndEmitText(seenCount int64, finish func()) {
 		w.commitIfUnchanged(seenCount, finish, func() {
 			if w.onCapture != nil {
 				w.onCapture(clip.CaptureInput{
-					Kind: clip.KindText,
-					Text: text,
+					Kind:   clip.KindText,
+					Text:   text,
+					Source: source,
 				})
 			}
 		})

@@ -272,3 +272,21 @@ func TestSettingsLaunchAtLoginSwitchPersistsAndInvokesPlatform(t *testing.T) {
 		}
 	})
 }
+
+func TestOpenSettingsPreservesUnsavedDrafts(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
+	win := openSettingsFromTray(t, app)
+	replaceField(win, "id:settings-hotkey-input", "ctrl+shift+p")
+	replaceField(win, "id:settings-max-items", "77")
+
+	// Reopening the already-open Settings window must NOT overwrite unsaved drafts.
+	win2 := openSettingsFromTray(t, app)
+	if got := win2.Find("id:settings-hotkey-input").Text; got != "ctrl+shift+p" {
+		t.Fatalf("hotkey draft overwritten on reopen: got %q, want ctrl+shift+p", got)
+	}
+	if got := win2.Find("id:settings-max-items").Text; got != "77" {
+		t.Fatalf("max-items draft overwritten on reopen: got %q, want 77", got)
+	}
+}

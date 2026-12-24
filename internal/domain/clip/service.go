@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -111,11 +110,6 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 		if fileName == "" {
 			fileName = filepath.Base(filePath)
 		}
-		if fileSize <= 0 {
-			if info, err := os.Stat(filePath); err == nil && !info.IsDir() {
-				fileSize = info.Size()
-			}
-		}
 		hashData = []byte(filePath)
 	default:
 		return Clip{}, false, fmt.Errorf("clip: unsupported kind %q", kind)
@@ -143,6 +137,9 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 		existing.UpdatedAt = now
 		if err := s.store.Save(ctx, existing); err != nil {
 			return Clip{}, false, err
+		}
+		if ts, ok := s.store.(TombstoneStore); ok {
+			_ = ts.DeleteTombstone(ctx, hash)
 		}
 		return existing, true, nil
 	}
@@ -176,6 +173,9 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 	}
 	if err := s.store.Save(ctx, c); err != nil {
 		return Clip{}, false, err
+	}
+	if ts, ok := s.store.(TombstoneStore); ok {
+		_ = ts.DeleteTombstone(ctx, hash)
 	}
 	if _, err := s.store.Prune(ctx, s.currentPolicy(), now); err != nil {
 		return c, true, err
@@ -226,14 +226,68 @@ func (s *Service) TogglePin(ctx context.Context, id string) (Clip, error) {
 	return c, nil
 }
 
-// Delete removes a single Clip by ID.
+type timedDeleter interface {
+	DeleteAt(ctx context.Context, id string, deletedAt time.Time) error
+}
+
+type timedClearer interface {
+	ClearUnpinnedAt(ctx context.Context, deletedAt time.Time) (int, error)
+}
+
+// Delete removes a single Clip by ID and records a deletion tombstone when
+// supported by the underlying Store.
 func (s *Service) Delete(ctx context.Context, id string) error {
-	return s.store.Delete(ctx, id)
+	now := s.now().UTC()
+	if td, ok := s.store.(timedDeleter); ok {
+		return td.DeleteAt(ctx, id, now)
+	}
+	var hash string
+	if _, ok := s.store.(TombstoneStore); ok {
+		if c, err := s.store.Get(ctx, id); err == nil {
+			hash = c.Hash
+		}
+	}
+	if err := s.store.Delete(ctx, id); err != nil {
+		return err
+	}
+	if hash != "" {
+		if ts, ok := s.store.(TombstoneStore); ok {
+			return ts.PutTombstones(ctx, map[string]time.Time{hash: now})
+		}
+	}
+	return nil
 }
 
 // Clear deletes all non-pinned Clips while keeping Pinned Clips intact.
 func (s *Service) Clear(ctx context.Context) (int, error) {
-	return s.store.ClearUnpinned(ctx)
+	now := s.now().UTC()
+	if tc, ok := s.store.(timedClearer); ok {
+		return tc.ClearUnpinnedAt(ctx, now)
+	}
+	var hashes []string
+	if _, ok := s.store.(TombstoneStore); ok {
+		if list, err := s.store.List(ctx, Filter{}); err == nil {
+			for _, c := range list {
+				if !c.Pinned && c.Hash != "" {
+					hashes = append(hashes, c.Hash)
+				}
+			}
+		}
+	}
+	removed, err := s.store.ClearUnpinned(ctx)
+	if err != nil {
+		return removed, err
+	}
+	if len(hashes) > 0 {
+		if ts, ok := s.store.(TombstoneStore); ok {
+			batch := make(map[string]time.Time, len(hashes))
+			for _, h := range hashes {
+				batch[h] = now
+			}
+			_ = ts.PutTombstones(ctx, batch)
+		}
+	}
+	return removed, nil
 }
 
 // UpdateOCR stores recognized OCRText for an existing Clip.
@@ -255,12 +309,17 @@ func (s *Service) ReadImage(c Clip) ([]byte, error) {
 		return nil, ErrNotConfigured
 	}
 	if c.Kind != KindImage {
-		return nil, fmt.Errorf("clip: OCR requires image clip, got %q", c.Kind)
+		return nil, fmt.Errorf("clip: image clip required, got %q", c.Kind)
 	}
 	if c.MediaPath == "" {
 		return nil, errors.New("clip: image clip has no media path")
 	}
 	return s.media.ReadMedia(c.MediaPath)
+}
+
+// HasOCR reports whether an OCR adapter is configured on the Service.
+func (s *Service) HasOCR() bool {
+	return s != nil && s.ocr != nil
 }
 
 // Get retrieves a single Clip by ID.
@@ -276,10 +335,19 @@ func (s *Service) Get(ctx context.Context, id string) (Clip, error) {
 // existing OCRText when recognition fails and returns ErrNotFound if the Clip
 // was deleted concurrently.
 func (s *Service) RecognizeOCR(ctx context.Context, id string) (Clip, error) {
+	return s.RecognizeOCRWith(ctx, id, s.ocr)
+}
+
+// RecognizeOCRWith performs offline OCR using the provided adapter (falling
+// back to the Service's default adapter when ocr is nil).
+func (s *Service) RecognizeOCRWith(ctx context.Context, id string, ocr OCR) (Clip, error) {
 	if s.store == nil {
 		return Clip{}, errors.New("clip: store is nil")
 	}
-	if s.ocr == nil {
+	if ocr == nil {
+		ocr = s.ocr
+	}
+	if ocr == nil {
 		return Clip{}, ErrNotConfigured
 	}
 	c, err := s.store.Get(ctx, id)
@@ -290,7 +358,7 @@ func (s *Service) RecognizeOCR(ctx context.Context, id string) (Clip, error) {
 	if err != nil {
 		return Clip{}, err
 	}
-	text, err := s.ocr.Recognize(ctx, data)
+	text, err := ocr.Recognize(ctx, data)
 	if err != nil {
 		return Clip{}, err
 	}

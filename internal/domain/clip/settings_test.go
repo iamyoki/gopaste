@@ -33,6 +33,20 @@ func TestSettingsValidateAndNormalizeHotKey(t *testing.T) {
 	if got := NormalizeHotKey("  Ctrl + Shift + K  "); got != "ctrl+shift+k" {
 		t.Fatalf("NormalizeHotKey = %q, want ctrl+shift+k", got)
 	}
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"Control+Option+K", "ctrl+alt+k"},
+		{"Shift+Command+Ctrl+V", "ctrl+shift+cmd+v"},
+		{"ctrl+control+shift+v", "ctrl+shift+v"},
+		{"Option+Command+Space", "alt+cmd+space"},
+		{"v+ctrl", "ctrl+v"},
+	} {
+		if got := NormalizeHotKey(tc.in); got != tc.want {
+			t.Fatalf("NormalizeHotKey(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
 
 	cases := []struct {
 		name    string
@@ -41,6 +55,9 @@ func TestSettingsValidateAndNormalizeHotKey(t *testing.T) {
 	}{
 		{name: "valid alt+v", s: Settings{HotKey: "alt+v", MaxItems: 50, MaxDays: 7}},
 		{name: "valid single-mod normalized", s: Settings{HotKey: "Ctrl+Shift+V", MaxItems: 1, MaxDays: 1}},
+		{name: "valid alias", s: Settings{HotKey: "Option+K", MaxItems: 50, MaxDays: 7}},
+		{name: "bare key rejected", s: Settings{HotKey: "v", MaxItems: 50, MaxDays: 7}, wantErr: true},
+		{name: "two non-modifiers rejected", s: Settings{HotKey: "a+b", MaxItems: 50, MaxDays: 7}, wantErr: true},
 		{name: "empty hotkey", s: Settings{HotKey: "   ", MaxItems: 50, MaxDays: 7}, wantErr: true},
 		{name: "trailing plus", s: Settings{HotKey: "alt+", MaxItems: 50, MaxDays: 7}, wantErr: true},
 		{name: "modifier only", s: Settings{HotKey: "ctrl+alt", MaxItems: 50, MaxDays: 7}, wantErr: true},
@@ -124,5 +141,20 @@ func TestServiceUpdatePolicyImmediatelyPrunesUnpinned(t *testing.T) {
 	// Invalid policy is rejected without changing behavior.
 	if _, err := svc.UpdatePolicy(ctx, RetentionPolicy{MaxItems: 0, MaxAge: 24 * time.Hour}); err == nil {
 		t.Fatal("expected error for invalid retention policy")
+	}
+}
+
+func TestSettingsEncryptionEnabledDefaultsTrue(t *testing.T) {
+	var s Settings
+	if !s.IsEncryptionEnabled() {
+		t.Fatal("expected unset EncryptionEnabled to default to true")
+	}
+	s.SetEncryptionEnabled(false)
+	if s.IsEncryptionEnabled() {
+		t.Fatal("expected explicit false EncryptionEnabled to return false")
+	}
+	s.SetEncryptionEnabled(true)
+	if !s.IsEncryptionEnabled() {
+		t.Fatal("expected explicit true EncryptionEnabled to return true")
 	}
 }

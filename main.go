@@ -3,6 +3,8 @@ package main
 
 import (
 	"context"
+	"os"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
@@ -13,6 +15,20 @@ import (
 	"gopaste/internal/sync/github"
 	"gopaste/internal/ui"
 )
+
+// GitHubClientID may be injected at build time via:
+//
+//	-ldflags "-X main.GitHubClientID=..."
+//
+// When unset, GOPASTE_GITHUB_CLIENT_ID is read from the environment.
+var GitHubClientID string
+
+func resolvedGitHubClientID() string {
+	if id := strings.TrimSpace(GitHubClientID); id != "" {
+		return id
+	}
+	return strings.TrimSpace(os.Getenv("GOPASTE_GITHUB_CLIENT_ID"))
+}
 
 func main() {
 	nsgo.Run(App, nsgo.StartHidden(), nsgo.HideDock())
@@ -53,7 +69,9 @@ func appWithAdapters(dataDir string, paster clip.Paster, ocr clip.OCR) func(*cor
 
 		cb := ui.NewClipboard(cx)
 		secrets := ui.NewScopeSecrets(cx)
-		syncer := github.NewSyncerWithConfig(secrets, store, github.Config{})
+		syncer := github.NewSyncerWithConfig(secrets, store, github.Config{
+			ClientID: resolvedGitHubClientID(),
+		})
 		svc := clip.NewService(clip.ServiceOptions{
 			Store:     store,
 			Clipboard: cb,

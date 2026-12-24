@@ -51,3 +51,10 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 		t.Fatal("expected distinct salt/nonce for repeated encryptions")
 	}
 }
+
+func TestDecryptRejectsExcessiveIterations(t *testing.T) {
+	tampered := []byte(`{"v":1,"enc":true,"alg":"AES-256-GCM","kdf":"PBKDF2-SHA256","iter":1000001,"salt":"AQID","nonce":"AQIDBAUGBwgJCgsM","ciphertext":"AQID"}`)
+	if _, err := Decrypt(tampered, "passphrase"); !errors.Is(err, ErrDecryptionFailed) {
+		t.Fatalf("Decrypt with excessive iter err = %v, want ErrDecryptionFailed", err)
+	}
+}

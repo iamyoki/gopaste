@@ -62,12 +62,10 @@ settingsRetentionInvalid: Max items and max days must be positive whole numbers.
 settingsSectionSystem: System
 settingsLaunchAtLoginLabel: Launch at login
 settingsLaunchAtLoginDetail: Start GoPaste quietly in the tray when you sign in.
-actionCopy: Copy
-actionPaste: Paste
-actionAlwaysOnTop: Keep on top
 accessibilityDeniedBanner: Accessibility permission is required for Auto-Paste. Content was copied.
 accessibilityOpenSettings: Open Settings
 accessibilityDismiss: Dismiss
+pasteErrorPrefix: "Auto-Paste failed: {error}"
 syncSectionTitle: GitHub Sync
 syncSectionFooter: Syncs Text, Link, and Image Clips (up to 10 MiB each) as a compacted single-commit Sync Snapshot in a private repository. Tokens and passphrases stay in the OS keychain.
 syncStatusLabel: Status
@@ -85,6 +83,7 @@ syncPassphraseLabel: Encryption passphrase
 syncPassphrasePlaceholder: Enter passphrase
 syncPassphraseSave: Save
 syncPassphraseSaved: Passphrase saved to keychain.
+syncPassphraseConfigured: A passphrase is saved in the keychain.
 syncPassphraseRequired: Enter an encryption passphrase or turn off encryption before syncing.
 syncLastSynced: Sync Snapshot up to date.
 syncErrorPrefix: "Sync error: {error}"
@@ -92,12 +91,13 @@ syncErrorPublicRepo: Sync repository must be private to protect Clip History.
 syncErrorDecrypt: Could not decrypt Sync Snapshot. Check your encryption passphrase.
 syncErrorAccessDenied: GitHub authorization was denied.
 syncErrorExpired: Device code expired. Try connecting again.
-syncErrorNotConfigured: GitHub OAuth Client ID is not configured.
+syncErrorNotConfigured: GitHub OAuth Client ID is not configured (set GOPASTE_GITHUB_CLIENT_ID or build with ldflags).
 actionUploadSource: Upload Source File
 uploadSucceeded: Source file uploaded to private repository.
 uploadTooLarge: File exceeds the 25 MiB manual upload limit.
 uploadNotConnected: Connect GitHub in Settings before uploading source files.
 uploadFailed: "Upload failed: {error}"
+clipCountOne: "1 clip"
 clipCount: "{count} clips"
 moreActions: More
 toggleSidebar: Toggle sidebar

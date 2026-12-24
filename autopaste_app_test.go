@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -239,5 +240,30 @@ func TestAutoPasteAccessibilityDeniedDegradesGracefully(t *testing.T) {
 	panel.Press("id:dismiss-accessibility-banner")
 	if panel.Exists("id:accessibility-banner") {
 		t.Fatal("expected accessibility banner to hide after dismiss")
+	}
+}
+
+func TestAutoPasteNonAccessibilityErrorShowsBanner(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	paster := &fakePaster{err: errors.New("SendInput denied by UIPI")}
+	app := nsgotest.StartApp(t, appWithPaster(t.TempDir(), paster), desktopEnv(core.OSWindows))
+
+	simulateCopy(app, "elevated-target")
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+
+	panel.Key("enter")
+	app.Advance(60 * time.Millisecond)
+	app.WaitUntil(time.Second, func() bool { return paster.calls.Load() == 1 })
+
+	app.HotKey("alt+v")
+	panel = app.Surface("id:main-panel")
+	if !panel.Exists("id:paste-error-banner") {
+		t.Fatal("expected non-accessibility paste error banner to appear")
+	}
+	panel.Press("id:dismiss-paste-error-banner")
+	if panel.Exists("id:paste-error-banner") {
+		t.Fatal("expected paste error banner hidden after dismiss")
 	}
 }

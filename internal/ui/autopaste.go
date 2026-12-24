@@ -24,13 +24,6 @@ func WithPaster(p clip.Paster) AppOption {
 	}
 }
 
-// WithAlwaysOnTop sets the initial "keep on top" state of the main panel.
-func WithAlwaysOnTop(on bool) AppOption {
-	return func(a *App) {
-		a.initialAlwaysOnTop = on
-	}
-}
-
 func (a *App) copyClip(id string) {
 	if a.svc == nil || id == "" {
 		return
@@ -76,11 +69,27 @@ func (a *App) pasteClip(id string) {
 						if a.accessibilityDenied != nil {
 							a.accessibilityDenied.Set(true)
 						}
+						if a.pasteError != nil {
+							a.pasteError.Set("")
+						}
 					})
-				} else if err == nil {
+				} else if err != nil {
+					if errors.Is(err, context.Canceled) {
+						return
+					}
+					msg := err.Error()
+					root.Post(func() {
+						if a.pasteError != nil {
+							a.pasteError.Set(locales.PasteErrorPrefix(root, msg))
+						}
+					})
+				} else {
 					root.Post(func() {
 						if a.accessibilityDenied != nil && a.accessibilityDenied.GetUntracked() {
 							a.accessibilityDenied.Set(false)
+						}
+						if a.pasteError != nil && a.pasteError.GetUntracked() != "" {
+							a.pasteError.Set("")
 						}
 					})
 				}
@@ -96,96 +105,104 @@ func (a *App) pasteSelected() {
 	}
 }
 
-func (a *App) autoPasteFooterActions(cx *core.Scope) core.Node {
-	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-		Children: []core.Node{
-			ui.IconButton{
-				TestID:    "always-on-top-btn",
-				Icon:      lucide.ArrowUpToLine,
-				LabelFunc: func() string { return locales.ActionAlwaysOnTop(cx) },
-				Tooltip:   func() string { return locales.ActionAlwaysOnTop(cx) },
-				Size:      26,
-				IconSize:  14,
-				Selected:  a.alwaysOnTop.Get,
-				OnPress: func() {
-					a.alwaysOnTop.Set(!a.alwaysOnTop.GetUntracked())
-				},
-			},
-			ui.Button{
-				TestID:   "copy-btn",
-				TextFunc: func() string { return locales.ActionCopy(cx) },
-				Icon:     lucide.Copy,
-				Variant:  ui.ButtonOutline,
-				Size:     ui.SizeSmall,
-				Shortcut: "shift+enter",
-				OnPress:  a.copySelected,
-			},
-			ui.Button{
-				TestID:   "paste-btn",
-				TextFunc: func() string { return locales.ActionPaste(cx) },
-				Icon:     lucide.ClipboardPaste,
-				Variant:  ui.ButtonPrimary,
-				Size:     ui.SizeSmall,
-				Shortcut: "enter",
-				OnPress:  a.pasteSelected,
-			},
-		},
-	}
-}
-
 func (a *App) accessibilityBanner(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
-	return core.Show{
-		When: a.accessibilityDenied.Get,
-		Then: func(cx *core.Scope) core.Node {
-			return core.View{
-				TestID: "accessibility-banner",
-				Style: core.Style{
-					Direction:    core.Row,
-					AlignItems:   core.AlignCenter,
-					Gap:          8,
-					Padding:      core.Symmetric(8, 10),
-					CornerRadius: 8,
-					BorderWidth:  1,
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{
-						Background:  colors.Inset(),
-						BorderColor: colors.Warn(),
+	return core.View{
+		Style: core.Style{FlexShrink: core.NoShrink},
+		Children: []core.Node{
+			core.Show{
+				When: a.accessibilityDenied.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						TestID: "accessibility-banner",
+						Style: core.Style{
+							Direction:    core.Row,
+							AlignItems:   core.AlignCenter,
+							Gap:          8,
+							Margin:       core.Symmetric(8, 12),
+							Padding:      core.Symmetric(8, 10),
+							CornerRadius: 8,
+							BorderWidth:  1,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Background:  colors.Inset(),
+								BorderColor: colors.Warn(),
+							}
+						},
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: func() string { return locales.AccessibilityDeniedBanner(cx) },
+								Style:       core.Style{FlexGrow: 1, FontSize: 12},
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+							},
+							ui.Button{
+								TestID:   "open-accessibility-settings",
+								TextFunc: func() string { return locales.AccessibilityOpenSettings(cx) },
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
+								OnPress: func() {
+									cx.OpenPermissionSettings(core.PermissionAccessibility, func(opened bool) {
+										if !opened {
+											cx.OpenURL(platform.AccessibilitySettingsURL, nil)
+										}
+									})
+								},
+							},
+							ui.IconButton{
+								TestID:    "dismiss-accessibility-banner",
+								Icon:      lucide.X,
+								LabelFunc: func() string { return locales.AccessibilityDismiss(cx) },
+								Size:      22,
+								IconSize:  12,
+								OnPress: func() {
+									a.accessibilityDenied.Set(false)
+								},
+							},
+						},
 					}
 				},
-				Children: []core.Node{
-					core.Text{
-						ContentFunc: func() string { return locales.AccessibilityDeniedBanner(cx) },
-						Style:       core.Style{FlexGrow: 1, FontSize: 12},
-						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
-					},
-					ui.Button{
-						TestID:   "open-accessibility-settings",
-						TextFunc: func() string { return locales.AccessibilityOpenSettings(cx) },
-						Variant:  ui.ButtonOutline,
-						Size:     ui.SizeSmall,
-						OnPress: func() {
-							cx.OpenPermissionSettings(core.PermissionAccessibility, func(opened bool) {
-								if !opened {
-									cx.OpenURL(platform.AccessibilitySettingsURL, nil)
-								}
-							})
+			},
+			core.Show{
+				When: func() bool { return !a.accessibilityDenied.Get() && a.pasteError.Get() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						TestID: "paste-error-banner",
+						Style: core.Style{
+							Direction:    core.Row,
+							AlignItems:   core.AlignCenter,
+							Gap:          8,
+							Margin:       core.Symmetric(8, 12),
+							Padding:      core.Symmetric(8, 10),
+							CornerRadius: 8,
+							BorderWidth:  1,
 						},
-					},
-					ui.IconButton{
-						TestID:    "dismiss-accessibility-banner",
-						Icon:      lucide.X,
-						LabelFunc: func() string { return locales.AccessibilityDismiss(cx) },
-						Size:      22,
-						IconSize:  12,
-						OnPress: func() {
-							a.accessibilityDenied.Set(false)
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Background:  colors.Inset(),
+								BorderColor: colors.Down(),
+							}
 						},
-					},
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: a.pasteError.Get,
+								Style:       core.Style{FlexGrow: 1, FontSize: 12},
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+							},
+							ui.IconButton{
+								TestID:    "dismiss-paste-error-banner",
+								Icon:      lucide.X,
+								LabelFunc: func() string { return locales.AccessibilityDismiss(cx) },
+								Size:      22,
+								IconSize:  12,
+								OnPress: func() {
+									a.pasteError.Set("")
+								},
+							},
+						},
+					}
 				},
-			}
+			},
 		},
 	}
 }

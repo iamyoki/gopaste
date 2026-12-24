@@ -1,7 +1,6 @@
 package bbolt
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +10,8 @@ import (
 	"strings"
 
 	bolt "go.etcd.io/bbolt"
+
+	"gopaste/internal/domain/clip"
 )
 
 const (
@@ -23,18 +24,7 @@ func (s *Store) mediaDir() string {
 }
 
 func mediaExtension(data []byte) string {
-	switch {
-	case bytes.HasPrefix(data, []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}):
-		return ".png"
-	case bytes.HasPrefix(data, []byte{0xff, 0xd8, 0xff}):
-		return ".jpg"
-	case bytes.HasPrefix(data, []byte("GIF87a")) || bytes.HasPrefix(data, []byte("GIF89a")):
-		return ".gif"
-	case len(data) >= 12 && bytes.Equal(data[0:4], []byte("RIFF")) && bytes.Equal(data[8:12], []byte("WEBP")):
-		return ".webp"
-	default:
-		return ".png"
-	}
+	return clip.SniffImageExtension(data)
 }
 
 func validateMediaHash(hash string) error {
@@ -84,6 +74,9 @@ func (s *Store) SaveMedia(hash string, data []byte) (string, error) {
 	if len(data) == 0 {
 		return "", errors.New("bbolt: media data is empty")
 	}
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
+
 	dir := s.mediaDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("bbolt: create media dir: %w", err)

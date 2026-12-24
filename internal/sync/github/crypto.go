@@ -13,13 +13,14 @@ import (
 )
 
 const (
-	envelopeVersion  = 1
-	envelopeAlg      = "AES-256-GCM"
-	envelopeKDF      = "PBKDF2-SHA256"
-	defaultKDFIters  = 100000
-	aesKeyLen        = 32
-	saltLen          = 16
-	gcmNonceLen      = 12
+	envelopeVersion = 1
+	envelopeAlg     = "AES-256-GCM"
+	envelopeKDF     = "PBKDF2-SHA256"
+	defaultKDFIters = 100000
+	maxKDFIters     = 1000000
+	aesKeyLen       = 32
+	saltLen         = 16
+	gcmNonceLen     = 12
 )
 
 var (
@@ -100,7 +101,7 @@ func Decrypt(data []byte, passphrase string) ([]byte, error) {
 	if err := json.Unmarshal(data, &env); err != nil {
 		return nil, fmt.Errorf("%w: invalid envelope", ErrDecryptionFailed)
 	}
-	if env.Version != envelopeVersion || !env.Encrypted || env.Alg != envelopeAlg || env.KDF != envelopeKDF || env.Iterations <= 0 {
+	if env.Version != envelopeVersion || !env.Encrypted || env.Alg != envelopeAlg || env.KDF != envelopeKDF || env.Iterations <= 0 || env.Iterations > maxKDFIters {
 		return nil, fmt.Errorf("%w: unsupported envelope format", ErrDecryptionFailed)
 	}
 	salt, err := base64.StdEncoding.DecodeString(env.Salt)
