@@ -70,9 +70,12 @@ func MergeSnapshot(
 		}
 		// Union Pinned so pinning on either device is never lost.
 		winner.Pinned = existing.Pinned || rc.Pinned
-		// Keep non-empty OCRText if winner lacks it.
+		// Keep non-empty OCRText and OCRBlocks if winner lacks them.
 		if winner.OCRText == "" && loser.OCRText != "" {
 			winner.OCRText = loser.OCRText
+		}
+		if len(winner.OCRBlocks) == 0 && len(loser.OCRBlocks) > 0 {
+			winner.OCRBlocks = append([]OCRBlock(nil), loser.OCRBlocks...)
 		}
 		// Prefer existing local MediaPath when available.
 		if existing.MediaPath != "" {

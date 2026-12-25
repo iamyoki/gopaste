@@ -46,6 +46,7 @@ type Clip struct {
 	MediaPath string
 	Source    string
 	OCRText   string
+	OCRBlocks []OCRBlock
 	Pinned    bool
 	CreatedAt time.Time
 	UpdatedAt time.Time

@@ -85,6 +85,16 @@ func (m *memMedia) ReadMedia(path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
+func (m *memMedia) FindMedia(hash string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := filepath.Join(m.dir, hash+".png")
+	if info, err := os.Stat(p); err == nil && !info.IsDir() {
+		return p, true
+	}
+	return "", false
+}
+
 // fakeGitHub implements the subset of GitHub REST / Git Data API used by Syncer.
 type fakeGitHub struct {
 	mu            sync.Mutex
@@ -103,9 +113,11 @@ type fakeGitHub struct {
 	lastTreeReq   fakeTreeRequest
 	lastCommitReq fakeCommit
 	lastRefPatch  fakeRefPatch
-	uploads       map[string][]byte
-	uploadCalls   int
-	omitLargeBody bool // simulate GitHub Contents API omitting content > 1 MiB
+	uploads         map[string][]byte
+	uploadCalls     int
+	blobCreateCalls int
+	contentGetCalls int
+	omitLargeBody   bool // simulate GitHub Contents API omitting content > 1 MiB
 }
 
 type fakeTreeEntry struct {
@@ -243,6 +255,7 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		sha := shaOf(raw)
 		f.blobs[sha] = raw
+		f.blobCreateCalls++
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"sha": sha})
 
@@ -340,6 +353,7 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ref": req.Ref, "object": map[string]any{"sha": req.SHA}})
 
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repoPrefix+"/contents/"):
+		f.contentGetCalls++
 		filePath := strings.TrimPrefix(r.URL.Path, repoPrefix+"/contents/")
 		if up, ok := f.uploads[filePath]; ok {
 			sha := shaOf(up)
@@ -1163,5 +1177,217 @@ func TestSyncerEncryptionTransitionsForceRewrite(t *testing.T) {
 	}
 	if len(pulled) != 1 || pulled[0].Text != "recovered" {
 		t.Fatalf("expected recovered clip after overwrite reset, got %+v", pulled)
+	}
+}
+
+func TestUnifiedSizeCaps10MiB(t *testing.T) {
+	if DefaultMaxAutoImageBytes != 10<<20 {
+		t.Fatalf("DefaultMaxAutoImageBytes = %d, want %d", DefaultMaxAutoImageBytes, 10<<20)
+	}
+	if DefaultMaxManualUploadBytes != 10<<20 {
+		t.Fatalf("DefaultMaxManualUploadBytes = %d, want %d", DefaultMaxManualUploadBytes, 10<<20)
+	}
+}
+
+func TestIncrementalPushReusesRemoteMediaBlobs(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		enc  bool
+	}{
+		{name: "plaintext", enc: false},
+		{name: "encrypted", enc: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fg := newFakeGitHub(t, "alice", "gopaste-sync")
+			fg.repoExists = true
+			fg.repoPrivate = true
+
+			sec := newMemSecrets()
+			_ = sec.Set(context.Background(), SecretTokenKey, "gho_inc")
+			if tc.enc {
+				_ = sec.Set(context.Background(), SecretPassphraseKey, "inc-pass")
+			}
+			media := newMemMedia(t)
+			s := NewSyncerWithConfig(sec, media, Config{
+				OAuthBaseURL: fg.server.URL,
+				APIBaseURL:   fg.server.URL,
+				ClientID:     "client-1",
+			})
+			s.SetEncryptionEnabled(tc.enc)
+
+			img1 := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("image-one")...)
+			img2 := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("image-two")...)
+			img3 := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("image-three")...)
+			h1 := clip.ComputeHash(clip.KindImage, img1)
+			h2 := clip.ComputeHash(clip.KindImage, img2)
+			h3 := clip.ComputeHash(clip.KindImage, img3)
+			p1, _ := media.SaveMedia(h1, img1)
+			p2, _ := media.SaveMedia(h2, img2)
+			p3, _ := media.SaveMedia(h3, img3)
+			now := time.Now().UTC().Truncate(time.Second)
+
+			clips := []clip.Clip{
+				{ID: "i1", Kind: clip.KindImage, Hash: h1, MediaPath: p1, CreatedAt: now, UpdatedAt: now},
+				{ID: "i2", Kind: clip.KindImage, Hash: h2, MediaPath: p2, CreatedAt: now, UpdatedAt: now},
+			}
+			if err := s.PushSnapshot(context.Background(), clips); err != nil {
+				t.Fatalf("first push: %v", err)
+			}
+			fg.mu.Lock()
+			afterFirst := fg.blobCreateCalls
+			fg.mu.Unlock()
+			if afterFirst != 3 {
+				t.Fatalf("first push blobCreateCalls = %d, want 3 (2 images + 1 snapshot)", afterFirst)
+			}
+
+			// Push again adding only a text clip -> MUST upload only the new snapshot blob (1).
+			clips = append(clips, clip.Clip{
+				ID: "t1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("note")),
+				Text: "note", CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second),
+			})
+			if err := s.PushSnapshot(context.Background(), clips); err != nil {
+				t.Fatalf("second push: %v", err)
+			}
+			fg.mu.Lock()
+			afterSecond := fg.blobCreateCalls
+			fg.mu.Unlock()
+			if delta := afterSecond - afterFirst; delta != 1 {
+				t.Fatalf("second push blobCreateCalls delta = %d, want 1 (snapshot only)", delta)
+			}
+
+			// Push adding 1 new image -> MUST upload only 1 new image + 1 snapshot (2).
+			clips = append(clips, clip.Clip{
+				ID: "i3", Kind: clip.KindImage, Hash: h3, MediaPath: p3, CreatedAt: now.Add(2 * time.Second), UpdatedAt: now.Add(2 * time.Second),
+			})
+			if err := s.PushSnapshot(context.Background(), clips); err != nil {
+				t.Fatalf("third push: %v", err)
+			}
+			fg.mu.Lock()
+			afterThird := fg.blobCreateCalls
+			fg.mu.Unlock()
+			if delta := afterThird - afterSecond; delta != 2 {
+				t.Fatalf("third push blobCreateCalls delta = %d, want 2 (1 new image + 1 snapshot)", delta)
+			}
+
+			// ForceRewriteSnapshot MUST bypass remote blob reuse and re-upload all 3 images + snapshot (4).
+			if err := s.ForceRewriteSnapshot(context.Background(), clips, nil); err != nil {
+				t.Fatalf("force rewrite: %v", err)
+			}
+			fg.mu.Lock()
+			afterForce := fg.blobCreateCalls
+			fg.mu.Unlock()
+			if delta := afterForce - afterThird; delta != 4 {
+				t.Fatalf("force rewrite blobCreateCalls delta = %d, want 4 (3 images + 1 snapshot)", delta)
+			}
+		})
+	}
+}
+
+func TestIncrementalPullSkipsLocallyCachedImagesAndUnchangedHead(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	fg.repoExists = true
+	fg.repoPrivate = true
+
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "gho_pull_inc")
+
+	// Device A pushes 2 images.
+	mediaA := newMemMedia(t)
+	syncerA := NewSyncerWithConfig(sec, mediaA, Config{
+		OAuthBaseURL: fg.server.URL,
+		APIBaseURL:   fg.server.URL,
+		ClientID:     "client-1",
+	})
+	img1 := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("cached-one")...)
+	img2 := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("remote-two")...)
+	h1 := clip.ComputeHash(clip.KindImage, img1)
+	h2 := clip.ComputeHash(clip.KindImage, img2)
+	pA1, _ := mediaA.SaveMedia(h1, img1)
+	pA2, _ := mediaA.SaveMedia(h2, img2)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	clips := []clip.Clip{
+		{ID: "i1", Kind: clip.KindImage, Hash: h1, MediaPath: pA1, CreatedAt: now, UpdatedAt: now},
+		{ID: "i2", Kind: clip.KindImage, Hash: h2, MediaPath: pA2, CreatedAt: now, UpdatedAt: now},
+	}
+	if err := syncerA.PushSnapshot(context.Background(), clips); err != nil {
+		t.Fatalf("device A push: %v", err)
+	}
+
+	// Device B already has img1 cached locally; Pull must only fetch img2 (not img1).
+	mediaB := newMemMedia(t)
+	cachedP1, _ := mediaB.SaveMedia(h1, img1)
+	syncerB := NewSyncerWithConfig(sec, mediaB, Config{
+		OAuthBaseURL: fg.server.URL,
+		APIBaseURL:   fg.server.URL,
+		ClientID:     "client-1",
+	})
+	fg.mu.Lock()
+	fg.contentGetCalls = 0
+	fg.mu.Unlock()
+
+	pulled, err := syncerB.PullSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("device B first pull: %v", err)
+	}
+	if len(pulled) != 2 {
+		t.Fatalf("len(pulled) = %d, want 2", len(pulled))
+	}
+	for _, c := range pulled {
+		if c.Hash == h1 && c.MediaPath != cachedP1 {
+			t.Fatalf("expected img1 to reuse local cached path %q, got %q", cachedP1, c.MediaPath)
+		}
+		if c.Hash == h2 && c.MediaPath == "" {
+			t.Fatal("expected img2 downloaded into mediaB")
+		}
+	}
+	fg.mu.Lock()
+	firstPullGets := fg.contentGetCalls
+	fg.mu.Unlock()
+	// 1 snapshot.enc (404) + 1 snapshot.json (200) + 1 media img2 (200) = 3; img1 skipped!
+	if firstPullGets != 3 {
+		t.Fatalf("first pull contentGetCalls = %d, want 3 (snapshot.enc 404 + snapshot.json + img2 only)", firstPullGets)
+	}
+
+	// Second pull with unchanged remote HEAD SHA -> 0 content GET calls!
+	pulled2, err := syncerB.PullSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("device B second pull: %v", err)
+	}
+	if len(pulled2) != 2 {
+		t.Fatalf("len(pulled2) = %d, want 2", len(pulled2))
+	}
+	fg.mu.Lock()
+	secondPullGets := fg.contentGetCalls - firstPullGets
+	fg.mu.Unlock()
+	if secondPullGets != 0 {
+		t.Fatalf("second pull on unchanged HEAD made %d content GET calls, want 0", secondPullGets)
+	}
+
+	// Remote adds a text clip -> HEAD changes; Pull fetches snapshot only (0 image downloads!).
+	clips = append(clips, clip.Clip{
+		ID: "t2", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("hello")),
+		Text: "hello", CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second),
+	})
+	if err := syncerA.PushSnapshot(context.Background(), clips); err != nil {
+		t.Fatalf("device A push text update: %v", err)
+	}
+	fg.mu.Lock()
+	beforeThird := fg.contentGetCalls
+	fg.mu.Unlock()
+
+	pulled3, err := syncerB.PullSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("device B third pull: %v", err)
+	}
+	if len(pulled3) != 3 {
+		t.Fatalf("len(pulled3) = %d, want 3", len(pulled3))
+	}
+	fg.mu.Lock()
+	thirdGets := fg.contentGetCalls - beforeThird
+	fg.mu.Unlock()
+	// snapshot.enc (404) + snapshot.json (200) = 2; both images hit local cache!
+	if thirdGets != 2 {
+		t.Fatalf("third pull contentGetCalls = %d, want 2 (snapshot only, 0 image downloads)", thirdGets)
 	}
 }

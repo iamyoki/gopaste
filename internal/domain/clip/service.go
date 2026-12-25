@@ -373,6 +373,31 @@ func (s *Service) UpdateOCR(ctx context.Context, id, text string) (Clip, error) 
 	return c, nil
 }
 
+// UpdateOCRResult stores normalized OCRText and positioned OCRBlocks for an
+// existing Clip. If Text is empty and Blocks are present, Text is derived by
+// joining block texts with newlines.
+func (s *Service) UpdateOCRResult(ctx context.Context, id string, res OCRResult) (Clip, error) {
+	c, err := s.store.Get(ctx, id)
+	if err != nil {
+		return Clip{}, err
+	}
+	blocks := NormalizeOCRBlocks(res.Blocks)
+	text := NormalizeOCRText(res.Text)
+	if text == "" && len(blocks) > 0 {
+		parts := make([]string, len(blocks))
+		for i, b := range blocks {
+			parts[i] = b.Text
+		}
+		text = NormalizeOCRText(strings.Join(parts, "\n"))
+	}
+	c.OCRText = text
+	c.OCRBlocks = blocks
+	if err := s.store.Save(ctx, c); err != nil {
+		return Clip{}, err
+	}
+	return c, nil
+}
+
 // ReadImage returns the persisted image bytes for an Image Clip.
 func (s *Service) ReadImage(c Clip) ([]byte, error) {
 	if s.media == nil {
@@ -427,6 +452,13 @@ func (s *Service) RecognizeOCRWith(ctx context.Context, id string, ocr OCR) (Cli
 	data, err := s.ReadImage(c)
 	if err != nil {
 		return Clip{}, err
+	}
+	if structured, ok := ocr.(StructuredOCR); ok {
+		res, err := structured.RecognizeStructured(ctx, data)
+		if err != nil {
+			return Clip{}, err
+		}
+		return s.UpdateOCRResult(ctx, id, res)
 	}
 	text, err := ocr.Recognize(ctx, data)
 	if err != nil {

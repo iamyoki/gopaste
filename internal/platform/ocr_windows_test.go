@@ -11,6 +11,8 @@ import (
 	"image/png"
 	"strings"
 	"testing"
+
+	"gopaste/internal/domain/clip"
 )
 
 func TestWindowsOCREmptyAndCanceled(t *testing.T) {
@@ -152,26 +154,64 @@ func makeTextPNG(t *testing.T, word string) []byte {
 
 func TestWindowsOCRLiveSmoke(t *testing.T) {
 	pngBytes := makeTextPNG(t, "TEST")
-	text, err := NewOCR().Recognize(context.Background(), pngBytes)
+	ocr := NewOCR()
+	socr, ok := ocr.(clip.StructuredOCR)
+	if !ok {
+		t.Fatal("expected Windows OCR adapter to implement clip.StructuredOCR")
+	}
+	res, err := socr.RecognizeStructured(context.Background(), pngBytes)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "language pack") {
 			t.Skipf("Windows OCR language pack unavailable: %v", err)
 		}
-		t.Fatalf("Recognize(TEST png) error: %v", err)
+		t.Fatalf("RecognizeStructured(TEST png) error: %v", err)
 	}
-	got := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(text), " ", ""))
+	got := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(res.Text), " ", ""))
 	if !strings.Contains(got, "TEST") {
-		t.Fatalf("Recognize(TEST png) = %q, want %q", text, "TEST")
+		t.Fatalf("RecognizeStructured(TEST png) = %q, want %q", res.Text, "TEST")
 	}
-	t.Logf("WinRT OCR recognized: %q", text)
+	if len(res.Blocks) == 0 {
+		t.Fatalf("expected non-empty OCRBlocks for %q", res.Text)
+	}
+	for i, b := range res.Blocks {
+		if b.X < 0 || b.Y < 0 || b.Width <= 0 || b.Height <= 0 || b.X+b.Width > 1.001 || b.Y+b.Height > 1.001 {
+			t.Fatalf("block[%d] out of normalized [0,1] bounds: %+v", i, b)
+		}
+	}
+	t.Logf("WinRT OCR recognized: %q (%d blocks: %+v)", res.Text, len(res.Blocks), res.Blocks)
+}
+
+func TestGroupOCRLineWords(t *testing.T) {
+	words := []ocrWordBox{
+		{Text: "你", X: 10, Y: 20, Width: 10, Height: 12},
+		{Text: "好", X: 22, Y: 20, Width: 10, Height: 12},
+		{Text: "Right", X: 100, Y: 20, Width: 40, Height: 12},
+		{Text: "Col", X: 145, Y: 20, Width: 25, Height: 12},
+	}
+	got := groupOCRLineWords(words, 200, 100)
+	if len(got) != 2 {
+		t.Fatalf("len(groupOCRLineWords) = %d, want 2 (%+v)", len(got), got)
+	}
+	if got[0].Text != "你好" {
+		t.Fatalf("block[0].Text = %q, want 你好", got[0].Text)
+	}
+	if got[0].X != 0.05 || got[0].Y != 0.2 || got[0].Width < 0.109 || got[0].Width > 0.111 {
+		t.Fatalf("block[0] bounds = %+v, want X=0.05 Y=0.2 Width≈0.11", got[0])
+	}
+	if got[1].Text != "Right Col" {
+		t.Fatalf("block[1].Text = %q, want Right Col", got[1].Text)
+	}
+	if got[1].X != 0.5 || got[1].Width < 0.349 || got[1].Width > 0.351 {
+		t.Fatalf("block[1] bounds = %+v, want X=0.5 Width≈0.35", got[1])
+	}
 }
 
 func TestPreprocessForWinRTOCR(t *testing.T) {
 	t.Run("invalid bytes pass through unchanged", func(t *testing.T) {
 		raw := []byte("not-an-image")
-		got := preprocessForWinRTOCR(raw)
-		if !bytes.Equal(got, raw) {
-			t.Fatalf("expected invalid bytes unchanged")
+		got, w, h := preprocessForWinRTOCR(raw)
+		if !bytes.Equal(got, raw) || w != 0 || h != 0 {
+			t.Fatalf("expected invalid bytes unchanged with 0x0, got %dx%d", w, h)
 		}
 	})
 
@@ -186,7 +226,10 @@ func TestPreprocessForWinRTOCR(t *testing.T) {
 		if err := png.Encode(&buf, src); err != nil {
 			t.Fatalf("encode: %v", err)
 		}
-		out := preprocessForWinRTOCR(buf.Bytes())
+		out, w, h := preprocessForWinRTOCR(buf.Bytes())
+		if w != 20 || h != 16 {
+			t.Fatalf("returned size = %dx%d, want 20x16", w, h)
+		}
 		decoded, err := png.Decode(bytes.NewReader(out))
 		if err != nil {
 			t.Fatalf("decode preprocessed PNG: %v", err)

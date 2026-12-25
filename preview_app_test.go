@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -979,5 +983,138 @@ func TestPreviewEnrichedMetadataSaveFileRevealAndDragFiles(t *testing.T) {
 				panel.Find("id:preview-file-size").Text == "0 B" &&
 				panel.Exists("id:action-save-file")
 		})
+	})
+}
+
+type fakeStructuredOCRAdapter struct {
+	res clip.OCRResult
+}
+
+func (f *fakeStructuredOCRAdapter) Recognize(_ context.Context, _ []byte) (string, error) {
+	return f.res.Text, nil
+}
+
+func (f *fakeStructuredOCRAdapter) RecognizeStructured(_ context.Context, _ []byte) (clip.OCRResult, error) {
+	return f.res, nil
+}
+
+func makeSizedPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.SetRGBA(x, y, color.RGBA{R: 240, G: 240, B: 240, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("png.Encode: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestPreviewLiveTextOverlayAlignsZoomPanPersistsAndCopiesSelection(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	dataDir := t.TempDir()
+	ocr := &fakeStructuredOCRAdapter{
+		res: clip.OCRResult{
+			Text: "Hello Live\n世界",
+			Blocks: []clip.OCRBlock{
+				{Text: "Hello Live", X: 0.1, Y: 0.2, Width: 0.3, Height: 0.1},
+				{Text: "世界", X: 0.5, Y: 0.6, Width: 0.2, Height: 0.1},
+			},
+		},
+	}
+
+	makeApp := func(adapter clip.OCR) func(*core.Scope) {
+		return func(cx *core.Scope) {
+			store, err := bbolt.Open(dataDir)
+			if err != nil {
+				panic(err)
+			}
+			cx.Cleanup(func() { _ = store.Close() })
+			cb := ui.NewClipboard(cx)
+			svc := clip.NewService(clip.ServiceOptions{
+				Store:     store,
+				Media:     store,
+				Clipboard: cb,
+				OCR:       adapter,
+				Now:       cx.WallTime,
+			})
+			ui.NewApp(svc, ui.WithClipboard(cb), ui.WithSettingsStore(store), ui.WithOCR(adapter)).Mount(cx)
+		}
+	}
+
+	// 1. Capture image, wait for structured OCR completion.
+	t.Run("capture and recognize structured OCR", func(t *testing.T) {
+		app := nsgotest.StartApp(t, makeApp(ocr), desktopEnv(core.OSWindows))
+		simulateImageCopy(app, makeSizedPNG(t, 200, 100))
+		_, preview := openPreviewForLatestClip(t, app)
+		waitForSurfaceCondition(t, app, "live text overlay appears", func() bool {
+			return preview.Exists("id:preview-ocr-overlay") &&
+				preview.Exists("id:preview-ocr-block-0") &&
+				preview.Exists("id:preview-ocr-block-1")
+		})
+	})
+
+	// 2. Restart app on same dataDir with nil OCR adapter -> persisted OCRBlocks must still render!
+	t.Run("persists across restart, scales with zoom/pan, copies selection, toggles", func(t *testing.T) {
+		app2 := nsgotest.StartApp(t, makeApp(nil), desktopEnv(core.OSWindows))
+		panel2, preview2 := openPreviewForLatestClip(t, app2)
+		if !preview2.Exists("id:preview-ocr-overlay") || !preview2.Exists("id:preview-ocr-block-0") || !preview2.Exists("id:preview-ocr-block-1") {
+			t.Fatal("expected persisted Live Text overlay blocks after restart")
+		}
+
+		// 3. Block bounds scale proportionally with zoom (100% -> 200%) and overlay pan matches image pan.
+		b0Before := preview2.Find("id:preview-ocr-block-0").Frame
+		preview2.Press("id:preview-zoom-in")
+		preview2.Press("id:preview-zoom-in")
+		app2.Settle()
+		b0After := preview2.Find("id:preview-ocr-block-0").Frame
+		if b0After.Size.Width <= b0Before.Size.Width*1.8 || b0After.Origin.X <= b0Before.Origin.X*1.8 {
+			t.Fatalf("expected block-0 to scale ~2x on 100%%->200%% zoom: before=%+v after=%+v", b0Before, b0After)
+		}
+
+		preview2.Pan("id:preview-image-viewport", core.Point{X: 10, Y: 10}, core.Point{X: 45, Y: 30})
+		app2.Settle()
+		imgT := preview2.Find("id:preview-image").Style.Transform
+		ovT := preview2.Find("id:preview-ocr-overlay").Style.Transform
+		if imgT.TranslateX != ovT.TranslateX || imgT.TranslateY != ovT.TranslateY {
+			t.Fatalf("overlay transform %+v != image transform %+v", ovT, imgT)
+		}
+
+		// 4. Drag-select a substring inside block-0 -> copy button appears and copies without self-echo.
+		preview2.SelectTextRange("id:preview-ocr-overlay", "id:preview-ocr-block-0", 0, "id:preview-ocr-block-0", 5)
+		app2.Settle()
+		if !preview2.Exists("id:preview-ocr-copy-selection") {
+			t.Fatal("expected preview-ocr-copy-selection button after selecting overlay text")
+		}
+		app2.Clipboard = "before-copy"
+		preview2.Press("id:preview-ocr-copy-selection")
+		if app2.Clipboard != "Hello" {
+			t.Fatalf("clipboard after Copy Selection = %q, want %q", app2.Clipboard, "Hello")
+		}
+		app2.Clipboard = "before-mod-c"
+		preview2.Key("ctrl+c")
+		if app2.Clipboard != "Hello" {
+			t.Fatalf("clipboard after mod+c = %q, want %q", app2.Clipboard, "Hello")
+		}
+		app2.Advance(500 * time.Millisecond)
+		if panel2.Exists("id:clip-row-1") {
+			t.Fatal("expected Live Text copy suppressed from Clip History (only 1 image clip should exist)")
+		}
+
+		// 5. Toggle hides and restores the Live Text overlay.
+		preview2.Press("id:preview-live-text-toggle")
+		app2.Settle()
+		if preview2.Exists("id:preview-ocr-overlay") {
+			t.Fatal("expected preview-ocr-overlay hidden after toggling Live Text off")
+		}
+		preview2.Press("id:preview-live-text-toggle")
+		app2.Settle()
+		if !preview2.Exists("id:preview-ocr-overlay") {
+			t.Fatal("expected preview-ocr-overlay restored after toggling Live Text on")
+		}
 	})
 }

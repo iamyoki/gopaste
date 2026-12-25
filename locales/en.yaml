@@ -28,6 +28,9 @@ previewCopyLink: Copy Link
 previewZoomIn: Zoom in
 previewZoomOut: Zoom out
 previewZoomReset: Reset zoom
+previewLiveText: Live Text
+previewLiveTextTooltip: Select text directly on image
+previewCopySelection: Copy Selection
 previewAudioPlay: Play
 previewAudioPause: Pause
 previewAudioUnavailable: Audio playback is unavailable on this platform.
@@ -130,7 +133,7 @@ syncErrorExpired: Device code expired. Try connecting again.
 syncErrorNotConfigured: GitHub OAuth Client ID is not configured.
 actionUploadSource: Upload Source File
 uploadSucceeded: Source file uploaded to private repository.
-uploadTooLarge: File exceeds the 30 MiB manual upload limit.
+uploadTooLarge: File exceeds the 10 MiB manual upload limit.
 uploadNotConnected: Connect GitHub in Settings before uploading source files.
 uploadFailed: "Upload failed: {error}"
 clipCountOne: "1 clip"

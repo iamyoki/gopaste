@@ -197,7 +197,7 @@ func (o *ocrState) runWorker() {
 				delete(o.status, job.clipID)
 				delete(o.errors, job.clipID)
 				o.bump()
-				if updated.OCRText != "" {
+				if updated.OCRText != "" || len(updated.OCRBlocks) > 0 {
 					o.app.refresh(false)
 					o.app.scheduleSync()
 				}
@@ -239,6 +239,18 @@ func (a *App) clipOCRText(id string, fallback string) string {
 		}
 	}
 	return clip.NormalizeOCRText(fallback)
+}
+
+func (a *App) clipOCRBlocks(id string, fallback []clip.OCRBlock) []clip.OCRBlock {
+	if a == nil || a.allClips == nil || id == "" {
+		return fallback
+	}
+	for _, c := range a.allClips.Get() {
+		if c.ID == id {
+			return c.OCRBlocks
+		}
+	}
+	return fallback
 }
 
 func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node {

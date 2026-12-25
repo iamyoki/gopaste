@@ -763,6 +763,10 @@ func (a *App) runForcedEncryptionTransition(opts forcedTransitionOpts) {
 		st.errorMsg.Set(locales.SyncBusy(root))
 		return
 	}
+	if st.stopDebounce != nil {
+		st.stopDebounce()
+		st.stopDebounce = nil
+	}
 	if st.stopRateRetry != nil {
 		st.stopRateRetry()
 		st.stopRateRetry = nil
@@ -1033,6 +1037,10 @@ func (a *App) retryDecryptWithPassphrase(pass string, passGen uint64) {
 	if st.syncing.GetUntracked() {
 		st.errorMsg.Set(locales.SyncBusy(root))
 		return
+	}
+	if st.stopDebounce != nil {
+		st.stopDebounce()
+		st.stopDebounce = nil
 	}
 	if st.stopRateRetry != nil {
 		st.stopRateRetry()

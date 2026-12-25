@@ -117,6 +117,29 @@ func (s *Store) SaveMedia(hash string, data []byte) (string, error) {
 	return target, nil
 }
 
+// FindMedia locates an existing content-addressed media file by hash under
+// <dataDir>/media/ without modifying disk state.
+func (s *Store) FindMedia(hash string) (string, bool) {
+	if err := validateMediaHash(hash); err != nil {
+		return "", false
+	}
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
+
+	dir := s.mediaDir()
+	lower := strings.ToLower(hash)
+	for _, ext := range []string{".png", ".jpg", ".gif", ".webp"} {
+		target := filepath.Join(dir, lower+ext)
+		if abs, err := filepath.Abs(target); err == nil {
+			target = abs
+		}
+		if info, err := os.Stat(target); err == nil && !info.IsDir() {
+			return target, true
+		}
+	}
+	return "", false
+}
+
 // ReadMedia reads a media file previously stored under <dataDir>/media/.
 func (s *Store) ReadMedia(path string) ([]byte, error) {
 	if !s.isInsideMediaDir(path) {

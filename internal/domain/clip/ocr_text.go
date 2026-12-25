@@ -1,9 +1,83 @@
 package clip
 
 import (
+	"math"
 	"strings"
 	"unicode"
 )
+
+// OCRBlock represents a recognized text fragment in normalized top-left
+// image coordinates ([0, 1] on both axes).
+type OCRBlock struct {
+	Text   string  `json:"text"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+// OCRResult carries both full recognized OCR Text and optional positioned
+// blocks for Live Text overlay selection.
+type OCRResult struct {
+	Text   string
+	Blocks []OCRBlock
+}
+
+// NormalizeOCRBlocks cleans block text and clamps bounding boxes into [0, 1].
+// Empty, non-finite, or degenerate blocks are dropped.
+func NormalizeOCRBlocks(blocks []OCRBlock) []OCRBlock {
+	if len(blocks) == 0 {
+		return nil
+	}
+	out := make([]OCRBlock, 0, len(blocks))
+	for _, b := range blocks {
+		text := NormalizeOCRText(b.Text)
+		if text == "" {
+			continue
+		}
+		if math.IsNaN(b.X) || math.IsInf(b.X, 0) ||
+			math.IsNaN(b.Y) || math.IsInf(b.Y, 0) ||
+			math.IsNaN(b.Width) || math.IsInf(b.Width, 0) ||
+			math.IsNaN(b.Height) || math.IsInf(b.Height, 0) {
+			continue
+		}
+		if b.Width <= 0 || b.Height <= 0 {
+			continue
+		}
+		x1 := b.X
+		y1 := b.Y
+		x2 := b.X + b.Width
+		y2 := b.Y + b.Height
+		if x1 < 0 {
+			x1 = 0
+		}
+		if y1 < 0 {
+			y1 = 0
+		}
+		if x2 > 1 {
+			x2 = 1
+		}
+		if y2 > 1 {
+			y2 = 1
+		}
+		w := x2 - x1
+		h := y2 - y1
+		if w <= 0 || h <= 0 {
+			continue
+		}
+		out = append(out, OCRBlock{
+			Text:   text,
+			X:      x1,
+			Y:      y1,
+			Width:  w,
+			Height: h,
+		})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
 
 // NormalizeOCRText cleans OS-native OCR output by normalizing line endings,
 // trimming trailing horizontal spaces per line, and removing spurious horizontal

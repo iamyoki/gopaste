@@ -946,13 +946,13 @@ func TestManualUploadRejectsFileOver25MiB(t *testing.T) {
 	app.Settle()
 
 	if !preview.Exists("id:upload-error") {
-		t.Fatal("expected clear rejection message for >25 MiB file")
+		t.Fatal("expected clear rejection message for >10 MiB file")
 	}
-	if msg := preview.Find("id:upload-error").Text; !strings.Contains(msg, "30 MiB") {
+	if msg := preview.Find("id:upload-error").Text; !strings.Contains(msg, "10 MiB") {
 		t.Fatalf("unexpected upload rejection message: %q", msg)
 	}
 	if got := gh.uploadCalls.Load(); got != 0 {
-		t.Fatalf("expected 0 HTTP upload requests for >25 MiB file, got %d", got)
+		t.Fatalf("expected 0 HTTP upload requests for >10 MiB file, got %d", got)
 	}
 }
 
@@ -1064,6 +1064,7 @@ func TestSyncRetentionShrinkTriggersSyncAndEncryptionPersistsInBbolt(t *testing.
 		waitForCondition(t, app, 8*time.Second, func() bool {
 			// Advance the test clock so scheduleSync's debounce and any in-flight retry fire.
 			app.Advance(60 * time.Millisecond)
+			app.Settle()
 			gh.mu.Lock()
 			snapOK := gh.lastSnapPath == "snapshot.json" &&
 				bytes.Contains(gh.lastSnapRaw, []byte("keep-latest")) &&
@@ -1072,13 +1073,18 @@ func TestSyncRetentionShrinkTriggersSyncAndEncryptionPersistsInBbolt(t *testing.
 			return snapOK && !win.Find("id:settings-sync-now").Props.Disabled
 		}, "compacted snapshot pushed after retention shrink")
 
+		// Drain any lingering debounce timer so sync is idle before encryption transition.
+		app.Advance(100 * time.Millisecond)
+		waitForCondition(t, app, 3*time.Second, func() bool {
+			return !win.Find("id:settings-sync-now").Props.Disabled
+		}, "sync idle before encryption transition")
+
 		// Enable encryption and save passphrase so persistence in bbolt is verified on restart.
 		win.Press("id:settings-sync-encryption")
 		app.Settle()
 		win.Type("id:settings-sync-passphrase", "persist-pass")
 		win.Press("id:settings-sync-passphrase-save")
 		waitForCondition(t, app, 8*time.Second, func() bool {
-			app.Advance(30 * time.Millisecond)
 			gh.mu.Lock()
 			defer gh.mu.Unlock()
 			return gh.lastSnapPath == "snapshot.enc" && win.Exists("id:settings-sync-passphrase-status")

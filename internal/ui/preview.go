@@ -788,8 +788,41 @@ func (a *App) previewLinkNode(cx *core.Scope, c clip.Clip) core.Node {
 	}
 }
 
+func fittedPreviewImageSize(imgW, imgH int, boxW, boxH float64) (float64, float64) {
+	if imgW <= 0 || imgH <= 0 || boxW <= 0 || boxH <= 0 {
+		return boxW, boxH
+	}
+	iw := float64(imgW)
+	ih := float64(imgH)
+	scale := math.Min(boxW/iw, boxH/ih)
+	return iw * scale, ih * scale
+}
+
 func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 	colors := ui.ColorsOf(cx)
+	clipID := c.ID
+	mediaPath := c.MediaPath
+	initialBlocks := c.OCRBlocks
+	liveTextOn := core.NewSignal(cx, true)
+	selectedOverlayText := core.NewSignal(cx, "")
+
+	cx.OnKeyWith("mod+c", core.KeyOptions{When: core.KeyAuto}, func() {
+		if sel := selectedOverlayText.GetUntracked(); sel != "" {
+			a.copyTextDirect(cx, sel)
+		}
+	})
+
+	stageSize := func() (float64, float64) {
+		scale := float64(a.preview.zoomPercent()) / 100.0
+		boxW, boxH := previewImageBaseW*scale, previewImageBaseH*scale
+		if a.media != nil {
+			if imgW, imgH, ok := a.media.imageDims(mediaPath); ok {
+				return fittedPreviewImageSize(imgW, imgH, boxW, boxH)
+			}
+		}
+		return boxW, boxH
+	}
+
 	zoomBar := core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 		Children: []core.Node{
@@ -826,10 +859,146 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 				Size:     ui.SizeSmall,
 				OnPress:  a.preview.resetZoom,
 			},
+			core.View{Style: core.Style{FlexGrow: 1}},
+			core.Show{
+				When: func() bool { return selectedOverlayText.Get() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Button{
+						TestID:   "preview-ocr-copy-selection",
+						TextFunc: func() string { return locales.PreviewCopySelection(cx) },
+						Icon:     lucide.Copy,
+						Variant:  ui.ButtonGhost,
+						Size:     ui.SizeSmall,
+						OnPress: func() {
+							a.copyTextDirect(cx, selectedOverlayText.GetUntracked())
+						},
+					}
+				},
+			},
+			core.Show{
+				When: func() bool { return len(a.clipOCRBlocks(clipID, initialBlocks)) > 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.IconButton{
+						TestID:    "preview-live-text-toggle",
+						Icon:      lucide.ScanText,
+						LabelFunc: func() string { return locales.PreviewLiveText(cx) },
+						Tooltip:   func() string { return locales.PreviewLiveTextTooltip(cx) },
+						Variant:   ui.IconButtonGhost,
+						Size:      26,
+						IconSize:  14,
+						Selected:  liveTextOn.Get,
+						OnPress: func() {
+							next := !liveTextOn.GetUntracked()
+							liveTextOn.Set(next)
+							if !next {
+								selectedOverlayText.Set("")
+							}
+						},
+					}
+				},
+			},
 		},
 	}
 
 	panning := core.NewSignal(cx, false)
+
+	stage := core.View{
+		TestID: "preview-image-stage",
+		Style:  core.Style{Position: core.Relative, FlexShrink: core.NoShrink},
+		StyleFunc: func() core.Style {
+			fitW, fitH := stageSize()
+			return core.Style{
+				Width:  core.Pt(core.Points(fitW)),
+				Height: core.Pt(core.Points(fitH)),
+			}
+		},
+		Children: []core.Node{
+			core.Image{
+				TestID:     "preview-image",
+				Source:     core.ImageSource{URI: mediaPath},
+				ResizeMode: core.Contain,
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Width:  core.Pct(100),
+						Height: core.Pct(100),
+						Transform: core.Transform{
+							TranslateX: a.preview.panX.Get(),
+							TranslateY: a.preview.panY.Get(),
+						},
+					}
+				},
+			},
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				if !liveTextOn.Get() {
+					return nil
+				}
+				blocks := a.clipOCRBlocks(clipID, initialBlocks)
+				if len(blocks) == 0 {
+					return nil
+				}
+				blockNodes := make([]core.Node, 0, len(blocks))
+				for i, blk := range blocks {
+					b := blk
+					blockNodes = append(blockNodes, core.Text{
+						TestID:     fmt.Sprintf("preview-ocr-block-%d", i),
+						Content:    b.Text,
+						Selectable: core.SelectableOn,
+						StyleFunc: func() core.Style {
+							fitW, fitH := stageSize()
+							left := b.X * fitW
+							top := b.Y * fitH
+							w := b.Width * fitW
+							h := b.Height * fitH
+							fs := h * 0.82
+							if fs < 8 {
+								fs = 8
+							}
+							if fs > 96 {
+								fs = 96
+							}
+							return core.Style{
+								Position:       core.Absolute,
+								Left:           core.Pt(core.Points(left)),
+								Top:            core.Pt(core.Points(top)),
+								Width:          core.Pt(core.Points(w)),
+								Height:         core.Pt(core.Points(h)),
+								FontSize:       core.Points(fs),
+								LineHeight:     core.Points(h),
+								Color:          core.RGBA(0x000000, 0),
+								SelectionColor: colors.Accent().Faded(0.35),
+								Cursor:         core.CursorText,
+								PointerEvents:  core.PointerEventsOn,
+								Overflow:       core.Hidden,
+							}
+						},
+					})
+				}
+				return core.View{
+					TestID:        "preview-ocr-overlay",
+					Selectable:    true,
+					PointerEvents: core.PointerEventsBoxNone,
+					Desktop:       core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+					OnTextSelection: func(sel core.TextSelection) {
+						selectedOverlayText.Set(sel.Text)
+					},
+					StyleFunc: func() core.Style {
+						return core.Style{
+							Position: core.Absolute,
+							Top:      core.Pt(0),
+							Left:     core.Pt(0),
+							Width:    core.Pct(100),
+							Height:   core.Pct(100),
+							Transform: core.Transform{
+								TranslateX: a.preview.panX.Get(),
+								TranslateY: a.preview.panY.Get(),
+							},
+						}
+					},
+					Children: blockNodes,
+				}
+			}),
+		},
+	}
 
 	viewport := core.View{
 		TestID:        "preview-image-viewport",
@@ -858,24 +1027,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 			}
 			a.preview.handlePan(ev)
 		},
-		Children: []core.Node{
-			core.Image{
-				TestID:     "preview-image",
-				Source:     core.ImageSource{URI: c.MediaPath},
-				ResizeMode: core.Contain,
-				StyleFunc: func() core.Style {
-					scale := float32(a.preview.zoomPercent()) / 100.0
-					return core.Style{
-						Width:  core.Pt(core.Points(previewImageBaseW * scale)),
-						Height: core.Pt(core.Points(previewImageBaseH * scale)),
-						Transform: core.Transform{
-							TranslateX: a.preview.panX.Get(),
-							TranslateY: a.preview.panY.Get(),
-						},
-					}
-				},
-			},
-		},
+		Children: []core.Node{stage},
 	}
 
 	children := []core.Node{zoomBar, viewport}

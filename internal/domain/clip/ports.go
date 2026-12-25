@@ -33,6 +33,12 @@ type MediaStore interface {
 	ReadMedia(path string) ([]byte, error)
 }
 
+// MediaLookup is an optional MediaStore extension that locates an existing
+// content-addressed media blob on disk by Clip hash without re-writing it.
+type MediaLookup interface {
+	FindMedia(hash string) (string, bool)
+}
+
 // Clipboard writes a Clip back to the System Clipboard.
 type Clipboard interface {
 	WriteText(ctx context.Context, text string) error
@@ -43,6 +49,13 @@ type Clipboard interface {
 // OCR extracts offline text from image bytes.
 type OCR interface {
 	Recognize(ctx context.Context, imageData []byte) (string, error)
+}
+
+// StructuredOCR is an optional OCR extension that returns normalized
+// bounding boxes alongside full OCR Text for Live Text overlays.
+type StructuredOCR interface {
+	OCR
+	RecognizeStructured(ctx context.Context, imageData []byte) (OCRResult, error)
 }
 
 // Paster triggers a paste keystroke into the previously focused application.

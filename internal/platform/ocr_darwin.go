@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+	"structs"
 	"sync"
 	"unsafe"
 
@@ -77,24 +78,66 @@ func nsErrorMessage(nsErr objc.ID) string {
 	return "unknown error"
 }
 
+type nsRange struct {
+	_        structs.HostLayout
+	Location uintptr
+	Length   uintptr
+}
+
+type cgPoint struct {
+	_ structs.HostLayout
+	X float64
+	Y float64
+}
+
+type cgSize struct {
+	_      structs.HostLayout
+	Width  float64
+	Height float64
+}
+
+type cgRect struct {
+	_      structs.HostLayout
+	Origin cgPoint
+	Size   cgSize
+}
+
+func visionRectToOCRBlock(text string, x, y, w, h float64) clip.OCRBlock {
+	return clip.OCRBlock{
+		Text:   text,
+		X:      x,
+		Y:      1.0 - (y + h),
+		Width:  w,
+		Height: h,
+	}
+}
+
 type darwinOCR struct{}
 
 // NewOCR returns the macOS offline OCR adapter backed by Apple Vision via purego.
 func NewOCR() clip.OCR { return darwinOCR{} }
 
-func (darwinOCR) Recognize(ctx context.Context, imageData []byte) (string, error) {
-	if err := ctx.Err(); err != nil {
+func (d darwinOCR) Recognize(ctx context.Context, imageData []byte) (string, error) {
+	res, err := d.RecognizeStructured(ctx, imageData)
+	if err != nil {
 		return "", err
+	}
+	return res.Text, nil
+}
+
+func (darwinOCR) RecognizeStructured(ctx context.Context, imageData []byte) (clip.OCRResult, error) {
+	if err := ctx.Err(); err != nil {
+		return clip.OCRResult{}, err
 	}
 	if len(imageData) == 0 {
-		return "", errors.New("platform: empty image data")
+		return clip.OCRResult{}, errors.New("platform: empty image data")
 	}
 	if err := loadDarwinVision(); err != nil {
-		return "", err
+		return clip.OCRResult{}, err
 	}
 
 	var (
-		result string
+		result clip.OCRResult
 		recErr error
 	)
 	apple.WithAutoreleasePool(func() {
@@ -132,6 +175,9 @@ func (darwinOCR) Recognize(ctx context.Context, imageData []byte) (string, error
 		selTopCandidates := objc.RegisterName("topCandidates:")
 		selFirstObject := objc.RegisterName("firstObject")
 		selString := objc.RegisterName("string")
+		selLength := objc.RegisterName("length")
+		selBoundingBoxForRangeErr := objc.RegisterName("boundingBoxForRange:error:")
+		selBoundingBox := objc.RegisterName("boundingBox")
 		selUTF8String := objc.RegisterName("UTF8String")
 
 		if selAlloc == 0 || selInit == 0 || selRelease == 0 ||
@@ -220,6 +266,7 @@ func (darwinOCR) Recognize(ctx context.Context, imageData []byte) (string, error
 		}
 		count := objc.Send[uintptr](results, selCount)
 		lines := make([]string, 0, count)
+		blocks := make([]clip.OCRBlock, 0, count)
 		for i := uintptr(0); i < count; i++ {
 			obs := results.Send(selObjectAtIndex, i)
 			if obs == 0 {
@@ -238,11 +285,29 @@ func (darwinOCR) Recognize(ctx context.Context, imageData []byte) (string, error
 				continue
 			}
 			line := cStringToGo(objc.Send[*byte](nsStr, selUTF8String))
-			if line != "" {
-				lines = append(lines, line)
+			if line == "" {
+				continue
+			}
+			lines = append(lines, line)
+
+			if selBoundingBox != 0 {
+				boxObs := objc.ID(0)
+				if selLength != 0 && selBoundingBoxForRangeErr != 0 {
+					nsLen := objc.Send[uintptr](nsStr, selLength)
+					var boxErr objc.ID
+					boxObs = objc.Send[objc.ID](top, selBoundingBoxForRangeErr, nsRange{Location: 0, Length: nsLen}, &boxErr)
+				}
+				if boxObs == 0 {
+					boxObs = obs
+				}
+				rect := objc.Send[cgRect](boxObs, selBoundingBox)
+				blocks = append(blocks, visionRectToOCRBlock(line, rect.Origin.X, rect.Origin.Y, rect.Size.Width, rect.Size.Height))
 			}
 		}
-		result = strings.Join(lines, "\n")
+		result = clip.OCRResult{
+			Text:   strings.Join(lines, "\n"),
+			Blocks: clip.NormalizeOCRBlocks(blocks),
+		}
 	})
 	return result, recErr
 }

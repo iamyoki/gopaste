@@ -13,6 +13,7 @@ import (
 	_ "image/jpeg"
 	"image/png"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -103,8 +104,36 @@ const (
 	vtblOcrEngineRecognizeAsync = 6
 
 	// IOcrResult slots (after IInspectable 0..5)
-	vtblOcrResultGetText = 8
+	vtblOcrResultGetLines = 6
+	vtblOcrResultGetText  = 8
+
+	// IVectorView<T> slots (after IInspectable 0..5)
+	vtblVectorViewGetAt   = 6
+	vtblVectorViewGetSize = 7
+
+	// IOcrLine slots (after IInspectable 0..5)
+	vtblOcrLineGetWords = 6
+	vtblOcrLineGetText  = 7
+
+	// IOcrWord slots (after IInspectable 0..5)
+	vtblOcrWordGetBoundingRect = 6
+	vtblOcrWordGetText         = 7
 )
+
+type winrtRect struct {
+	X      float32
+	Y      float32
+	Width  float32
+	Height float32
+}
+
+type ocrWordBox struct {
+	Text   string
+	X      float64
+	Y      float64
+	Width  float64
+	Height float64
+}
 
 type comObject struct {
 	vtbl *uintptr
@@ -389,19 +418,21 @@ func NewOCR() clip.OCR { return windowsOCR{} }
 // preprocessForWinRTOCR prepares screenshots for Windows WinRT OcrEngine:
 //   - Dark-mode images (mean luminance < 120) are inverted so dark glyphs sit on
 //     a light background, which dramatically improves WinRT CJK accuracy.
-//   - Small images (max edge < 2000 px) are upscaled 2x with bilinear filtering
-//     so small UI/CJK strokes have enough pixel resolution.
+//   - Small images (max edge < 2000 px) are upscaled 2x with nearest-neighbor
+//     filtering so small UI/CJK strokes stay crisp.
 //
+// It returns the bytes handed to WinRT along with the pixel width and height of
+// those bytes (used to normalize bounding boxes back into [0, 1]).
 // Invalid or very large images are returned unchanged.
-func preprocessForWinRTOCR(imageData []byte) []byte {
+func preprocessForWinRTOCR(imageData []byte) ([]byte, int, int) {
 	src, _, err := image.Decode(bytes.NewReader(imageData))
 	if err != nil {
-		return imageData
+		return imageData, 0, 0
 	}
 	bounds := src.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
 	if w <= 0 || h <= 0 || w*h > 12_000_000 {
-		return imageData
+		return imageData, w, h
 	}
 
 	stepX := 1
@@ -431,7 +462,7 @@ func preprocessForWinRTOCR(imageData []byte) []byte {
 	invert := samples > 0 && (sumLuma/float64(samples)) < 120.0
 	upscale := max(w, h) < 2000
 	if !invert && !upscale {
-		return imageData
+		return imageData, w, h
 	}
 
 	dstW, dstH := w, h
@@ -456,19 +487,207 @@ func preprocessForWinRTOCR(imageData []byte) []byte {
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, dst); err != nil {
-		return imageData
+		return imageData, w, h
 	}
-	return buf.Bytes()
+	return buf.Bytes(), dstW, dstH
 }
 
-func (windowsOCR) Recognize(ctx context.Context, imageData []byte) (string, error) {
-	if err := ctx.Err(); err != nil {
+// groupOCRLineWords merges consecutive words on the same OcrLine into
+// normalized [0, 1] OCRBlocks, splitting when a wide horizontal gap separates
+// columns or distinct UI elements.
+func groupOCRLineWords(words []ocrWordBox, imgW, imgH int) []clip.OCRBlock {
+	if len(words) == 0 || imgW <= 0 || imgH <= 0 {
+		return nil
+	}
+	fw := float64(imgW)
+	fh := float64(imgH)
+	var out []clip.OCRBlock
+
+	flush := func(run []ocrWordBox) {
+		if len(run) == 0 {
+			return
+		}
+		parts := make([]string, 0, len(run))
+		minX, minY := run[0].X, run[0].Y
+		maxX, maxY := run[0].X+run[0].Width, run[0].Y+run[0].Height
+		for _, w := range run {
+			if w.Text != "" {
+				parts = append(parts, w.Text)
+			}
+			if w.X < minX {
+				minX = w.X
+			}
+			if w.Y < minY {
+				minY = w.Y
+			}
+			if rx := w.X + w.Width; rx > maxX {
+				maxX = rx
+			}
+			if by := w.Y + w.Height; by > maxY {
+				maxY = by
+			}
+		}
+		text := clip.NormalizeOCRText(strings.Join(parts, " "))
+		if text == "" {
+			return
+		}
+		out = append(out, clip.OCRBlock{
+			Text:   text,
+			X:      minX / fw,
+			Y:      minY / fh,
+			Width:  (maxX - minX) / fw,
+			Height: (maxY - minY) / fh,
+		})
+	}
+
+	var cur []ocrWordBox
+	for _, w := range words {
+		if strings.TrimSpace(w.Text) == "" || w.Width <= 0 || w.Height <= 0 {
+			continue
+		}
+		if len(cur) > 0 {
+			prev := cur[len(cur)-1]
+			gap := w.X - (prev.X + prev.Width)
+			maxH := prev.Height
+			if w.Height > maxH {
+				maxH = w.Height
+			}
+			if gap > 1.5*maxH {
+				flush(cur)
+				cur = nil
+			}
+		}
+		cur = append(cur, w)
+	}
+	flush(cur)
+	return clip.NormalizeOCRBlocks(out)
+}
+
+func readWinRTOCRBlocks(ocrResult *comObject, imgW, imgH int) []clip.OCRBlock {
+	if ocrResult == nil || imgW <= 0 || imgH <= 0 {
+		return nil
+	}
+	var linesVec *comObject
+	hr, _, _ := syscall.SyscallN(
+		ocrResult.method(vtblOcrResultGetLines),
+		uintptr(unsafe.Pointer(ocrResult)),
+		uintptr(unsafe.Pointer(&linesVec)),
+	)
+	if hrFailed(hr) || linesVec == nil {
+		return nil
+	}
+	defer linesVec.release()
+
+	var lineCount uint32
+	hr, _, _ = syscall.SyscallN(
+		linesVec.method(vtblVectorViewGetSize),
+		uintptr(unsafe.Pointer(linesVec)),
+		uintptr(unsafe.Pointer(&lineCount)),
+	)
+	if hrFailed(hr) || lineCount == 0 {
+		return nil
+	}
+
+	var blocks []clip.OCRBlock
+	for li := uint32(0); li < lineCount; li++ {
+		var lineObj *comObject
+		hr, _, _ = syscall.SyscallN(
+			linesVec.method(vtblVectorViewGetAt),
+			uintptr(unsafe.Pointer(linesVec)),
+			uintptr(li),
+			uintptr(unsafe.Pointer(&lineObj)),
+		)
+		if hrFailed(hr) || lineObj == nil {
+			continue
+		}
+		blocks = append(blocks, readWinRTOCRLineBlocks(lineObj, imgW, imgH)...)
+		lineObj.release()
+	}
+	return clip.NormalizeOCRBlocks(blocks)
+}
+
+func readWinRTOCRLineBlocks(lineObj *comObject, imgW, imgH int) []clip.OCRBlock {
+	var wordsVec *comObject
+	hr, _, _ := syscall.SyscallN(
+		lineObj.method(vtblOcrLineGetWords),
+		uintptr(unsafe.Pointer(lineObj)),
+		uintptr(unsafe.Pointer(&wordsVec)),
+	)
+	if hrFailed(hr) || wordsVec == nil {
+		return nil
+	}
+	defer wordsVec.release()
+
+	var wordCount uint32
+	hr, _, _ = syscall.SyscallN(
+		wordsVec.method(vtblVectorViewGetSize),
+		uintptr(unsafe.Pointer(wordsVec)),
+		uintptr(unsafe.Pointer(&wordCount)),
+	)
+	if hrFailed(hr) || wordCount == 0 {
+		return nil
+	}
+
+	words := make([]ocrWordBox, 0, wordCount)
+	for wi := uint32(0); wi < wordCount; wi++ {
+		var wordObj *comObject
+		hr, _, _ = syscall.SyscallN(
+			wordsVec.method(vtblVectorViewGetAt),
+			uintptr(unsafe.Pointer(wordsVec)),
+			uintptr(wi),
+			uintptr(unsafe.Pointer(&wordObj)),
+		)
+		if hrFailed(hr) || wordObj == nil {
+			continue
+		}
+		var rect winrtRect
+		rHR, _, _ := syscall.SyscallN(
+			wordObj.method(vtblOcrWordGetBoundingRect),
+			uintptr(unsafe.Pointer(wordObj)),
+			uintptr(unsafe.Pointer(&rect)),
+		)
+		var hWord uintptr
+		tHR, _, _ := syscall.SyscallN(
+			wordObj.method(vtblOcrWordGetText),
+			uintptr(unsafe.Pointer(wordObj)),
+			uintptr(unsafe.Pointer(&hWord)),
+		)
+		text := ""
+		if !hrFailed(tHR) {
+			text = hstringToString(hWord)
+			freeHString(hWord)
+		}
+		wordObj.release()
+		if !hrFailed(rHR) && text != "" {
+			words = append(words, ocrWordBox{
+				Text:   text,
+				X:      float64(rect.X),
+				Y:      float64(rect.Y),
+				Width:  float64(rect.Width),
+				Height: float64(rect.Height),
+			})
+		}
+	}
+	return groupOCRLineWords(words, imgW, imgH)
+}
+
+func (w windowsOCR) Recognize(ctx context.Context, imageData []byte) (string, error) {
+	res, err := w.RecognizeStructured(ctx, imageData)
+	if err != nil {
 		return "", err
 	}
-	if len(imageData) == 0 {
-		return "", errors.New("platform: empty image data")
+	return res.Text, nil
+}
+
+func (windowsOCR) RecognizeStructured(ctx context.Context, imageData []byte) (clip.OCRResult, error) {
+	if err := ctx.Err(); err != nil {
+		return clip.OCRResult{}, err
 	}
-	imageData = preprocessForWinRTOCR(imageData)
+	if len(imageData) == 0 {
+		return clip.OCRResult{}, errors.New("platform: empty image data")
+	}
+	var imgW, imgH int
+	imageData, imgW, imgH = preprocessForWinRTOCR(imageData)
 
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -477,13 +696,13 @@ func (windowsOCR) Recognize(ctx context.Context, imageData []byte) (string, erro
 	if hr == 0 || hr == 1 { // S_OK or S_FALSE
 		defer procRoUninitialize.Call()
 	} else if uint32(hr) != rpcEChangedMode {
-		return "", hrErr("RoInitialize", hr)
+		return clip.OCRResult{}, hrErr("RoInitialize", hr)
 	}
 
 	// Create OCR engine using the user's installed profile OCR language packs (see ADR-0003).
 	ocrStatics, err := activationFactory("Windows.Media.Ocr.OcrEngine", &iidIOcrEngineStatics)
 	if err != nil {
-		return "", err
+		return clip.OCRResult{}, err
 	}
 	defer ocrStatics.release()
 
@@ -494,23 +713,23 @@ func (windowsOCR) Recognize(ctx context.Context, imageData []byte) (string, erro
 		uintptr(unsafe.Pointer(&engine)),
 	)
 	if hrFailed(hr) {
-		return "", hrErr("OcrEngine.TryCreateFromUserProfileLanguages", hr)
+		return clip.OCRResult{}, hrErr("OcrEngine.TryCreateFromUserProfileLanguages", hr)
 	}
 	if engine == nil {
-		return "", errors.New("platform: no Windows OCR language pack installed for user profile languages")
+		return clip.OCRResult{}, errors.New("platform: no Windows OCR language pack installed for user profile languages")
 	}
 	defer engine.release()
 
 	// Wrap image bytes in an InMemoryRandomAccessStream.
 	memInsp, err := activateInstance("Windows.Storage.Streams.InMemoryRandomAccessStream")
 	if err != nil {
-		return "", err
+		return clip.OCRResult{}, err
 	}
 	defer memInsp.release()
 
 	ras, err := memInsp.queryInterface(&iidIRandomAccessStream)
 	if err != nil {
-		return "", err
+		return clip.OCRResult{}, err
 	}
 	defer func() {
 		ras.closeIfClosable()
@@ -518,13 +737,13 @@ func (windowsOCR) Recognize(ctx context.Context, imageData []byte) (string, erro
 	}()
 
 	if err := writeBytesToStream(ras, imageData); err != nil {
-		return "", err
+		return clip.OCRResult{}, err
 	}
 
 	// Decode image bytes into a SoftwareBitmap.
 	decStatics, err := activationFactory("Windows.Graphics.Imaging.BitmapDecoder", &iidIBitmapDecoderStatics)
 	if err != nil {
-		return "", err
+		return clip.OCRResult{}, err
 	}
 	defer decStatics.release()
 
@@ -536,22 +755,22 @@ func (windowsOCR) Recognize(ctx context.Context, imageData []byte) (string, erro
 		uintptr(unsafe.Pointer(&opDecoder)),
 	)
 	if hrFailed(hr) {
-		return "", hrErr("BitmapDecoder.CreateAsync", hr)
+		return clip.OCRResult{}, hrErr("BitmapDecoder.CreateAsync", hr)
 	}
 	if opDecoder == nil {
-		return "", errors.New("platform: BitmapDecoder.CreateAsync returned nil operation")
+		return clip.OCRResult{}, errors.New("platform: BitmapDecoder.CreateAsync returned nil operation")
 	}
 	defer opDecoder.release()
 
 	decoder, err := awaitAsyncOp(ctx, opDecoder, "BitmapDecoder.CreateAsync")
 	if err != nil {
-		return "", err
+		return clip.OCRResult{}, err
 	}
 	defer decoder.release()
 
 	frame, err := decoder.queryInterface(&iidIBitmapFrameWithSoftwareBmp)
 	if err != nil {
-		return "", err
+		return clip.OCRResult{}, err
 	}
 	defer frame.release()
 
@@ -562,16 +781,16 @@ func (windowsOCR) Recognize(ctx context.Context, imageData []byte) (string, erro
 		uintptr(unsafe.Pointer(&opBitmap)),
 	)
 	if hrFailed(hr) {
-		return "", hrErr("GetSoftwareBitmapAsync", hr)
+		return clip.OCRResult{}, hrErr("GetSoftwareBitmapAsync", hr)
 	}
 	if opBitmap == nil {
-		return "", errors.New("platform: GetSoftwareBitmapAsync returned nil operation")
+		return clip.OCRResult{}, errors.New("platform: GetSoftwareBitmapAsync returned nil operation")
 	}
 	defer opBitmap.release()
 
 	softwareBitmap, err := awaitAsyncOp(ctx, opBitmap, "GetSoftwareBitmapAsync")
 	if err != nil {
-		return "", err
+		return clip.OCRResult{}, err
 	}
 	defer func() {
 		softwareBitmap.closeIfClosable()
@@ -587,22 +806,22 @@ func (windowsOCR) Recognize(ctx context.Context, imageData []byte) (string, erro
 		uintptr(unsafe.Pointer(&opOcr)),
 	)
 	if hrFailed(hr) {
-		return "", hrErr("OcrEngine.RecognizeAsync", hr)
+		return clip.OCRResult{}, hrErr("OcrEngine.RecognizeAsync", hr)
 	}
 	if opOcr == nil {
-		return "", errors.New("platform: OcrEngine.RecognizeAsync returned nil operation")
+		return clip.OCRResult{}, errors.New("platform: OcrEngine.RecognizeAsync returned nil operation")
 	}
 	defer opOcr.release()
 
 	ocrResultObj, err := awaitAsyncOp(ctx, opOcr, "OcrEngine.RecognizeAsync")
 	if err != nil {
-		return "", err
+		return clip.OCRResult{}, err
 	}
 	defer ocrResultObj.release()
 
 	ocrResult, err := ocrResultObj.queryInterface(&iidIOcrResult)
 	if err != nil {
-		return "", err
+		return clip.OCRResult{}, err
 	}
 	defer ocrResult.release()
 
@@ -613,9 +832,11 @@ func (windowsOCR) Recognize(ctx context.Context, imageData []byte) (string, erro
 		uintptr(unsafe.Pointer(&hText)),
 	)
 	if hrFailed(hr) {
-		return "", hrErr("OcrResult.get_Text", hr)
+		return clip.OCRResult{}, hrErr("OcrResult.get_Text", hr)
 	}
 	defer freeHString(hText)
 
-	return hstringToString(hText), nil
+	fullText := hstringToString(hText)
+	blocks := readWinRTOCRBlocks(ocrResult, imgW, imgH)
+	return clip.OCRResult{Text: fullText, Blocks: blocks}, nil
 }
