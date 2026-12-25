@@ -124,6 +124,7 @@ clipCount: "{count} clips"
 moreActions: More
 toggleSidebar: Toggle sidebar
 resizeSidebar: Resize sidebar
+restoreSize: Restore Size
 clearSearch: Clear search
 pin: Pin
 unpin: Unpin

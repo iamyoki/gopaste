@@ -124,6 +124,7 @@ clipCount: "共 {count} 条"
 moreActions: 更多
 toggleSidebar: 切换侧边栏
 resizeSidebar: 调整侧边栏宽度
+restoreSize: 还原尺寸
 clearSearch: 清除搜索
 pin: 置顶
 unpin: 取消置顶

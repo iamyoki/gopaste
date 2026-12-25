@@ -108,6 +108,8 @@ type App struct {
 
 	searchRef     core.Ref
 	panelFocusRef core.Ref
+	panelWidth    *core.Signal[float32]
+	panelHeight   *core.Signal[float32]
 
 	mainPanel    *desktop.Window
 	previewPanel *desktop.Window
@@ -148,12 +150,15 @@ func (a *App) Mount(cx *core.Scope) {
 
 	desktop.SetShutdownMode(cx, desktop.ShutdownOnExplicit)
 
-	a.initSettings(cx)
+	prefs, settingsFound := a.loadInitialSettings(cx)
+	initW, initH := initialPanelSize(prefs.PanelWidth, prefs.PanelHeight)
+	a.initPanelSize(cx, initW, initH)
+	a.initSettingsWithPrefs(cx, prefs, settingsFound)
 	a.initSync(cx)
 
 	a.mainPanel = desktop.OpenPanel(cx, desktop.PanelOptions{
-		Width:      780,
-		Height:     520,
+		Width:      core.Points(initW),
+		Height:     core.Points(initH),
 		HideOnBlur: false,
 		Material:   core.WindowMaterialPopover,
 		Key:        "gopaste-main",
@@ -647,6 +652,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 								},
 								a.footerSyncStatusNode(cx),
 								ui.Spacer{},
+								a.restoreSizeButton(cx),
 								a.footerSyncButtonNode(cx),
 								ui.IconButton{
 									TestID:    "always-on-top-btn",
@@ -779,6 +785,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 				})
 				return nil
 			}),
+			a.resizeHandlesNode(cx),
 		},
 	}
 }
