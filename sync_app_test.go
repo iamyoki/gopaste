@@ -1024,6 +1024,8 @@ func TestSyncRetentionShrinkTriggersSyncAndEncryptionPersistsInBbolt(t *testing.
 		win.Press("id:settings-retention-save")
 
 		waitForCondition(t, app, 3*time.Second, func() bool {
+			// Advance the test clock so scheduleSync's debounce and any in-flight retry fire.
+			app.Advance(60 * time.Millisecond)
 			gh.mu.Lock()
 			defer gh.mu.Unlock()
 			return gh.lastSnapPath == "snapshot.json" &&
