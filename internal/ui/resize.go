@@ -6,10 +6,10 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"gopaste/internal/domain/clip"
-	"gopaste/internal/platform"
 	"gopaste/internal/locales"
 )
 
@@ -243,6 +243,110 @@ func (a *App) initPanelSize(cx *core.Scope, w, h float32, prefs clip.Settings) {
 	a.stopPanelRestore = nil
 }
 
+func (a *App) showMainPanelWithFrame() {
+	moved := a.panelMoved != nil && a.panelMoved.GetUntracked()
+	if moved && a.panelLastPosSet {
+		a.mainPanel.SetFrame(core.WindowFrame{
+			X:      core.Points(a.panelLastX),
+			Y:      core.Points(a.panelLastY),
+			Width:  core.Points(a.panelWidth.GetUntracked()),
+			Height: core.Points(a.panelHeight.GetUntracked()),
+			Move:   true,
+		})
+		a.panelFramedByApp = true
+		a.mainPanel.Show()
+		return
+	}
+	a.mainPanel.Show()
+	if !a.panelFramedByApp || a.root == nil {
+		return
+	}
+	desktop.CursorPoint(a.root, func(pt core.Point, available bool) {
+		if !available || a.mainPanel == nil || a.root == nil || a.root.Disposed() {
+			return
+		}
+		if !core.Untracked(a.root, a.mainPanel.Visible) {
+			return
+		}
+		if a.panelMoved != nil && a.panelMoved.GetUntracked() {
+			return
+		}
+		disp, ok := displayAtPoint(a.root, pt)
+		if !ok {
+			return
+		}
+		w := core.Points(a.panelWidth.GetUntracked())
+		h := core.Points(a.panelHeight.GetUntracked())
+		next := computeDefaultPanelFrame(disp, w, h)
+		if !next.Move {
+			return
+		}
+		cur := a.mainPanel.Frame()
+		if !cur.Move || isPanelPosModified(float32(cur.X), float32(cur.Y), float32(next.X), float32(next.Y), true) || isPanelSizeModified(float32(cur.Width), float32(cur.Height)) {
+			a.beginPanelRestoreGuard()
+			a.panelDefaultX = float32(next.X)
+			a.panelDefaultY = float32(next.Y)
+			a.panelDefaultPosSet = true
+			a.mainPanel.SetFrame(next)
+		}
+	})
+}
+
+func (a *App) trackPanelFrameEffect(cx *core.Scope) {
+	wasFrameVisible := false
+	cx.Effect(func() {
+		vis := a.mainPanel != nil && a.mainPanel.Visible()
+		f := desktop.Frame(cx)
+		if !vis {
+			wasFrameVisible = false
+			return
+		}
+		justShown := !wasFrameVisible
+		wasFrameVisible = true
+		if !f.Move || a.panelRestoring {
+			return
+		}
+		fx, fy := float32(f.X), float32(f.Y)
+		fw, fh := float32(f.Width), float32(f.Height)
+		isMovedFlag := a.panelMoved != nil && a.panelMoved.GetUntracked()
+		if justShown && !isMovedFlag {
+			a.panelDefaultX = fx
+			a.panelDefaultY = fy
+			a.panelDefaultPosSet = true
+			return
+		}
+		if !a.panelDefaultPosSet {
+			if isMovedFlag {
+				a.panelLastX = fx
+				a.panelLastY = fy
+				a.panelLastPosSet = true
+				a.savePanelFrame(fw, fh, fx, fy, true)
+				return
+			}
+			a.panelDefaultX = fx
+			a.panelDefaultY = fy
+			a.panelDefaultPosSet = true
+			return
+		}
+		moved := isPanelPosModified(fx, fy, a.panelDefaultX, a.panelDefaultY, true)
+		if a.panelMoved != nil && a.panelMoved.GetUntracked() != moved {
+			a.panelMoved.Set(moved)
+		}
+		if moved {
+			a.panelLastX = fx
+			a.panelLastY = fy
+			a.panelLastPosSet = true
+		} else {
+			a.panelLastPosSet = false
+		}
+		if moved || isPanelSizeModified(fw, fh) {
+			a.savePanelFrame(fw, fh, fx, fy, moved)
+		} else {
+			a.savePanelFrame(0, 0, 0, 0, false)
+		}
+	})
+}
+
 func (a *App) savePanelFrame(w, h, x, y float32, moved bool) {
 	if a.settings != nil {
 		cur := a.settings.prefs.GetUntracked()
@@ -261,7 +365,7 @@ func (a *App) savePanelFrame(w, h, x, y float32, moved bool) {
 	if a.settingsStore == nil {
 		return
 	}
-	cur := clip.DefaultSettings(platform.DefaultHotKey(a.root.Env().OS()))
+	cur := clip.DefaultSettings(defaultHotKey(a.root.Env().OS()))
 	cur.PanelWidth = w
 	cur.PanelHeight = h
 	cur.PanelX = x

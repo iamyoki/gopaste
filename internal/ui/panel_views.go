@@ -1,0 +1,706 @@
+package ui
+
+import (
+	"fmt"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+
+	"gopaste/internal/domain/clip"
+	"gopaste/internal/locales"
+)
+
+// draggableScrollContent keeps WindowDragOn across empty scrollable backgrounds
+// while leaving a 14pt right margin so NSGo's 12pt scrollbar grab strip hits
+// core.Scroll directly instead of HTCAPTION.
+func draggableScrollContent(testID string, padding core.Edges, gap core.Points, children []core.Node) core.Node {
+	return core.View{
+		TestID:  testID,
+		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+		Style: core.Style{
+			MinHeight: core.Pct(100),
+			Margin:    core.Edges{Right: 14},
+			Padding:   padding,
+			Gap:       gap,
+		},
+		Children: children,
+	}
+}
+
+func (a *App) kindIconToolbar(cx *core.Scope) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Scroll{
+		TestID:        "kind-toolbar-scroll",
+		Horizontal:    true,
+		HideIndicator: true,
+		EdgeEffects:   core.EdgeEffects{Left: core.EdgeEffectSoft, Right: core.EdgeEffectSoft},
+		Style:         core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MaxWidth: core.Pt(240)},
+		Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				kinds := a.visibleKinds()
+				nodes := make([]core.Node, 0, len(kinds))
+				for _, k := range kinds {
+					kv := k
+					ic := lucide.Layers
+					if kv != "" {
+						ic = kindIcon(kv)
+					}
+					var tint func() core.Color
+					if kv == clip.KindAudio {
+						tint = func() core.Color { return kindTint(cx, colors, kv) }
+					}
+					nodes = append(nodes, ui.IconButton{
+						TestID:    kindFilterTestID(kv),
+						Icon:      ic,
+						Size:      26,
+						IconSize:  14,
+						Tint:      tint,
+						LabelFunc: func() string { return kindFilterLabel(cx, kv) },
+						Tooltip:   func() string { return kindFilterLabel(cx, kv) },
+						Selected:  func() bool { return a.kind.Get() == kv },
+						OnPress: func() {
+							a.kind.Set(kv)
+							a.refresh(false)
+							a.blurSearchToPanel()
+						},
+					})
+				}
+				return core.View{
+					TestID:  "kind-toolbar-row",
+					Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+					Style: core.Style{
+						Direction:      core.Row,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifyEnd,
+						MinWidth:       core.Pct(100),
+						Gap:            2,
+						Padding:        core.Symmetric(0, 2),
+					},
+					Children: nodes,
+				}
+			}),
+		},
+	}
+}
+
+func (a *App) searchBar(cx *core.Scope) core.Node {
+	colors := ui.ColorsOf(cx)
+	focused := core.NewSignal(cx, false)
+
+	return core.View{
+		TestID: "search-bar",
+		Style: core.Style{
+			Direction:    core.Row,
+			AlignItems:   core.AlignCenter,
+			Gap:          8,
+			Height:       core.Pt(34),
+			Padding:      core.Symmetric(0, 10),
+			CornerRadius: ui.RadiusControl,
+			BorderCurve:  core.BorderCurveContinuous,
+			BorderWidth:  1,
+			FlexShrink:   core.NoShrink,
+		},
+		StyleFunc: func() core.Style {
+			border := colors.FieldBorder()
+			if focused.Get() && !a.isSearchIdle() {
+				border = colors.Accent()
+			}
+			return core.Style{
+				Background:  colors.Field(),
+				BorderColor: border,
+			}
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVG:       lucide.Search(),
+				Style:     core.Style{Width: core.Pt(15), Height: core.Pt(15), FlexShrink: core.NoShrink},
+				StyleFunc: ui.Colored(colors.Muted),
+			},
+			ui.Field{
+				TestID:              "search-input",
+				Ref:                 &a.searchRef,
+				AutoFocus:           true,
+				Value:               a.query.Get,
+				OnChange:            func(text string) { a.query.Set(text); a.refresh(false) },
+				OnCompositionChange: func(c core.Composition) { a.composing.Set(c.Composing) },
+				OnFocus:             func() { focused.Set(true) },
+				OnBlur:              func() { focused.Set(false); a.composing.Set(false) },
+				PlaceholderFunc:     func() string { return locales.SearchPlaceholder(cx) },
+				Style: core.Style{
+					FlexGrow:    1,
+					MinWidth:    core.Pt(0),
+					Height:      core.Pt(32),
+					FontSize:    13.5,
+					Padding:     core.All(0),
+					Background:  core.Transparent,
+					BorderWidth: core.Zero,
+				},
+				StyleFunc: func() core.Style {
+					if a.isSearchIdle() {
+						// Use non-zero RGB with alpha 0 because CaretColor == 0 falls back to SelectionColor.
+						return core.Style{CaretColor: core.RGBA(0xffffff, 0)}
+					}
+					return core.Style{}
+				},
+			},
+			core.Show{
+				When: func() bool { return a.query.Get() != "" },
+				Then: func(*core.Scope) core.Node {
+					return ui.IconButton{
+						TestID:    "search-clear",
+						Icon:      lucide.X,
+						Size:      20,
+						LabelFunc: func() string { return locales.ClearSearch(cx) },
+						OnPress: func() {
+							a.composing.Set(false)
+							a.query.Set("")
+							a.refresh(false)
+							a.searchRef.Focus()
+						},
+					}
+				},
+			},
+		},
+	}
+}
+
+func (a *App) flatClipList(cx *core.Scope) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Scroll{
+		TestID: "clip-list",
+		Style:  ui.FillRest,
+		Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				list := a.clips.Get()
+				children := make([]core.Node, 0, len(list))
+				if len(list) == 0 {
+					note := locales.EmptyHistory(cx)
+					if a.query.GetUntracked() != "" || a.kind.GetUntracked() != "" {
+						note = locales.NoMatches(cx)
+					}
+					children = append(children, core.View{
+						Style: core.Style{Padding: core.Symmetric(12, 8)},
+						Children: []core.Node{
+							core.Text{
+								Content:   note,
+								Style:     ui.TypeCaption,
+								StyleFunc: ui.Colored(colors.Muted),
+							},
+						},
+					})
+				} else {
+					for i, c := range list {
+						id := c.ID
+						kind := c.Kind
+						preview := rowPreviewText(c)
+
+						pinWrap := core.View{
+							Style: core.Style{FlexShrink: core.NoShrink},
+							StyleFunc: func() core.Style {
+								if a.isPinned(id) {
+									return core.Style{Opacity: core.Alpha(1)}
+								}
+								return core.Style{
+									Opacity: core.Alpha(0),
+									GroupStyle: &core.GroupStyle{
+										Name:  "clip-row",
+										Hover: &core.Style{Opacity: core.Alpha(1)},
+									},
+								}
+							},
+							Children: []core.Node{
+								ui.IconButton{
+									TestID:   fmt.Sprintf("pin-btn-%d", i),
+									Icon:     lucide.Pin,
+									Size:     22,
+									IconSize: 12,
+									LabelFunc: func() string {
+										if a.isPinned(id) {
+											return locales.Unpin(cx)
+										}
+										return locales.Pin(cx)
+									},
+									Selected: func() bool { return a.isPinned(id) },
+									OnPress:  func() { a.togglePin(id) },
+								},
+							},
+						}
+
+						thumb := a.media.thumbnailNode(c, fmt.Sprintf("clip-thumb-%d", i), core.Pt(32), core.Pt(32), core.Cover)
+						var leading core.Node = core.Icon{
+							SVG:       kindIcon(kind)(),
+							Style:     core.Style{Width: core.Pt(15), Height: core.Pt(15), FlexShrink: core.NoShrink},
+							StyleFunc: func() core.Style { return core.Style{Color: kindTint(cx, colors, kind)} },
+						}
+						if c.Kind == clip.KindColor {
+							if cv, ok := clip.ParseCSSColor(c.Text); ok {
+								leading = colorSwatch(cx, cv, 16, fmt.Sprintf("clip-swatch-%d", i))
+							}
+						} else if c.Kind == clip.KindImage && thumb != nil {
+							leading = thumb
+						} else if c.Kind == clip.KindVideo && thumb != nil {
+							videoPath := c.FilePath
+							iconFallback := leading
+							leading = core.Dynamic(func(_ *core.Scope) core.Node {
+								if a.media.videoFrame(videoPath) != nil {
+									return thumb
+								}
+								return iconFallback
+							})
+						}
+
+						rowChildren := []core.Node{leading}
+						if preview != "" {
+							rowChildren = append(rowChildren, core.Text{
+								Content:  preview,
+								MaxLines: 2,
+								Style: core.Style{
+									FlexGrow:   1,
+									MinWidth:   core.Pt(0),
+									FontSize:   13,
+									LineHeight: 18,
+								},
+							})
+						} else {
+							rowChildren = append(rowChildren, ui.Spacer{})
+						}
+						rowChildren = append(rowChildren, pinWrap)
+
+						row := core.View{
+							TestID:   fmt.Sprintf("clip-row-%d", i),
+							Role:     core.RoleButton,
+							Label:    preview,
+							Selected: func() bool { return a.selectedID.Get() == id },
+							Desktop:  core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+							OnPress: func(ev core.PressEvent) {
+								a.selectedID.Set(id)
+								a.blurSearchToPanel()
+								if ev.Clicks >= 2 {
+									a.pasteClip(id)
+								}
+							},
+							Style: core.Style{
+								Group:        "clip-row",
+								Direction:    core.Row,
+								AlignItems:   core.AlignCenter,
+								Gap:          8,
+								Padding:      core.Symmetric(7, 8),
+								CornerRadius: ui.RadiusControl,
+								BorderCurve:  core.BorderCurveContinuous,
+							},
+							StyleFunc: func() core.Style {
+								bg := core.Transparent
+								if a.selectedID.Get() == id {
+									bg = ui.Alpha(colors.Text(), 0.1)
+								}
+								return core.Style{
+									Background: bg,
+									Hover:      &core.Style{Background: ui.Alpha(colors.Text(), 0.06)},
+									Selected:   &core.Style{Background: ui.Alpha(colors.Text(), 0.1)},
+								}
+							},
+							Children: rowChildren,
+						}
+						children = append(children, row)
+					}
+				}
+
+				return draggableScrollContent(
+					"clip-list-content",
+					core.Edges{Right: 0, Bottom: 12, Left: 10},
+					2,
+					children,
+				)
+			}),
+		},
+	}
+}
+
+func (a *App) detailPane(cx *core.Scope) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		c, ok := a.selectedClip()
+		if !ok {
+			emptyText := locales.EmptyHistory(cx)
+			if a.query.GetUntracked() != "" || a.kind.GetUntracked() != "" {
+				emptyText = locales.NoMatches(cx)
+			}
+			return core.View{
+				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+				Style:   core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				Children: []core.Node{
+					core.Text{Content: emptyText, Style: ui.TypeBody, StyleFunc: ui.Colored(colors.Muted)},
+				},
+			}
+		}
+
+		var bodyNode core.Node
+		switch c.Kind {
+		case clip.KindLink:
+			href := c.URL
+			if href == "" {
+				href = c.Text
+			}
+			bodyNode = hstack(core.Style{Gap: 6, AlignItems: core.AlignStart},
+				core.View{
+					Selectable: true,
+					Desktop:    core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+					Style:      core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+					Children: []core.Node{
+						core.Text{
+							TestID:     "detail-link-text",
+							Content:    href,
+							Selectable: core.SelectableOn,
+							Style:      ui.TypeBody,
+							StyleFunc:  func() core.Style { return core.Style{Color: colors.Accent()} },
+						},
+					},
+				},
+				ui.IconButton{
+					TestID:    "detail-link",
+					Icon:      lucide.ExternalLink,
+					LabelFunc: func() string { return locales.PreviewOpenLink(cx) },
+					Tooltip:   func() string { return locales.PreviewOpenLink(cx) },
+					Variant:   ui.IconButtonGhost,
+					Size:      24,
+					IconSize:  13,
+					OnPress:   func() { cx.OpenURL(href, nil) },
+				},
+			)
+		case clip.KindColor:
+			bodyNode = a.colorDetailNode(cx, c)
+		case clip.KindText:
+			bodyNode = core.View{
+				Selectable: true,
+				Desktop:    core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+				Children: []core.Node{
+					core.Text{
+						TestID:     "detail-body-text",
+						Content:    c.Text,
+						Selectable: core.SelectableOn,
+						Style:      ui.TypeBody,
+					},
+				},
+			}
+		default:
+			mediaChildren := make([]core.Node, 0, 4)
+			var previewTrigger core.Node
+			switch c.Kind {
+			case clip.KindImage:
+				if thumb := a.media.thumbnailNode(c, "detail-media", core.Pct(100), core.Pt(240), core.Contain); thumb != nil {
+					previewTrigger = thumb
+				}
+			case clip.KindVideo:
+				if c.FilePath != "" && a.media != nil {
+					videoPath := c.FilePath
+					videoClip := c
+					previewTrigger = core.Dynamic(func(cx *core.Scope) core.Node {
+						if frame := a.media.videoFrame(videoPath); frame != nil {
+							return core.Image{
+								TestID:     "detail-media",
+								Source:     core.ImageSource{Pixels: frame, Frozen: true},
+								ResizeMode: core.Contain,
+								Style: core.Style{
+									Width:        core.Pct(100),
+									Height:       core.Pt(240),
+									CornerRadius: 6,
+									FlexShrink:   core.NoShrink,
+								},
+							}
+						}
+						return detailMediaPlaceholder(cx, colors, videoClip)
+					})
+				} else {
+					previewTrigger = detailMediaPlaceholder(cx, colors, c)
+				}
+			case clip.KindAudio:
+				previewTrigger = detailMediaPlaceholder(cx, colors, c)
+			}
+			if previewTrigger != nil {
+				mediaChildren = append(mediaChildren, core.View{
+					TestID:  "detail-media-open-preview",
+					Role:    core.RoleButton,
+					Desktop: mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(c)),
+					Style:   core.Style{Cursor: core.CursorPointer, CornerRadius: 8, Overflow: core.Hidden},
+					OnPress: func(core.PressEvent) { a.openPreviewPanel() },
+					Children: []core.Node{previewTrigger},
+				})
+			}
+			label := c.FileName
+			if label == "" {
+				label = c.FilePath
+			}
+			if label == "" && c.Kind != clip.KindImage {
+				label = string(c.Kind)
+			}
+			if label != "" {
+				mediaChildren = append(mediaChildren, core.View{
+					Selectable: true,
+					Desktop:    mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(c)),
+					Style:      core.Style{Padding: core.All(12), CornerRadius: 8, BorderCurve: core.BorderCurveContinuous},
+					StyleFunc:  ui.Filled(colors.Inset),
+					Children: []core.Node{
+						core.Text{Content: label, Selectable: core.SelectableOn, Style: ui.TypeCode},
+					},
+				})
+			}
+			if openBtn := previewOpenActionNode(cx, c); openBtn != nil {
+				mediaChildren = append(mediaChildren, core.View{
+					Style:    core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter},
+					Children: []core.Node{openBtn},
+				})
+			}
+			if upload := a.uploadSourceFileNode(cx, c); upload != nil {
+				mediaChildren = append(mediaChildren, upload)
+			}
+			bodyNode = vstack(core.Style{Gap: 10}, mediaChildren...)
+		}
+
+		ocrNode := a.ocrCardNode(cx, c, ocrCardIDs{
+			card:        "detail-ocr",
+			text:        "detail-ocr-text",
+			status:      "detail-ocr-status",
+			copyBtn:     "copy-ocr-btn",
+			rerecognize: "rerecognize-ocr-btn",
+			maxHeight:   core.Pt(180),
+		})
+
+		metaRows := []core.Node{
+			metaRow(cx, locales.MetaKind(cx), kindBadgeLabel(cx, c.Kind), true),
+		}
+		if c.Source != "" {
+			metaRows = append(metaRows, metaRow(cx, locales.MetaSource(cx), c.Source, false))
+		}
+		metaRows = append(metaRows, metaRow(cx, locales.MetaTime(cx), formatRelativeTime(cx, c.UpdatedAt), false))
+		metaSection := vstack(core.Style{Padding: core.Edges{Top: 4}}, metaRows...)
+		if c.Kind == clip.KindImage || isFileLikeKind(c.Kind) {
+			metaSection = vstack(core.Style{Gap: 8, Padding: core.Edges{Top: 4}},
+				metaSection,
+				a.previewMetaCard(cx, c),
+			)
+		}
+
+		footer := core.View{
+			Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+			Style: core.Style{
+				Direction:      core.Row,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifySpaceBetween,
+				Padding:        core.Symmetric(10, 14),
+				Borders:        core.Edges{Top: 1},
+				FlexShrink:     core.NoShrink,
+			},
+			StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
+			Children: []core.Node{
+				ui.Tooltip{
+					TextFunc: func() string { return locales.Delete(cx) },
+					Trigger: base.Button{
+						TestID:    "delete-btn",
+						LabelFunc: func() string { return locales.Delete(cx) },
+						OnPress:   func(core.PressEvent) { a.deleteClip(c.ID) },
+						Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+						Style: core.Style{
+							Width:          core.Pt(28),
+							Height:         core.Pt(28),
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+							CornerRadius:   8,
+							Background:     core.Transparent,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Color: colors.Muted(),
+								Hover: &core.Style{
+									Background: colors.Down().Faded(0.14),
+									Color:      colors.Down(),
+								},
+								Active: &core.Style{
+									Background: colors.Down().Faded(0.22),
+									Color:      colors.Down(),
+								},
+								FocusVisible: ui.FocusRing(cx, -2),
+							}
+						},
+						Children: []core.Node{
+							core.Icon{
+								SVG:   lucide.Trash(),
+								Style: core.Style{Width: core.Pt(15), Height: core.Pt(15)},
+							},
+						},
+					},
+				},
+				hstack(core.Style{Gap: 8},
+					shortcutActionButton(cx, "copy-btn", lucide.Copy, locales.Copy, false, true, a.copySelected),
+					shortcutActionButton(cx, "paste-btn", lucide.ClipboardPaste, locales.Paste, true, false, a.pasteSelected),
+				),
+			},
+		}
+
+		return vstack(core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+			core.Scroll{
+				TestID: "detail-scroll",
+				Style:  ui.FillRest,
+				Children: []core.Node{
+					draggableScrollContent(
+						"detail-scroll-content",
+						core.Edges{Top: 16, Right: 2, Bottom: 16, Left: 16},
+						14,
+						[]core.Node{
+							bodyNode,
+							ocrNode,
+							metaSection,
+						},
+					),
+				},
+			},
+			footer,
+		)
+	})
+}
+
+func shortcutKeycap(cx *core.Scope, primary bool, icons ...func() *core.SVG) core.Node {
+	colors := ui.ColorsOf(cx)
+	kids := make([]core.Node, 0, len(icons))
+	for _, iconFn := range icons {
+		kids = append(kids, core.Icon{
+			SVG:   iconFn(),
+			Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)},
+		})
+	}
+	return core.View{
+		Style: core.Style{
+			Direction:  core.Row,
+			AlignItems: core.AlignCenter,
+			Gap:        2,
+		},
+		StyleFunc: func() core.Style {
+			if primary {
+				return core.Style{Color: colors.OnAccent().Faded(0.85)}
+			}
+			return core.Style{Color: colors.Muted()}
+		},
+		Children: kids,
+	}
+}
+
+func shortcutActionButton(
+	cx *core.Scope,
+	testID string,
+	icon func() *core.SVG,
+	labelFn func(*core.Scope) string,
+	primary bool,
+	withShift bool,
+	onPress func(),
+) core.Node {
+	colors := ui.ColorsOf(cx)
+	capIcons := []func() *core.SVG{lucide.CornerDownLeft}
+	if withShift {
+		capIcons = []func() *core.SVG{lucide.ArrowBigUp, lucide.CornerDownLeft}
+	}
+	return base.Button{
+		TestID:    testID,
+		LabelFunc: func() string { return labelFn(cx) },
+		Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+		OnPress:   func(core.PressEvent) { onPress() },
+		Style: core.Style{
+			Direction:    core.Row,
+			AlignItems:   core.AlignCenter,
+			Gap:          6,
+			Height:       core.Pt(28),
+			Padding:      core.Symmetric(0, 10),
+			CornerRadius: ui.RadiusControl,
+			BorderCurve:  core.BorderCurveContinuous,
+			BorderWidth:  1,
+		},
+		StyleFunc: func() core.Style {
+			if primary {
+				return core.Style{
+					Background:   colors.Accent(),
+					BorderColor:  colors.Accent(),
+					Color:        colors.OnAccent(),
+					Hover:        &core.Style{Background: colors.Accent().Faded(0.88)},
+					Active:       &core.Style{Background: colors.Accent().Faded(0.78)},
+					FocusVisible: ui.FocusRing(cx, 0),
+				}
+			}
+			return core.Style{
+				Background:   core.Transparent,
+				BorderColor:  colors.Line(),
+				Color:        colors.Text(),
+				Hover:        &core.Style{Background: colors.Text().Faded(0.06)},
+				Active:       &core.Style{Background: colors.Text().Faded(0.1)},
+				FocusVisible: ui.FocusRing(cx, 0),
+			}
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVG:   icon(),
+				Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)},
+			},
+			core.Text{
+				ContentFunc: func() string { return labelFn(cx) },
+				Style:       core.Style{FontSize: 12.5, FontWeight: ui.Medium},
+			},
+			shortcutKeycap(cx, primary, capIcons...),
+		},
+	}
+}
+
+func metaRow(cx *core.Scope, key, val string, first bool) core.Node {
+	colors := ui.ColorsOf(cx)
+	borders := core.Edges{Top: 1}
+	if first {
+		borders = core.Edges{}
+	}
+	return core.View{
+		Style: core.Style{
+			Direction:      core.Row,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifySpaceBetween,
+			Padding:        core.Symmetric(6, 0),
+			Borders:        borders,
+		},
+		StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
+		Children: []core.Node{
+			core.Text{Content: key, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+			core.Text{Content: val, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Text)},
+		},
+	}
+}
+
+func detailMediaPlaceholder(cx *core.Scope, colors ui.Colors, c clip.Clip) core.Node {
+	label := c.FileName
+	if label == "" {
+		label = kindBadgeLabel(cx, c.Kind)
+	}
+	return core.View{
+		TestID: "detail-media",
+		Style: core.Style{
+			Direction:      core.Row,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			Gap:            10,
+			Width:          core.Pct(100),
+			Height:         core.Pt(110),
+			CornerRadius:   8,
+			BorderCurve:    core.BorderCurveContinuous,
+			Padding:        core.All(16),
+		},
+		StyleFunc: ui.Filled(colors.Inset),
+		Children: []core.Node{
+			core.Icon{
+				SVG:       kindIcon(c.Kind)(),
+				Style:     core.Style{Width: core.Pt(24), Height: core.Pt(24), FlexShrink: core.NoShrink},
+				StyleFunc: func() core.Style { return core.Style{Color: kindTint(cx, colors, c.Kind)} },
+			},
+			core.Text{
+				Content:   label,
+				MaxLines:  1,
+				Style:     ui.TypeBody,
+				StyleFunc: ui.Colored(colors.Text),
+			},
+		},
+	}
+}

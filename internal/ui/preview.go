@@ -1,12 +1,9 @@
 package ui
 
 import (
-	"context"
 	"fmt"
 	"math"
-	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/audio"
 	"github.com/nsgo-dev/nsgo/core"
@@ -17,16 +14,6 @@ import (
 	"gopaste/internal/domain/clip"
 	"gopaste/internal/locales"
 )
-
-const (
-	imageZoomMin      = 50
-	imageZoomMax      = 400
-	imageZoomDefault  = 100
-	previewImageBaseW = 720.0
-	previewImageBaseH = 440.0
-)
-
-var imageZoomLevels = []int{50, 75, 100, 150, 200, 300, 400}
 
 // WithQuickLookFunc overrides system Quick Look availability and invocation.
 // Headless tests use this because nsgotest does not intercept driver.ItemQuickLook.
@@ -85,168 +72,11 @@ func (p *previewState) resetLiveText() {
 	}
 }
 
-func (p *previewState) releaseAudio() {
-	if p == nil {
-		return
-	}
-	if p.audioScope != nil {
-		scope := p.audioScope
-		p.audioScope = nil
-		p.audioPlayer = nil
-		p.audioClipID = ""
-		scope.Dispose()
-	} else if p.audioPlayer != nil {
-		p.audioPlayer.Close()
-		p.audioPlayer = nil
-		p.audioClipID = ""
-	}
-	if p.audioPlaying != nil && p.audioPlaying.GetUntracked() {
-		p.audioPlaying.Set(false)
-	}
-	if p.audioPos != nil && p.audioPos.GetUntracked() != 0 {
-		p.audioPos.Set(0)
-	}
-	if p.audioDur != nil && p.audioDur.GetUntracked() != 0 {
-		p.audioDur.Set(0)
-	}
-	if p.audioErr != nil && p.audioErr.GetUntracked() != "" {
-		p.audioErr.Set("")
-	}
-}
-
-func (p *previewState) ensureAudioPlayer(cx *core.Scope, clipID, filePath string) *audio.Player {
-	if p == nil || p.root == nil || filePath == "" {
-		return nil
-	}
-	if !cx.Env().CanPlayAudio() {
-		p.audioErr.Set(locales.PreviewAudioUnavailable(cx))
-		return nil
-	}
-	if p.audioClipID == clipID && p.audioPlayer != nil {
-		return p.audioPlayer
-	}
-	p.releaseAudio()
-	var scope *core.Scope
-	var player *audio.Player
-	p.root.Run(func() {
-		scope = p.root.Child()
-		player = audio.NewPlayer(scope, audio.Source{URI: filePath}, audio.PlayerOptions{
-			ProgressInterval: 200 * time.Millisecond,
-			OnLoad: func(dur time.Duration) {
-				if p.audioPlayer == player {
-					p.audioDur.Set(dur)
-				}
-			},
-			OnProgress: func(pos, dur time.Duration) {
-				if p.audioPlayer == player {
-					p.audioPos.Set(pos)
-					if dur > 0 {
-						p.audioDur.Set(dur)
-					}
-				}
-			},
-			OnPause: func(core.AudioPauseReason) {
-				if p.audioPlayer == player {
-					p.audioPlaying.Set(false)
-				}
-			},
-			OnEnd: func() {
-				if p.audioPlayer == player {
-					p.audioPlaying.Set(false)
-					p.audioPos.Set(0)
-				}
-			},
-			OnError: func(err error) {
-				if p.audioPlayer == player {
-					p.audioPlaying.Set(false)
-					msg := locales.PreviewAudioError(p.root)
-					if err != nil && err.Error() != "" {
-						msg = err.Error()
-					}
-					p.audioErr.Set(msg)
-				}
-			},
-		})
-	})
-	p.audioScope = scope
-	p.audioPlayer = player
-	p.audioClipID = clipID
-	return player
-}
-
-func (p *previewState) preloadAudio(cx *core.Scope, clipID, filePath string) {
-	if p == nil || filePath == "" || !cx.Env().CanPlayAudio() {
-		return
-	}
-	if p.audioClipID == clipID && p.audioPlayer != nil {
-		return
-	}
-	if player := p.ensureAudioPlayer(cx, clipID, filePath); player != nil {
-		player.Preload()
-	}
-}
-
-func (p *previewState) toggleAudio(cx *core.Scope, c clip.Clip) {
-	player := p.ensureAudioPlayer(cx, c.ID, c.FilePath)
-	if player == nil {
-		return
-	}
-
-	if p.audioPlaying.GetUntracked() {
-		player.Pause()
-		p.audioPlaying.Set(false)
-		return
-	}
-	p.audioErr.Set("")
-	player.Play(func(err error) {
-		if p.audioPlayer != player {
-			return
-		}
-		if err != nil {
-			p.audioPlaying.Set(false)
-			msg := locales.PreviewAudioError(p.root)
-			if err.Error() != "" {
-				msg = err.Error()
-			}
-			p.audioErr.Set(msg)
-			return
-		}
-		p.audioPlaying.Set(true)
-	})
-}
-
 func (p *previewState) zoomPercent() int {
 	if p == nil || p.zoomPct == nil {
 		return imageZoomDefault
 	}
 	return clampZoom(p.zoomPct.Get())
-}
-
-func clampZoom(pct int) int {
-	if pct < imageZoomMin {
-		return imageZoomMin
-	}
-	if pct > imageZoomMax {
-		return imageZoomMax
-	}
-	return pct
-}
-
-func clampPanOffset(x, y core.Points, zoomPct int) (core.Points, core.Points) {
-	if zoomPct <= imageZoomDefault {
-		const basePan core.Points = 200
-		return clampPt(x, -basePan, basePan), clampPt(y, -basePan, basePan)
-	}
-	scale := float64(zoomPct) / 100.0
-	maxX := core.Points(previewImageBaseW * (scale - 1.0) / 2.0)
-	maxY := core.Points(previewImageBaseH * (scale - 1.0) / 2.0)
-	if maxX < 200 {
-		maxX = 200
-	}
-	if maxY < 200 {
-		maxY = 200
-	}
-	return clampPt(x, -maxX, maxX), clampPt(y, -maxY, maxY)
 }
 
 func (p *previewState) clampCurrentPan() {
@@ -427,13 +257,7 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	cx.OnKeyWith("space", core.KeyOptions{When: core.KeyAuto}, a.closePreviewPanel)
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, a.closePreviewPanel)
-	cx.Effect(func() {
-		_ = desktop.TitleBar(cx)
-		desktop.SetWindowControls(cx, desktop.WindowControls{Hidden: true})
-	})
-	cx.AfterFunc(0, func() {
-		desktop.SetWindowControls(cx, desktop.WindowControls{Hidden: true})
-	})
+	hideWindowControlsEffect(cx)
 	cx.Cleanup(func() {
 		a.flushPreviewSize()
 		if a.preview != nil {
@@ -688,17 +512,6 @@ func previewHeaderTitle(cx *core.Scope, kind clip.Kind, fileName, rawURL string)
 	return locales.PreviewTitle(cx)
 }
 
-func (a *App) copyTextDirect(cx *core.Scope, text string) {
-	if text == "" {
-		return
-	}
-	if a.clipboard != nil {
-		_ = a.clipboard.WriteText(context.Background(), text)
-		return
-	}
-	cx.SetClipboard(text)
-}
-
 func (a *App) previewContentNode(cx *core.Scope, c clip.Clip) core.Node {
 	switch c.Kind {
 	case clip.KindText:
@@ -822,86 +635,6 @@ func (a *App) previewLinkNode(cx *core.Scope, c clip.Clip) core.Node {
 			},
 		},
 	}
-}
-
-func sliceUTF16(s string, start, end int) string {
-	if start >= end || s == "" {
-		return ""
-	}
-	u := utf16.Encode([]rune(s))
-	if start < 0 {
-		start = 0
-	}
-	if end > len(u) {
-		end = len(u)
-	}
-	if start >= end {
-		return ""
-	}
-	return string(utf16.Decode(u[start:end]))
-}
-
-func formatLiveTextSelection(sel core.TextSelection, blocks []clip.OCRBlock, rows []int, refs []core.Ref) string {
-	if len(sel.Ranges) > 0 && len(blocks) > 0 && len(refs) == len(blocks) && len(rows) == len(blocks) {
-		refToIdx := make(map[*core.Ref]int, len(refs))
-		for i := range refs {
-			refToIdx[&refs[i]] = i
-		}
-		var (
-			rowLines  []string
-			rowParts  []string
-			lastRow   = -1
-			matched   bool
-		)
-		flushRow := func() {
-			if len(rowParts) == 0 {
-				return
-			}
-			norm := clip.NormalizeOCRText(strings.Join(rowParts, " "))
-			if norm != "" {
-				rowLines = append(rowLines, norm)
-			}
-			rowParts = rowParts[:0]
-		}
-		for _, r := range sel.Ranges {
-			if r.Ref == nil || r.End <= r.Start {
-				continue
-			}
-			idx, ok := refToIdx[r.Ref]
-			if !ok {
-				continue
-			}
-			matched = true
-			part := sliceUTF16(blocks[idx].Text, r.Start, r.End)
-			if strings.TrimSpace(part) == "" {
-				continue
-			}
-			ri := rows[idx]
-			if lastRow >= 0 && ri != lastRow {
-				flushRow()
-			}
-			lastRow = ri
-			rowParts = append(rowParts, part)
-		}
-		flushRow()
-		if matched {
-			return strings.Join(rowLines, "\n")
-		}
-	}
-	if sel.Text == "" {
-		return ""
-	}
-	return clip.NormalizeOCRText(strings.ReplaceAll(sel.Text, "\t", " "))
-}
-
-func fittedPreviewImageSize(imgW, imgH int, boxW, boxH float64) (float64, float64) {
-	if imgW <= 0 || imgH <= 0 || boxW <= 0 || boxH <= 0 {
-		return boxW, boxH
-	}
-	iw := float64(imgW)
-	ih := float64(imgH)
-	scale := math.Min(boxW/iw, boxH/ih)
-	return iw * scale, ih * scale
 }
 
 func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
@@ -1508,161 +1241,4 @@ func (a *App) previewFileNode(cx *core.Scope, c clip.Clip) core.Node {
 		Style:    ui.FillRest,
 		Children: []core.Node{core.View{Style: core.Style{Gap: 12}, Children: children}},
 	}
-}
-
-func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
-	colors := ui.ColorsOf(cx)
-	filePath := clipFilePath(c)
-	actionScope := a.root
-	if actionScope == nil {
-		actionScope = cx
-	}
-	return core.View{
-		TestID: "preview-meta-card",
-		Style: core.Style{
-			Padding:      core.Symmetric(6, 12),
-			CornerRadius: 8,
-			FlexShrink:   core.NoShrink,
-		},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Inset()}
-		},
-		Children: []core.Node{
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				rows := make([]core.Node, 0, 5)
-				addRow := func(labelFn func(*core.Scope) string, value, testID string, selectable bool, trailing core.Node) {
-					if value == "" && trailing == nil {
-						return
-					}
-					var borders core.Edges
-					if len(rows) > 0 {
-						borders = core.Edges{Top: 1}
-					}
-					sel := core.SelectableAuto
-					if selectable {
-						sel = core.SelectableOn
-					}
-					rowChildren := []core.Node{
-						core.Text{
-							ContentFunc: func() string { return labelFn(cx) },
-							Style:       core.Style{FontSize: 12, Width: core.Pt(56), FlexShrink: core.NoShrink},
-							StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
-						},
-						core.Text{
-							TestID:     testID,
-							Content:    value,
-							Selectable: sel,
-							Style:      core.Style{FontSize: 12, FlexGrow: 1, MinWidth: core.Pt(0)},
-						},
-					}
-					if trailing != nil {
-						rowChildren = append(rowChildren, trailing)
-					}
-					rows = append(rows, core.View{
-						Style: core.Style{
-							Direction:  core.Row,
-							AlignItems: core.AlignCenter,
-							Gap:        10,
-							Padding:    core.Symmetric(5, 0),
-							Borders:    borders,
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{BorderColor: colors.Line()}
-						},
-						Children: rowChildren,
-					})
-				}
-
-				addRow(locales.PreviewMetaName, c.FileName, "preview-file-name", true, nil)
-
-				sizeBytes, sizeKnown := a.media.fileSizeKnown(filePath, c.FileSize)
-				sizeLabel := formatFileSize(sizeBytes)
-				if sizeLabel == "" && filePath != "" {
-					if sizeKnown {
-						sizeLabel = "0 B"
-					} else {
-						sizeLabel = "—"
-					}
-				}
-				var saveBtn core.Node
-				if filePath != "" {
-					cc := c
-					saveBtn = ui.IconButton{
-						TestID:    "action-save-file",
-						Icon:      lucide.Download,
-						LabelFunc: func() string { return locales.ActionSaveFile(cx) },
-						Tooltip:   func() string { return locales.ActionSaveFile(cx) },
-						Variant:   ui.IconButtonGhost,
-						Size:      22,
-						IconSize:  13,
-						OnPress:   func() { saveClipFile(actionScope, cc) },
-					}
-				}
-				addRow(locales.PreviewMetaSize, sizeLabel, "preview-file-size", false, saveBtn)
-
-				formatLabel := mediaFormatInfo(c)
-				if c.Kind == clip.KindImage && filePath != "" {
-					if formatLabel == "" {
-						formatLabel = a.media.imageFormat(filePath)
-					}
-					if w, h, ok := a.media.imageDims(filePath); ok {
-						if formatLabel != "" {
-							formatLabel = fmt.Sprintf("%s · %d×%d", formatLabel, w, h)
-						} else {
-							formatLabel = fmt.Sprintf("%d×%d", w, h)
-						}
-					}
-				}
-				addRow(locales.PreviewMetaFormat, formatLabel, "preview-file-format", false, nil)
-
-				var dur time.Duration
-				switch c.Kind {
-				case clip.KindVideo:
-					dur = a.media.videoDuration(c.FilePath)
-				case clip.KindAudio:
-					if a.preview != nil {
-						d := a.preview.audioDur.Get()
-						if a.preview.audioClipID == c.ID {
-							dur = d
-						}
-					}
-				}
-				if dur > 0 {
-					addRow(locales.PreviewMetaDuration, formatPlaybackDuration(dur), "preview-file-duration", false, nil)
-				}
-
-				var revealBtn core.Node
-				if filePath != "" {
-					revealPath := filePath
-					revealBtn = ui.IconButton{
-						TestID:    "action-reveal-file",
-						Icon:      lucide.FolderOpen,
-						LabelFunc: func() string { return locales.ActionRevealFile(cx) },
-						Tooltip:   func() string { return locales.ActionRevealFile(cx) },
-						Variant:   ui.IconButtonGhost,
-						Size:      22,
-						IconSize:  13,
-						OnPress:   func() { desktop.RevealFile(actionScope, revealPath, func(error) {}) },
-					}
-				}
-				addRow(locales.PreviewMetaPath, filePath, "preview-file-path", true, revealBtn)
-
-				return core.View{Children: rows}
-			}),
-		},
-	}
-}
-
-func formatPlaybackDuration(d time.Duration) string {
-	if d < 0 {
-		d = 0
-	}
-	total := int(d / time.Second)
-	h := total / 3600
-	m := (total % 3600) / 60
-	s := total % 60
-	if h > 0 {
-		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
-	}
-	return fmt.Sprintf("%d:%02d", m, s)
 }

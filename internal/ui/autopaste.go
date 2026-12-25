@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"gopaste/internal/domain/clip"
-	"gopaste/internal/platform"
 	"gopaste/internal/locales"
 )
 
@@ -69,7 +68,7 @@ func (a *App) pasteClip(id string) {
 		root.AfterFunc(autoPasteDelay, func() {
 			go func() {
 				err := paster.Paste(bgCtx)
-				if errors.Is(err, platform.ErrAccessibilityDenied) {
+				if errors.Is(err, clip.ErrAccessibilityDenied) {
 					root.Post(func() {
 						if a.accessibilityDenied != nil {
 							a.accessibilityDenied.Set(true)
@@ -149,7 +148,7 @@ func (a *App) accessibilityBanner(cx *core.Scope) core.Node {
 								OnPress: func() {
 									cx.OpenPermissionSettings(core.PermissionAccessibility, func(opened bool) {
 										if !opened {
-											cx.OpenURL(platform.AccessibilitySettingsURL, nil)
+											cx.OpenURL(accessibilitySettingsURL, nil)
 										}
 									})
 								},

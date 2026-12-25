@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"gopaste/internal/domain/clip"
-	"gopaste/internal/platform"
 	"gopaste/internal/locales"
 )
 
@@ -159,7 +158,7 @@ type settingsState struct {
 }
 
 func (a *App) loadInitialSettings(cx *core.Scope) (clip.Settings, bool) {
-	defaultKey := platform.DefaultHotKey(cx.Env().OS())
+	defaultKey := defaultHotKey(cx.Env().OS())
 	prefs := clip.DefaultSettings(defaultKey)
 	found := false
 
@@ -341,7 +340,7 @@ func (a *App) applyHotKey(cx *core.Scope, raw string) {
 }
 
 func (a *App) resetHotKey(cx *core.Scope) {
-	defaultKey := platform.DefaultHotKey(cx.Env().OS())
+	defaultKey := defaultHotKey(cx.Env().OS())
 	a.applyHotKey(cx, defaultKey)
 }
 
@@ -435,7 +434,7 @@ func (a *App) persistSettingsAsync(s clip.Settings) {
 }
 
 func (a *App) activeHotKeyLabel(cx *core.Scope) string {
-	key := platform.DefaultHotKey(cx.Env().OS())
+	key := defaultHotKey(cx.Env().OS())
 	if a.settings != nil {
 		if cur := a.settings.activeHotKey.Get(); cur != "" {
 			key = cur
