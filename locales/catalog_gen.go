@@ -69,6 +69,7 @@ var Parameters = map[string][]string{
 	"SyncStatusWaiting":         {"code"},
 	"SyncStatusConnected":       {"user"},
 	"SyncErrorPrefix":           {"error_"},
+	"SyncErrorRateLimited":      {"seconds"},
 	"UploadFailed":              {"error_"},
 	"ClipCount":                 {"count"},
 	"TimeMinutesAgo":            {"minutes"},
@@ -92,6 +93,7 @@ type Translation struct {
 	SyncStatusWaiting         func(code string) string
 	SyncStatusConnected       func(user string) string
 	SyncErrorPrefix           func(error_ string) string
+	SyncErrorRateLimited      func(seconds string) string
 	UploadFailed              func(error_ string) string
 	ClipCount                 func(count string) string
 	TimeMinutesAgo            func(minutes string) string
@@ -172,9 +174,17 @@ const (
 	textSyncStatusDisconnected
 	textSyncStatusSyncing
 	textSyncRepoLabel
+	textSyncRepoNameLabel
+	textSyncRepoNamePlaceholder
+	textSyncRepoNameInvalid
 	textSyncConnectButton
 	textSyncDisconnectButton
 	textSyncNowButton
+	textSyncFooterDisconnectedTooltip
+	textSyncFooterSyncTooltip
+	textSyncFooterSynced
+	textSyncFooterSyncing
+	textSyncFooterFailed
 	textSyncEncryptionLabel
 	textSyncEncryptionDetail
 	textSyncPassphraseLabel
@@ -183,6 +193,18 @@ const (
 	textSyncPassphraseSaved
 	textSyncPassphraseConfigured
 	textSyncPassphraseRequired
+	textSyncDecryptConfirmTitle
+	textSyncDecryptConfirmDesc
+	textSyncDecryptConfirmAction
+	textSyncDecryptBannerTitle
+	textSyncDecryptRetryPassphrase
+	textSyncDecryptResetRemote
+	textSyncResetRemoteConfirmTitle
+	textSyncResetRemoteConfirmDesc
+	textSyncResetRemoteConfirmAction
+	textSyncEncryptionEnabledRewritten
+	textSyncEncryptionDisabledRewritten
+	textSyncRemoteResetDone
 	textSyncLastSynced
 	textSyncErrorPublicRepo
 	textSyncErrorDecrypt
@@ -292,9 +314,17 @@ var keyOfText = [numTexts]string{
 	"syncStatusDisconnected",
 	"syncStatusSyncing",
 	"syncRepoLabel",
+	"syncRepoNameLabel",
+	"syncRepoNamePlaceholder",
+	"syncRepoNameInvalid",
 	"syncConnectButton",
 	"syncDisconnectButton",
 	"syncNowButton",
+	"syncFooterDisconnectedTooltip",
+	"syncFooterSyncTooltip",
+	"syncFooterSynced",
+	"syncFooterSyncing",
+	"syncFooterFailed",
 	"syncEncryptionLabel",
 	"syncEncryptionDetail",
 	"syncPassphraseLabel",
@@ -303,6 +333,18 @@ var keyOfText = [numTexts]string{
 	"syncPassphraseSaved",
 	"syncPassphraseConfigured",
 	"syncPassphraseRequired",
+	"syncDecryptConfirmTitle",
+	"syncDecryptConfirmDesc",
+	"syncDecryptConfirmAction",
+	"syncDecryptBannerTitle",
+	"syncDecryptRetryPassphrase",
+	"syncDecryptResetRemote",
+	"syncResetRemoteConfirmTitle",
+	"syncResetRemoteConfirmDesc",
+	"syncResetRemoteConfirmAction",
+	"syncEncryptionEnabledRewritten",
+	"syncEncryptionDisabledRewritten",
+	"syncRemoteResetDone",
 	"syncLastSynced",
 	"syncErrorPublicRepo",
 	"syncErrorDecrypt",
@@ -342,29 +384,31 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteAlways on topClear UnpinnedClearSyncSettingsQuitSearch content or kind (e.g. image / text)...AllTextLinksImagesVideosAudioFilesOpenReveal in FolderCopy something to see it here.No matching clipsPreviewClose previewOpen LinkCopy LinkZoom inZoom outReset zoomPlayPauseAudio playback is unavailable on this platform.Unable to play this audio file.Quick LookNameSizePathOCR TextRecognizing text…No text recognized yet.Re-recognizeSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.Accessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismissGitHub SyncSyncs Text, Link, and Image Clips (up to 10 MiB each) as a compacted single-commit Sync Snapshot in a private repository. Tokens and passphrases stay in the OS keychain.StatusDisconnectedSyncing…RepositoryConnect GitHubDisconnectSync NowEncrypt Sync SnapshotClient-side AES-256-GCM encryption (recommended). Turn off for plaintext JSON.Encryption passphraseEnter passphraseSavePassphrase saved to keychain.A passphrase is saved in the keychain.Enter an encryption passphrase or turn off encryption before syncing.Sync Snapshot up to date.Sync repository must be private to protect Clip History.Could not decrypt Sync Snapshot. Check your encryption passphrase.GitHub authorization was denied.Device code expired. Try connecting again.GitHub OAuth Client ID is not configured (set GOPASTE_GITHUB_CLIENT_ID or build with ldflags).Upload Source FileSource file uploaded to private repository.File exceeds the 25 MiB manual upload limit.Connect GitHub in Settings before uploading source files.1 clipMoreToggle sidebarResize sidebarClear searchPinUnpinDeleteCopyPasteCopy textClear unpinned clips?Only unpinned clips will be removed. Pinned clips will be kept.CancelClearKindSourceTimeFileTextLinkImageVideoAudioFileJust now",
+var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteAlways on topClear UnpinnedClearSyncSettingsQuitSearch content or kind (e.g. image / text)...AllTextLinksImagesVideosAudioFilesOpenReveal in FolderCopy something to see it here.No matching clipsPreviewClose previewOpen LinkCopy LinkZoom inZoom outReset zoomPlayPauseAudio playback is unavailable on this platform.Unable to play this audio file.Quick LookNameSizePathOCR TextRecognizing text…No text recognized yet.Re-recognizeSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.Accessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismissGitHub SyncSyncs Text, Link, and Image Clips (up to 10 MiB each) as a compacted single-commit Sync Snapshot in a private repository. Tokens and passphrases stay in the OS keychain.StatusDisconnectedSyncing…RepositoryRepository namegopaste-syncRepository name may only contain letters, numbers, dots, hyphens, and underscores.Connect GitHubDisconnectSync NowConnect GitHub in Settings to enable syncSync now · Synced · Syncing… · Sync failedEncrypt Sync SnapshotOptional client-side AES-256-GCM encryption (off by default for private repos).Encryption passphraseEnter passphraseSavePassphrase saved to keychain.A passphrase is saved in the keychain.Enter an encryption passphrase or turn off encryption before syncing.Turn off encryption?Your remote Sync Snapshot will be rewritten as plaintext snapshot.json and the saved passphrase will be removed from the keychain.Turn Off EncryptionFailed to decrypt the remote Sync Snapshot. Re-enter your passphrase, or overwrite the remote snapshot with your local Clip History.Re-enter PassphraseReset Remote with Local DataOverwrite remote snapshot?This replaces the unreadable remote Sync Snapshot with your current local Clip History (encrypted with the passphrase field if non-empty, otherwise plaintext).Overwrite RemoteEncryption enabled and remote snapshot rewritten.Encryption turned off, passphrase cleared, and remote snapshot rewritten as plaintext.Remote snapshot overwritten with local Clip History.Sync Snapshot up to date.Sync repository must be private to protect Clip History.Could not decrypt Sync Snapshot. Check your encryption passphrase.GitHub authorization was denied.Device code expired. Try connecting again.GitHub OAuth Client ID is not configured (set GOPASTE_GITHUB_CLIENT_ID or build with ldflags).Upload Source FileSource file uploaded to private repository.File exceeds the 25 MiB manual upload limit.Connect GitHub in Settings before uploading source files.1 clipMoreToggle sidebarResize sidebarClear searchPinUnpinDeleteCopyPasteCopy textClear unpinned clips?Only unpinned clips will be removed. Pinned clips will be kept.CancelClearKindSourceTimeFileTextLinkImageVideoAudioFileJust now",
 	[]uint16{
 		7, 17, 12, 13, 14, 5, 4, 8, 4, 45, 3, 4, 5, 6, 6, 5,
 		5, 4, 16, 30, 17, 7, 13, 9, 9, 7, 8, 10, 4, 5, 47, 31,
 		10, 4, 4, 4, 8, 19, 23, 12, 8, 15, 91, 15, 26, 5, 13, 52,
 		22, 74, 9, 8, 4, 35, 54, 6, 15, 51, 72, 13, 7, 11, 169, 6,
-		12, 10, 10, 14, 10, 8, 21, 78, 21, 16, 4, 29, 38, 69, 25, 56,
-		66, 32, 42, 94, 18, 43, 44, 57, 6, 4, 14, 14, 12, 3, 5, 6,
-		4, 5, 9, 21, 63, 6, 5, 4, 6, 4, 4, 4, 4, 5, 5, 5,
-		4, 8,
+		12, 10, 10, 15, 12, 82, 14, 10, 8, 41, 8, 10, 14, 15, 21, 79,
+		21, 16, 4, 29, 38, 69, 20, 130, 19, 132, 19, 28, 26, 159, 16, 49,
+		86, 52, 25, 56, 66, 32, 42, 94, 18, 43, 44, 57, 6, 4, 14, 14,
+		12, 3, 5, 6, 4, 5, 9, 21, 63, 6, 5, 4, 6, 4, 4, 4,
+		4, 5, 5, 5, 4, 8,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste置于顶层清空未置顶清空同步设置退出搜索内容或类别（如 图片 / image）…全部文本链接图片视频音频文件打开在文件管理器中显示复制任意内容，这里会自动捕获。没有匹配的 Clip预览关闭预览打开链接复制链接放大缩小重置缩放播放暂停当前平台不支持音频播放。无法播放该音频文件。快速预览文件名大小路径OCR Text正在识别文字…暂未识别到文字。重新识别设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，Pinned Clip 不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭GitHub 同步将有效的 Text、Link 与 Image（单图 ≤ 10 MiB）以单提交 Sync Snapshot 形式同步至个人私有仓库，凭证与口令仅保存在系统钥匙串中。状态未连接正在同步…仓库连接 GitHub断开连接立即同步加密 Sync Snapshot默认开启客户端 AES-256-GCM 加密，关闭后使用明文 JSON 模式。加密口令输入加密口令保存加密口令已保存到系统钥匙串。系统钥匙串中已保存加密口令。请先设置加密口令，或关闭加密开关后再同步。Sync Snapshot 已同步。同步仓库必须为私有仓库，以防泄露 Clip History。无法解密 Sync Snapshot，请检查加密口令。GitHub 授权已取消。验证码已过期，请重新连接。尚未配置 GitHub OAuth Client ID（请设置 GOPASTE_GITHUB_CLIENT_ID 或在构建时注入）。手动上传源文件源文件已上传至私有仓库。文件超过 25 MiB 上限，已拒绝上传。请先在设置中连接 GitHub 账号后再上传源文件。共 1 条更多切换侧边栏调整侧边栏宽度清除搜索置顶取消置顶删除复制粘贴复制文字清空未置顶的 Clip？将仅移除未置顶的 Clip，Pinned Clip 会保留。取消清空类别来源时间规格TextLinkImageVideoAudioFile刚刚",
+var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste置于顶层清空未置顶清空同步设置退出搜索内容或类别（如 图片 / image）…全部文本链接图片视频音频文件打开在文件管理器中显示复制任意内容，这里会自动捕获。没有匹配的 Clip预览关闭预览打开链接复制链接放大缩小重置缩放播放暂停当前平台不支持音频播放。无法播放该音频文件。快速预览文件名大小路径OCR Text正在识别文字…暂未识别到文字。重新识别设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，Pinned Clip 不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭GitHub 同步将有效的 Text、Link 与 Image（单图 ≤ 10 MiB）以单提交 Sync Snapshot 形式同步至个人私有仓库，凭证与口令仅保存在系统钥匙串中。状态未连接正在同步…仓库私有仓库名gopaste-sync仓库名仅支持字母、数字、点、连字符与下划线。连接 GitHub断开连接立即同步请先在设置中连接 GitHub 以启用同步立即同步 · 已同步 · 同步中… · 同步失败加密 Sync Snapshot可选客户端 AES-256-GCM 加密（私有仓库默认关闭）。加密口令输入加密口令保存加密口令已保存到系统钥匙串。系统钥匙串中已保存加密口令。请先设置加密口令，或关闭加密开关后再同步。确认解除加密？确认后远端 Sync Snapshot 将被强推覆写为明文 snapshot.json，并清除系统钥匙串中的加密口令。确认解除无法解密远端 Sync Snapshot。请重新输入口令，或用当前本地 Clip History 覆盖重置远端快照。重新输入口令用本地数据覆写重置确认覆写远端快照？这将丢弃无法解密的远端快照，并用当前本地 Clip History 强推覆盖远端（口令框非空则使用新口令加密，为空则使用明文）。确认覆写已开启加密并强推重写远端快照。已解除加密、清除口令并重写为明文快照。已用本地 Clip History 覆盖重置远端快照。Sync Snapshot 已同步。同步仓库必须为私有仓库，以防泄露 Clip History。无法解密 Sync Snapshot，请检查加密口令。GitHub 授权已取消。验证码已过期，请重新连接。尚未配置 GitHub OAuth Client ID（请设置 GOPASTE_GITHUB_CLIENT_ID 或在构建时注入）。手动上传源文件源文件已上传至私有仓库。文件超过 25 MiB 上限，已拒绝上传。请先在设置中连接 GitHub 账号后再上传源文件。共 1 条更多切换侧边栏调整侧边栏宽度清除搜索置顶取消置顶删除复制粘贴复制文字清空未置顶的 Clip？将仅移除未置顶的 Clip，Pinned Clip 会保留。取消清空类别来源时间规格TextLinkImageVideoAudioFile刚刚",
 	[]uint16{
 		7, 17, 14, 12, 15, 6, 6, 6, 6, 48, 6, 6, 6, 6, 6, 6,
 		6, 6, 27, 45, 20, 6, 12, 12, 12, 6, 6, 12, 6, 6, 36, 30,
 		12, 9, 6, 6, 8, 21, 24, 12, 6, 15, 102, 15, 29, 6, 12, 71,
 		12, 74, 12, 12, 6, 33, 48, 6, 12, 51, 80, 12, 6, 13, 168, 6,
-		9, 15, 6, 13, 12, 12, 20, 79, 12, 18, 6, 42, 42, 63, 26, 64,
-		53, 25, 39, 100, 21, 36, 47, 62, 9, 6, 15, 21, 12, 6, 12, 6,
-		6, 6, 12, 26, 56, 6, 6, 6, 6, 6, 6, 4, 4, 5, 5, 5,
-		4, 6,
+		9, 15, 6, 15, 12, 66, 13, 12, 12, 47, 12, 13, 16, 16, 20, 67,
+		12, 18, 6, 42, 42, 63, 21, 119, 12, 118, 18, 27, 27, 164, 12, 45,
+		57, 53, 26, 64, 53, 25, 39, 100, 21, 36, 47, 62, 9, 6, 15, 21,
+		12, 6, 12, 6, 6, 6, 12, 26, 56, 6, 6, 6, 6, 6, 6, 4,
+		4, 5, 5, 5, 4, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -447,6 +491,7 @@ func init() {
 		i18n.MessageSpec{Key: "syncStatusWaiting", Params: []i18n.Param{{Name: "code", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "syncStatusConnected", Params: []i18n.Param{{Name: "user", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "syncErrorPrefix", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "syncErrorRateLimited", Params: []i18n.Param{{Name: "seconds", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "uploadFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clipCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "timeMinutesAgo", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
@@ -514,6 +559,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SyncErrorPrefix != nil {
 		s.SyncErrorPrefix = t.SyncErrorPrefix
+	}
+	if t.SyncErrorRateLimited != nil {
+		s.SyncErrorRateLimited = t.SyncErrorRateLimited
 	}
 	if t.UploadFailed != nil {
 		s.UploadFailed = t.UploadFailed
@@ -1446,6 +1494,27 @@ func SyncRepoLabel(cx *core.Scope) string { return textFor(cx, textSyncRepoLabel
 // SyncRepoLabel is the package's SyncRepoLabel in the language of msgs.
 func (msgs Messages) SyncRepoLabel() string { return msgs.text(textSyncRepoLabel) }
 
+// SyncRepoNameLabel says "Repository name"
+// in the language the app shows under cx.
+func SyncRepoNameLabel(cx *core.Scope) string { return textFor(cx, textSyncRepoNameLabel) }
+
+// SyncRepoNameLabel is the package's SyncRepoNameLabel in the language of msgs.
+func (msgs Messages) SyncRepoNameLabel() string { return msgs.text(textSyncRepoNameLabel) }
+
+// SyncRepoNamePlaceholder says "gopaste-sync"
+// in the language the app shows under cx.
+func SyncRepoNamePlaceholder(cx *core.Scope) string { return textFor(cx, textSyncRepoNamePlaceholder) }
+
+// SyncRepoNamePlaceholder is the package's SyncRepoNamePlaceholder in the language of msgs.
+func (msgs Messages) SyncRepoNamePlaceholder() string { return msgs.text(textSyncRepoNamePlaceholder) }
+
+// SyncRepoNameInvalid says "Repository name may only contain letters, numbers, dots, hyphens, and underscores."
+// in the language the app shows under cx.
+func SyncRepoNameInvalid(cx *core.Scope) string { return textFor(cx, textSyncRepoNameInvalid) }
+
+// SyncRepoNameInvalid is the package's SyncRepoNameInvalid in the language of msgs.
+func (msgs Messages) SyncRepoNameInvalid() string { return msgs.text(textSyncRepoNameInvalid) }
+
 // SyncConnectButton says "Connect GitHub"
 // in the language the app shows under cx.
 func SyncConnectButton(cx *core.Scope) string { return textFor(cx, textSyncConnectButton) }
@@ -1467,6 +1536,45 @@ func SyncNowButton(cx *core.Scope) string { return textFor(cx, textSyncNowButton
 // SyncNowButton is the package's SyncNowButton in the language of msgs.
 func (msgs Messages) SyncNowButton() string { return msgs.text(textSyncNowButton) }
 
+// SyncFooterDisconnectedTooltip says "Connect GitHub in Settings to enable sync"
+// in the language the app shows under cx.
+func SyncFooterDisconnectedTooltip(cx *core.Scope) string {
+	return textFor(cx, textSyncFooterDisconnectedTooltip)
+}
+
+// SyncFooterDisconnectedTooltip is the package's SyncFooterDisconnectedTooltip in the language of msgs.
+func (msgs Messages) SyncFooterDisconnectedTooltip() string {
+	return msgs.text(textSyncFooterDisconnectedTooltip)
+}
+
+// SyncFooterSyncTooltip says "Sync now"
+// in the language the app shows under cx.
+func SyncFooterSyncTooltip(cx *core.Scope) string { return textFor(cx, textSyncFooterSyncTooltip) }
+
+// SyncFooterSyncTooltip is the package's SyncFooterSyncTooltip in the language of msgs.
+func (msgs Messages) SyncFooterSyncTooltip() string { return msgs.text(textSyncFooterSyncTooltip) }
+
+// SyncFooterSynced says " · Synced"
+// in the language the app shows under cx.
+func SyncFooterSynced(cx *core.Scope) string { return textFor(cx, textSyncFooterSynced) }
+
+// SyncFooterSynced is the package's SyncFooterSynced in the language of msgs.
+func (msgs Messages) SyncFooterSynced() string { return msgs.text(textSyncFooterSynced) }
+
+// SyncFooterSyncing says " · Syncing…"
+// in the language the app shows under cx.
+func SyncFooterSyncing(cx *core.Scope) string { return textFor(cx, textSyncFooterSyncing) }
+
+// SyncFooterSyncing is the package's SyncFooterSyncing in the language of msgs.
+func (msgs Messages) SyncFooterSyncing() string { return msgs.text(textSyncFooterSyncing) }
+
+// SyncFooterFailed says " · Sync failed"
+// in the language the app shows under cx.
+func SyncFooterFailed(cx *core.Scope) string { return textFor(cx, textSyncFooterFailed) }
+
+// SyncFooterFailed is the package's SyncFooterFailed in the language of msgs.
+func (msgs Messages) SyncFooterFailed() string { return msgs.text(textSyncFooterFailed) }
+
 // SyncEncryptionLabel says "Encrypt Sync Snapshot"
 // in the language the app shows under cx.
 func SyncEncryptionLabel(cx *core.Scope) string { return textFor(cx, textSyncEncryptionLabel) }
@@ -1474,7 +1582,7 @@ func SyncEncryptionLabel(cx *core.Scope) string { return textFor(cx, textSyncEnc
 // SyncEncryptionLabel is the package's SyncEncryptionLabel in the language of msgs.
 func (msgs Messages) SyncEncryptionLabel() string { return msgs.text(textSyncEncryptionLabel) }
 
-// SyncEncryptionDetail says "Client-side AES-256-GCM encryption (recommended). Turn off for plaintext JSON."
+// SyncEncryptionDetail says "Optional client-side AES-256-GCM encryption (off by default for private repos)."
 // in the language the app shows under cx.
 func SyncEncryptionDetail(cx *core.Scope) string { return textFor(cx, textSyncEncryptionDetail) }
 
@@ -1531,6 +1639,118 @@ func SyncPassphraseRequired(cx *core.Scope) string { return textFor(cx, textSync
 // SyncPassphraseRequired is the package's SyncPassphraseRequired in the language of msgs.
 func (msgs Messages) SyncPassphraseRequired() string { return msgs.text(textSyncPassphraseRequired) }
 
+// SyncDecryptConfirmTitle says "Turn off encryption?"
+// in the language the app shows under cx.
+func SyncDecryptConfirmTitle(cx *core.Scope) string { return textFor(cx, textSyncDecryptConfirmTitle) }
+
+// SyncDecryptConfirmTitle is the package's SyncDecryptConfirmTitle in the language of msgs.
+func (msgs Messages) SyncDecryptConfirmTitle() string { return msgs.text(textSyncDecryptConfirmTitle) }
+
+// SyncDecryptConfirmDesc says "Your remote Sync Snapshot will be rewritten as plaintext snapshot.json and the saved passphrase will be removed from the keychain."
+// in the language the app shows under cx.
+func SyncDecryptConfirmDesc(cx *core.Scope) string { return textFor(cx, textSyncDecryptConfirmDesc) }
+
+// SyncDecryptConfirmDesc is the package's SyncDecryptConfirmDesc in the language of msgs.
+func (msgs Messages) SyncDecryptConfirmDesc() string { return msgs.text(textSyncDecryptConfirmDesc) }
+
+// SyncDecryptConfirmAction says "Turn Off Encryption"
+// in the language the app shows under cx.
+func SyncDecryptConfirmAction(cx *core.Scope) string {
+	return textFor(cx, textSyncDecryptConfirmAction)
+}
+
+// SyncDecryptConfirmAction is the package's SyncDecryptConfirmAction in the language of msgs.
+func (msgs Messages) SyncDecryptConfirmAction() string {
+	return msgs.text(textSyncDecryptConfirmAction)
+}
+
+// SyncDecryptBannerTitle says "Failed to decrypt the remote Sync Snapshot. Re-enter your passphrase, or overwrite the remote snapshot with your local Clip History."
+// in the language the app shows under cx.
+func SyncDecryptBannerTitle(cx *core.Scope) string { return textFor(cx, textSyncDecryptBannerTitle) }
+
+// SyncDecryptBannerTitle is the package's SyncDecryptBannerTitle in the language of msgs.
+func (msgs Messages) SyncDecryptBannerTitle() string { return msgs.text(textSyncDecryptBannerTitle) }
+
+// SyncDecryptRetryPassphrase says "Re-enter Passphrase"
+// in the language the app shows under cx.
+func SyncDecryptRetryPassphrase(cx *core.Scope) string {
+	return textFor(cx, textSyncDecryptRetryPassphrase)
+}
+
+// SyncDecryptRetryPassphrase is the package's SyncDecryptRetryPassphrase in the language of msgs.
+func (msgs Messages) SyncDecryptRetryPassphrase() string {
+	return msgs.text(textSyncDecryptRetryPassphrase)
+}
+
+// SyncDecryptResetRemote says "Reset Remote with Local Data"
+// in the language the app shows under cx.
+func SyncDecryptResetRemote(cx *core.Scope) string { return textFor(cx, textSyncDecryptResetRemote) }
+
+// SyncDecryptResetRemote is the package's SyncDecryptResetRemote in the language of msgs.
+func (msgs Messages) SyncDecryptResetRemote() string { return msgs.text(textSyncDecryptResetRemote) }
+
+// SyncResetRemoteConfirmTitle says "Overwrite remote snapshot?"
+// in the language the app shows under cx.
+func SyncResetRemoteConfirmTitle(cx *core.Scope) string {
+	return textFor(cx, textSyncResetRemoteConfirmTitle)
+}
+
+// SyncResetRemoteConfirmTitle is the package's SyncResetRemoteConfirmTitle in the language of msgs.
+func (msgs Messages) SyncResetRemoteConfirmTitle() string {
+	return msgs.text(textSyncResetRemoteConfirmTitle)
+}
+
+// SyncResetRemoteConfirmDesc says "This replaces the unreadable remote Sync Snapshot with your current local Clip History (encrypted with the passphrase field if non-empty, otherwise plaintext)."
+// in the language the app shows under cx.
+func SyncResetRemoteConfirmDesc(cx *core.Scope) string {
+	return textFor(cx, textSyncResetRemoteConfirmDesc)
+}
+
+// SyncResetRemoteConfirmDesc is the package's SyncResetRemoteConfirmDesc in the language of msgs.
+func (msgs Messages) SyncResetRemoteConfirmDesc() string {
+	return msgs.text(textSyncResetRemoteConfirmDesc)
+}
+
+// SyncResetRemoteConfirmAction says "Overwrite Remote"
+// in the language the app shows under cx.
+func SyncResetRemoteConfirmAction(cx *core.Scope) string {
+	return textFor(cx, textSyncResetRemoteConfirmAction)
+}
+
+// SyncResetRemoteConfirmAction is the package's SyncResetRemoteConfirmAction in the language of msgs.
+func (msgs Messages) SyncResetRemoteConfirmAction() string {
+	return msgs.text(textSyncResetRemoteConfirmAction)
+}
+
+// SyncEncryptionEnabledRewritten says "Encryption enabled and remote snapshot rewritten."
+// in the language the app shows under cx.
+func SyncEncryptionEnabledRewritten(cx *core.Scope) string {
+	return textFor(cx, textSyncEncryptionEnabledRewritten)
+}
+
+// SyncEncryptionEnabledRewritten is the package's SyncEncryptionEnabledRewritten in the language of msgs.
+func (msgs Messages) SyncEncryptionEnabledRewritten() string {
+	return msgs.text(textSyncEncryptionEnabledRewritten)
+}
+
+// SyncEncryptionDisabledRewritten says "Encryption turned off, passphrase cleared, and remote snapshot rewritten as plaintext."
+// in the language the app shows under cx.
+func SyncEncryptionDisabledRewritten(cx *core.Scope) string {
+	return textFor(cx, textSyncEncryptionDisabledRewritten)
+}
+
+// SyncEncryptionDisabledRewritten is the package's SyncEncryptionDisabledRewritten in the language of msgs.
+func (msgs Messages) SyncEncryptionDisabledRewritten() string {
+	return msgs.text(textSyncEncryptionDisabledRewritten)
+}
+
+// SyncRemoteResetDone says "Remote snapshot overwritten with local Clip History."
+// in the language the app shows under cx.
+func SyncRemoteResetDone(cx *core.Scope) string { return textFor(cx, textSyncRemoteResetDone) }
+
+// SyncRemoteResetDone is the package's SyncRemoteResetDone in the language of msgs.
+func (msgs Messages) SyncRemoteResetDone() string { return msgs.text(textSyncRemoteResetDone) }
+
 // SyncLastSynced says "Sync Snapshot up to date."
 // in the language the app shows under cx.
 func SyncLastSynced(cx *core.Scope) string { return textFor(cx, textSyncLastSynced) }
@@ -1577,6 +1797,51 @@ func (msgs Messages) SyncErrorPrefix(error_ string) string {
 			return "Sync error: " + msgs.arg(error_)
 		case "zh-Hans":
 			return "同步失败：" + error_
+		}
+	}
+}
+
+// SyncErrorRateLimited says "GitHub rate limit reached. Will retry after {seconds}s."
+// in the language the app shows under cx.
+func SyncErrorRateLimited(cx *core.Scope, seconds string) string {
+	return For(cx).SyncErrorRateLimited(seconds)
+}
+
+// SyncErrorRateLimited is the package's SyncErrorRateLimited in the language of msgs.
+func (msgs Messages) SyncErrorRateLimited(seconds string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SyncErrorRateLimited(seconds))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "syncErrorRateLimited", seconds); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SyncErrorRateLimited; f != nil {
+					return f(seconds)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "syncErrorRateLimited", seconds); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SyncErrorRateLimited; f != nil {
+					return f(seconds)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "GitHub rate limit reached. Will retry after " + msgs.arg(seconds) + "s."
+		case "zh-Hans":
+			return "触发 GitHub 限频，将在 " + seconds + " 秒后自动退避重试。"
 		}
 	}
 }

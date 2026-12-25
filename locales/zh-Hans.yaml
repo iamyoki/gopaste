@@ -74,19 +74,40 @@ syncStatusWaiting: "等待浏览器授权 — 已复制验证码 {code}"
 syncStatusConnected: "已连接：@{user}"
 syncStatusSyncing: 正在同步…
 syncRepoLabel: 仓库
+syncRepoNameLabel: 私有仓库名
+syncRepoNamePlaceholder: gopaste-sync
+syncRepoNameInvalid: 仓库名仅支持字母、数字、点、连字符与下划线。
 syncConnectButton: 连接 GitHub
 syncDisconnectButton: 断开连接
 syncNowButton: 立即同步
+syncFooterDisconnectedTooltip: 请先在设置中连接 GitHub 以启用同步
+syncFooterSyncTooltip: 立即同步
+syncFooterSynced: " · 已同步"
+syncFooterSyncing: " · 同步中…"
+syncFooterFailed: " · 同步失败"
 syncEncryptionLabel: 加密 Sync Snapshot
-syncEncryptionDetail: 默认开启客户端 AES-256-GCM 加密，关闭后使用明文 JSON 模式。
+syncEncryptionDetail: 可选客户端 AES-256-GCM 加密（私有仓库默认关闭）。
 syncPassphraseLabel: 加密口令
 syncPassphrasePlaceholder: 输入加密口令
 syncPassphraseSave: 保存
 syncPassphraseSaved: 加密口令已保存到系统钥匙串。
 syncPassphraseConfigured: 系统钥匙串中已保存加密口令。
 syncPassphraseRequired: 请先设置加密口令，或关闭加密开关后再同步。
+syncDecryptConfirmTitle: 确认解除加密？
+syncDecryptConfirmDesc: 确认后远端 Sync Snapshot 将被强推覆写为明文 snapshot.json，并清除系统钥匙串中的加密口令。
+syncDecryptConfirmAction: 确认解除
+syncDecryptBannerTitle: 无法解密远端 Sync Snapshot。请重新输入口令，或用当前本地 Clip History 覆盖重置远端快照。
+syncDecryptRetryPassphrase: 重新输入口令
+syncDecryptResetRemote: 用本地数据覆写重置
+syncResetRemoteConfirmTitle: 确认覆写远端快照？
+syncResetRemoteConfirmDesc: 这将丢弃无法解密的远端快照，并用当前本地 Clip History 强推覆盖远端（口令框非空则使用新口令加密，为空则使用明文）。
+syncResetRemoteConfirmAction: 确认覆写
+syncEncryptionEnabledRewritten: 已开启加密并强推重写远端快照。
+syncEncryptionDisabledRewritten: 已解除加密、清除口令并重写为明文快照。
+syncRemoteResetDone: 已用本地 Clip History 覆盖重置远端快照。
 syncLastSynced: Sync Snapshot 已同步。
 syncErrorPrefix: "同步失败：{error}"
+syncErrorRateLimited: "触发 GitHub 限频，将在 {seconds} 秒后自动退避重试。"
 syncErrorPublicRepo: 同步仓库必须为私有仓库，以防泄露 Clip History。
 syncErrorDecrypt: 无法解密 Sync Snapshot，请检查加密口令。
 syncErrorAccessDenied: GitHub 授权已取消。

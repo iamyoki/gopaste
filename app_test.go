@@ -658,16 +658,19 @@ func TestMenuSyncAndSettingsHooks(t *testing.T) {
 	app.HotKey("alt+v")
 	panel := app.Surface("id:main-panel")
 
+	// menu-sync must be removed from the ... menu and externalized as footer-sync-btn.
 	panel.Press("id:more-menu-btn")
-	panel.Press("id:menu-sync")
-	if syncCalls != 1 {
-		t.Fatalf("syncCalls = %d, want 1", syncCalls)
+	if panel.Exists("id:menu-sync") {
+		t.Fatal("expected menu-sync removed from ... menu")
 	}
-
-	panel.Press("id:more-menu-btn")
 	panel.Press("id:menu-settings")
 	if settingsCalls != 1 {
 		t.Fatalf("settingsCalls = %d, want 1", settingsCalls)
+	}
+
+	panel.Press("id:footer-sync-btn")
+	if syncCalls != 1 {
+		t.Fatalf("syncCalls = %d, want 1", syncCalls)
 	}
 }
 

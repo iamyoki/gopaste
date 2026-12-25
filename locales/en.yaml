@@ -74,19 +74,40 @@ syncStatusWaiting: "Waiting for authorization — code {code} copied"
 syncStatusConnected: "Connected as @{user}"
 syncStatusSyncing: Syncing…
 syncRepoLabel: Repository
+syncRepoNameLabel: Repository name
+syncRepoNamePlaceholder: gopaste-sync
+syncRepoNameInvalid: Repository name may only contain letters, numbers, dots, hyphens, and underscores.
 syncConnectButton: Connect GitHub
 syncDisconnectButton: Disconnect
 syncNowButton: Sync Now
+syncFooterDisconnectedTooltip: Connect GitHub in Settings to enable sync
+syncFooterSyncTooltip: Sync now
+syncFooterSynced: " · Synced"
+syncFooterSyncing: " · Syncing…"
+syncFooterFailed: " · Sync failed"
 syncEncryptionLabel: Encrypt Sync Snapshot
-syncEncryptionDetail: Client-side AES-256-GCM encryption (recommended). Turn off for plaintext JSON.
+syncEncryptionDetail: Optional client-side AES-256-GCM encryption (off by default for private repos).
 syncPassphraseLabel: Encryption passphrase
 syncPassphrasePlaceholder: Enter passphrase
 syncPassphraseSave: Save
 syncPassphraseSaved: Passphrase saved to keychain.
 syncPassphraseConfigured: A passphrase is saved in the keychain.
 syncPassphraseRequired: Enter an encryption passphrase or turn off encryption before syncing.
+syncDecryptConfirmTitle: Turn off encryption?
+syncDecryptConfirmDesc: Your remote Sync Snapshot will be rewritten as plaintext snapshot.json and the saved passphrase will be removed from the keychain.
+syncDecryptConfirmAction: Turn Off Encryption
+syncDecryptBannerTitle: Failed to decrypt the remote Sync Snapshot. Re-enter your passphrase, or overwrite the remote snapshot with your local Clip History.
+syncDecryptRetryPassphrase: Re-enter Passphrase
+syncDecryptResetRemote: Reset Remote with Local Data
+syncResetRemoteConfirmTitle: Overwrite remote snapshot?
+syncResetRemoteConfirmDesc: This replaces the unreadable remote Sync Snapshot with your current local Clip History (encrypted with the passphrase field if non-empty, otherwise plaintext).
+syncResetRemoteConfirmAction: Overwrite Remote
+syncEncryptionEnabledRewritten: Encryption enabled and remote snapshot rewritten.
+syncEncryptionDisabledRewritten: Encryption turned off, passphrase cleared, and remote snapshot rewritten as plaintext.
+syncRemoteResetDone: Remote snapshot overwritten with local Clip History.
 syncLastSynced: Sync Snapshot up to date.
 syncErrorPrefix: "Sync error: {error}"
+syncErrorRateLimited: "GitHub rate limit reached. Will retry after {seconds}s."
 syncErrorPublicRepo: Sync repository must be private to protect Clip History.
 syncErrorDecrypt: Could not decrypt Sync Snapshot. Check your encryption passphrase.
 syncErrorAccessDenied: GitHub authorization was denied.
