@@ -35,7 +35,7 @@ jobs:
           echo "Previous tag: ${PREV_TAG:-<none>}"
           go run ./cmd/releasecheck \
             -tag "${GITHUB_REF_NAME}" \
-            -nsgo nsgo.yaml \
+            -nsgo cmd/gopaste/nsgo.yaml \
             -changelog CHANGELOG.md \
             -notes-out release-notes.md \
             -prev-tag "${PREV_TAG}" \
@@ -80,13 +80,16 @@ jobs:
           path: .
 
       - name: Check target
-        run: nsgo check -target ${{ matrix.target }}
+        run: |
+          nsgo check -target ${{ matrix.target }} ./cmd/gopaste
+          nsgo check -target ${{ matrix.target }} ./internal/...
+          nsgo check -target ${{ matrix.target }} ./cmd/releasecheck
 
       - name: Run test suite
         run: go test -count=1 ./...
 
       - name: Build release package
-        run: nsgo build -release -target ${{ matrix.target }} -release-notes release-notes.md
+        run: nsgo build -release -target ${{ matrix.target }} -release-notes release-notes.md ./cmd/gopaste
 
       - name: Stage macOS release artifacts
         if: matrix.target == 'macos_arm64'

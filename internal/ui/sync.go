@@ -14,7 +14,7 @@ import (
 
 	"gopaste/internal/domain/clip"
 	"gopaste/internal/sync/github"
-	"gopaste/locales"
+	"gopaste/internal/locales"
 )
 
 const (

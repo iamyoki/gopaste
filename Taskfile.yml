@@ -1,0 +1,32 @@
+version: '3'
+
+vars:
+  BUILD_TARGETS: '{{if eq OS "windows"}}windows_x64{{else if eq OS "darwin"}}macos_arm64{{else}}macos_arm64,windows_x64{{end}}'
+
+tasks:
+  dev:
+    desc: Start GoPaste in dev mode with hot reload
+    cmds:
+      - go tool nsgo dev ./cmd/gopaste
+
+  check:
+    desc: Check catalogs, formatting, and vet macOS/Windows targets across the repo
+    cmds:
+      - go tool nsgo check -target macos_arm64,windows_x64 ./cmd/gopaste
+      - go tool nsgo check -target macos_arm64,windows_x64 ./internal/...
+      - go tool nsgo check -target macos_arm64,windows_x64 ./cmd/releasecheck
+
+  test:
+    desc: Run all Go unit and integration tests
+    cmds:
+      - go test -count=1 ./...
+
+  build:
+    desc: Build GoPaste for the current platform into dist/
+    cmds:
+      - go tool nsgo build -target {{.BUILD_TARGETS}} {{.CLI_ARGS}} ./cmd/gopaste
+
+  release-check:
+    desc: Validate a release tag against cmd/gopaste/nsgo.yaml and CHANGELOG.md (pass -- -tag vX.Y.Z)
+    cmds:
+      - go run ./cmd/releasecheck -nsgo cmd/gopaste/nsgo.yaml -changelog CHANGELOG.md {{.CLI_ARGS}}

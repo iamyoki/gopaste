@@ -13,7 +13,7 @@ import (
 
 	"gopaste/internal/domain/clip"
 	"gopaste/internal/platform"
-	"gopaste/locales"
+	"gopaste/internal/locales"
 )
 
 // settingsWriter serializes background settings writes off the NSGo UI

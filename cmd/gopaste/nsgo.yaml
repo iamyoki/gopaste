@@ -21,8 +21,11 @@ dev:
   # true, the default, rebuilds and restarts on save; false runs once and exits with the app.
   hot_reload: true
 
+i18n:
+  dir: ../../internal/locales
+
 build:
-  output: dist
+  output: ../../dist
   # true opens the output directory after building.
   open: false
   # GoPaste targets macOS and Windows desktops.

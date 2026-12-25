@@ -1,21 +1,22 @@
 # 发布流程与版本管理
 
-[`nsgo.yaml`](../nsgo.yaml) 的 `version`（SemVer 2.0.0）是唯一版本号来源，与设置页底部 `core.App().Version`、`CHANGELOG.md`、Git Tag（`vX.Y.Z`）和 GitHub Release 保持严格一致。含预发布后缀（`-alpha` / `-beta` / `-rc` 等）的 Tag 会自动标记为 **Pre-release**。
+[`cmd/gopaste/nsgo.yaml`](../cmd/gopaste/nsgo.yaml) 的 `version`（SemVer 2.0.0）是唯一版本号来源，与设置页底部 `core.App().Version`、`CHANGELOG.md`、Git Tag（`vX.Y.Z`）和 GitHub Release 保持严格一致。含预发布后缀（`-alpha` / `-beta` / `-rc` 等）的 Tag 会自动标记为 **Pre-release**。
 
 ## 标准 4 步闭环（先准备提交，再打 Tag）
 
 1. **准备发版内容**（对 Agent 说「准备发布 `vX.Y.Z`」）：
    - Agent 根据 `git log <上个Tag>..HEAD` 与 commit 引用的 `#issue`，按 Keep a Changelog 1.1.0 起草 `CHANGELOG.md` 的 `## [X.Y.Z] - YYYY-MM-DD` 段落（并更新底部 compare 链接）。
-   - 更新 `nsgo.yaml` 的 `version: X.Y.Z`。
+   - 更新 `cmd/gopaste/nsgo.yaml` 的 `version: X.Y.Z`。
    - 运行本地校验：
      ```powershell
-     go tool nsgo check -target macos_arm64,windows_x64
-     go test -count=1 ./...
-     go run ./cmd/releasecheck -tag vX.Y.Z -nsgo nsgo.yaml -changelog CHANGELOG.md
+     task check
+     task test
+     task release-check -- -tag vX.Y.Z
      ```
+     （等价于直接运行 `go tool nsgo check -target macos_arm64,windows_x64 ./cmd/gopaste` / `./internal/...` / `./cmd/releasecheck`、`go test -count=1 ./...` 和 `go run ./cmd/releasecheck -tag vX.Y.Z -nsgo cmd/gopaste/nsgo.yaml -changelog CHANGELOG.md`。）
 2. **审阅并推送 `main`**：确认 `git diff` 无误后提交并推送：
    ```powershell
-   git add nsgo.yaml CHANGELOG.md
+   git add cmd/gopaste/nsgo.yaml CHANGELOG.md
    git commit -m "chore(release): prepare vX.Y.Z"
    git push origin main
    ```
@@ -38,6 +39,6 @@
 
 本期采用零密钥发版；后续如需启用自更新，增量接入 3 步：
 
-- 运行 `go tool nsgo keygen -hybrid`，公钥写入 `nsgo.yaml` `updates.key`，私钥存入 GitHub Secret `NSGO_UPDATES_KEY`。
+- 运行 `go tool nsgo keygen -hybrid`，公钥写入 `cmd/gopaste/nsgo.yaml` `updates.key`，私钥存入 GitHub Secret `NSGO_UPDATES_KEY`。
 - 在 `release.yml` 中用 `nsgo sign updates` 合并双端签名清单 `nsgo-update.yaml`，上传前执行 `nsgo publish preflight updates -json`。
 - 在 `internal/ui/settings.go` 中接入 NSGo `updater` API（`CapabilityOf` / `Status` / `Check`）。

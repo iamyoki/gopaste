@@ -44,7 +44,7 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("releasecheck", flag.ContinueOnError)
 	var opt options
 	fs.StringVar(&opt.tag, "tag", "", "release git tag (e.g. v0.1.0)")
-	fs.StringVar(&opt.nsgoPath, "nsgo", "nsgo.yaml", "path to nsgo.yaml")
+	fs.StringVar(&opt.nsgoPath, "nsgo", "cmd/gopaste/nsgo.yaml", "path to nsgo.yaml")
 	fs.StringVar(&opt.changelogPath, "changelog", "CHANGELOG.md", "path to CHANGELOG.md")
 	fs.StringVar(&opt.notesOut, "notes-out", "", "optional path to write extracted release notes")
 	fs.StringVar(&opt.prevTag, "prev-tag", "", "optional previous release tag for Full Changelog compare link")

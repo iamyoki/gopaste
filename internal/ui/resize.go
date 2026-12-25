@@ -10,7 +10,7 @@ import (
 
 	"gopaste/internal/domain/clip"
 	"gopaste/internal/platform"
-	"gopaste/locales"
+	"gopaste/internal/locales"
 )
 
 const (

@@ -21,7 +21,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"gopaste/internal/domain/clip"
-	"gopaste/locales"
+	"gopaste/internal/locales"
 )
 
 const (
