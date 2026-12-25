@@ -31,7 +31,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          PREV_TAG="$(git tag --sort=-v:refname 'v*.*.*' | grep -vxF "${GITHUB_REF_NAME}" | head -n 1 || true)"
+          PREV_TAG="$(git -c versionsort.suffix=- tag --merged HEAD --sort=-v:refname 'v*.*.*' | grep -vxF "${GITHUB_REF_NAME}" | head -n 1 || true)"
           echo "Previous tag: ${PREV_TAG:-<none>}"
           go run ./cmd/releasecheck \
             -tag "${GITHUB_REF_NAME}" \
@@ -151,6 +151,7 @@ jobs:
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.validate.outputs.tag }}
           PRERELEASE: ${{ needs.validate.outputs.prerelease }}
         run: |
