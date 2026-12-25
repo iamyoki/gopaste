@@ -187,7 +187,7 @@ func (o *ocrState) runWorker() {
 			}
 		}
 
-		err := o.executeJob(job.clipID)
+		updated, err := o.executeJob(job.clipID)
 		if o.root == nil || o.root.Disposed() {
 			return
 		}
@@ -197,8 +197,10 @@ func (o *ocrState) runWorker() {
 				delete(o.status, job.clipID)
 				delete(o.errors, job.clipID)
 				o.bump()
-				o.app.refresh(false)
-				o.app.scheduleSync()
+				if updated.OCRText != "" {
+					o.app.refresh(false)
+					o.app.scheduleSync()
+				}
 				return
 			}
 			if errors.Is(err, clip.ErrNotFound) || errors.Is(err, context.Canceled) {
@@ -214,9 +216,8 @@ func (o *ocrState) runWorker() {
 	}
 }
 
-func (o *ocrState) executeJob(clipID string) error {
-	_, err := o.app.svc.RecognizeOCRWith(o.ctx, clipID, o.app.ocrAdapter)
-	return err
+func (o *ocrState) executeJob(clipID string) (clip.Clip, error) {
+	return o.app.svc.RecognizeOCRWith(o.ctx, clipID, o.app.ocrAdapter)
 }
 
 type ocrCardIDs struct {

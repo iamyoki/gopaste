@@ -131,6 +131,11 @@ func TestFuzzyMatcherBilingualKindKeywordsWithoutFuzzyNoise(t *testing.T) {
 		})
 	}
 
+	// 3+ letter abbreviations fuzzy-match kind keywords (e.g. "clr" -> KindColor).
+	if got := DefaultMatcher.FilterAndSort(clips, "clr"); len(got) != 1 || got[0].ID != "c-color" {
+		t.Fatalf("expected 'clr' to fuzzy-match c-color, got %+v", got)
+	}
+
 	// Short abbreviations must NOT falsely fuzzy-match kind keyword tables.
 	noiseCases := []struct {
 		query string
@@ -145,6 +150,23 @@ func TestFuzzyMatcherBilingualKindKeywordsWithoutFuzzyNoise(t *testing.T) {
 			t.Fatalf("expected %q not to fuzzy-match kind keywords for %s, got %+v", nc.query, nc.clip.Kind, got)
 		}
 	}
+}
+
+func TestFuzzyMatcherMixedCJKAndASCII(t *testing.T) {
+	base := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	clips := []Clip{
+		{ID: "mixed-hit", Kind: KindText, Text: "GoPaste 架构笔记 SidebarShell", UpdatedAt: base},
+		{ID: "cjk-only", Kind: KindText, Text: "架构笔记 文档说明", UpdatedAt: base.Add(time.Minute)},
+		{ID: "ascii-only", Kind: KindText, Text: "SidebarShell notes", UpdatedAt: base.Add(2 * time.Minute)},
+		{ID: "img-png", Kind: KindImage, FileName: "receipt.png", OCRText: "实付金额 298", UpdatedAt: base.Add(3 * time.Minute)},
+	}
+
+	// Space-separated mixed CJK + fuzzy ASCII abbreviation.
+	assertClipOrder(t, DefaultMatcher.FilterAndSort(clips, "架构笔记 sbs"), "mixed-hit")
+	// Adjacent mixed CJK + ASCII without space.
+	assertClipOrder(t, DefaultMatcher.FilterAndSort(clips, "实付298"), "img-png")
+	// Mixed CJK kind keyword + fuzzy ASCII kind keyword.
+	assertClipOrder(t, DefaultMatcher.FilterAndSort(clips, "图片 png"), "img-png")
 }
 
 func makeLargeCodeClips(count int) []Clip {

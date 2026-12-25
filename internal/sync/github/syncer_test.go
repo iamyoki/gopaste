@@ -1040,9 +1040,22 @@ func TestSyncerEncryptionTransitionsForceRewrite(t *testing.T) {
 		t.Fatalf("SaveMedia: %v", err)
 	}
 
+	colorText := "#ff6600"
+	colorHash := clip.ComputeHash(clip.KindColor, []byte(colorText))
 	clips := []clip.Clip{
 		{ID: "1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("hello")), Text: "hello", CreatedAt: now, UpdatedAt: now},
 		{ID: "2", Kind: clip.KindImage, Hash: imgHash, MediaPath: imgPath, CreatedAt: now, UpdatedAt: now},
+		{ID: "3", Kind: clip.KindColor, Hash: colorHash, Text: colorText, CreatedAt: now, UpdatedAt: now},
+	}
+
+	assertHasColor := func(label string, pulled []clip.Clip) {
+		t.Helper()
+		for _, c := range pulled {
+			if c.Kind == clip.KindColor && c.Text == colorText && c.Hash == colorHash {
+				return
+			}
+		}
+		t.Fatalf("%s: expected KindColor clip %q in pulled snapshot, got %+v", label, colorText, pulled)
 	}
 
 	s := NewSyncerWithConfig(sec, media, Config{APIBaseURL: fg.server.URL})
@@ -1060,13 +1073,24 @@ func TestSyncerEncryptionTransitionsForceRewrite(t *testing.T) {
 	if _, ok := files["media/"+imgHash+".png"]; !ok {
 		t.Fatalf("expected plaintext media blob, got %v", files)
 	}
+	plainPulled, err := s.PullSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("initial plaintext PullSnapshot: %v", err)
+	}
+	assertHasColor("plaintext", plainPulled)
 
-	// 2. Plaintext -> Encrypted force-rewrite drops snapshot.json and plaintext media/*.
-	_ = sec.Set(context.Background(), SecretPassphraseKey, "pass-1")
-	s.SetEncryptionEnabled(true)
-	if err := s.ForceRewriteSnapshot(context.Background(), clips, nil); err != nil {
+	// 2. Plaintext -> Encrypted force-rewrite via WithEncryption (without mutating keychain/mode).
+	if err := s.ForceRewriteSnapshot(WithEncryption(context.Background(), true, "pass-1"), clips, nil); err != nil {
 		t.Fatalf("ForceRewriteSnapshot encrypt: %v", err)
 	}
+	if s.EncryptionEnabled() {
+		t.Fatal("expected WithEncryption not to mutate Syncer.EncryptionEnabled()")
+	}
+	if storedPass, _ := sec.Get(context.Background(), SecretPassphraseKey); storedPass != "" {
+		t.Fatalf("expected WithEncryption not to mutate keychain, got %q", storedPass)
+	}
+	_ = sec.Set(context.Background(), SecretPassphraseKey, "pass-1")
+	s.SetEncryptionEnabled(true)
 	fg.mu.Lock()
 	files = fg.currentFilesLocked("main")
 	commit := fg.lastCommitReq
@@ -1087,6 +1111,11 @@ func TestSyncerEncryptionTransitionsForceRewrite(t *testing.T) {
 	if len(commit.Parents) != 0 || !patch.Force {
 		t.Fatalf("expected orphan single commit force update, parents=%v force=%v", commit.Parents, patch.Force)
 	}
+	encPulled, err := s.PullSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("encrypted PullSnapshot: %v", err)
+	}
+	assertHasColor("encrypted", encPulled)
 
 	// 3. Encrypted -> Plaintext force-rewrite drops snapshot.enc and encrypted media/*.
 	s.SetEncryptionEnabled(false)
@@ -1105,6 +1134,11 @@ func TestSyncerEncryptionTransitionsForceRewrite(t *testing.T) {
 	if _, hasPlain := files["snapshot.json"]; !hasPlain {
 		t.Fatalf("expected snapshot.json after disabling encryption, got %v", files)
 	}
+	rePlainPulled, err := s.PullSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("re-plaintext PullSnapshot: %v", err)
+	}
+	assertHasColor("re-plaintext", rePlainPulled)
 
 	// 4. Forgotten-passphrase overwrite reset: remote has unreadable snapshot.enc,
 	// ForceRewriteSnapshot overwrites it with local history using new passphrase.

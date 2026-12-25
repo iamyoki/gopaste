@@ -265,12 +265,47 @@ func (s *Syncer) SetMediaStore(media clip.MediaStore) {
 	s.mu.Unlock()
 }
 
+type encryptionOverrideKey struct{}
+
+type encryptionOverride struct {
+	enc        bool
+	passphrase string
+}
+
+// WithEncryption attaches a per-call encryption mode and candidate passphrase
+// override to ctx so Syncer operations can validate transitions or retry
+// decryption without mutating the OS keychain or Syncer state before success.
+func WithEncryption(ctx context.Context, enc bool, passphrase string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, encryptionOverrideKey{}, encryptionOverride{
+		enc:        enc,
+		passphrase: passphrase,
+	})
+}
+
+func encryptionOverrideFrom(ctx context.Context) (encryptionOverride, bool) {
+	if ctx == nil {
+		return encryptionOverride{}, false
+	}
+	ov, ok := ctx.Value(encryptionOverrideKey{}).(encryptionOverride)
+	return ov, ok
+}
+
 // EncryptionEnabled reports whether client-side AES-256-GCM encryption is active.
 func (s *Syncer) EncryptionEnabled() bool {
 	s.mu.RLock()
 	on := s.encrypt
 	s.mu.RUnlock()
 	return on
+}
+
+func (s *Syncer) encryptionEnabled(ctx context.Context) bool {
+	if ov, ok := encryptionOverrideFrom(ctx); ok {
+		return ov.enc
+	}
+	return s.EncryptionEnabled()
 }
 
 // SetEncryptionEnabled toggles client-side AES-256-GCM encryption.
@@ -313,6 +348,12 @@ func (s *Syncer) token(ctx context.Context) (string, error) {
 }
 
 func (s *Syncer) passphrase(ctx context.Context) (string, error) {
+	if ov, ok := encryptionOverrideFrom(ctx); ok {
+		if ov.passphrase == "" {
+			return "", ErrPassphraseRequired
+		}
+		return ov.passphrase, nil
+	}
 	if s.secrets == nil {
 		return "", ErrPassphraseRequired
 	}
@@ -625,7 +666,7 @@ func (s *Syncer) PushSnapshotWithTombstones(ctx context.Context, clips []clip.Cl
 	if err != nil {
 		return err
 	}
-	enc := s.EncryptionEnabled()
+	enc := s.encryptionEnabled(ctx)
 	var pass string
 	if enc {
 		pass, err = s.passphrase(ctx)
@@ -648,7 +689,7 @@ func (s *Syncer) PushSnapshotWithTombstones(ctx context.Context, clips []clip.Cl
 
 	for _, c := range clips {
 		switch c.Kind {
-		case clip.KindText, clip.KindLink:
+		case clip.KindText, clip.KindLink, clip.KindColor:
 			snapClips = append(snapClips, SnapshotClip{
 				ID:        c.ID,
 				Kind:      c.Kind,
@@ -963,7 +1004,7 @@ func (s *Syncer) UploadMedia(ctx context.Context, c clip.Clip, maxBytes int64) e
 	if err != nil {
 		return err
 	}
-	enc := s.EncryptionEnabled()
+	enc := s.encryptionEnabled(ctx)
 	var pass string
 	if enc {
 		pass, err = s.passphrase(ctx)

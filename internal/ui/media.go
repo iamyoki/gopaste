@@ -7,10 +7,13 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	_ "golang.org/x/image/webp"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
@@ -21,20 +24,26 @@ import (
 	"gopaste/locales"
 )
 
-const videoThumbMaxEdge = 320
+const (
+	videoThumbMaxEdge     = 320
+	mediaMaxAsyncWorkers  = 4
+	imageSniffHeaderBytes = 512
+)
 
 // mediaThumbs caches asynchronously extracted video first-frame thumbnails,
-// durations, image pixel dimensions, and file stat metadata.
+// durations, image pixel dimensions, sniffed image formats, and file stat metadata.
 // All map fields are accessed exclusively on the NSGo engine goroutine.
 type mediaThumbs struct {
 	root        *core.Scope
 	ctx         context.Context
+	sem         chan struct{}
 	version     *core.Signal[int]
 	frames      map[string]*image.RGBA
 	durations   map[string]time.Duration
 	pending     map[string]bool
 	failed      map[string]bool
 	dims        map[string]image.Point
+	imgFormats  map[string]string
 	dimsPending map[string]bool
 	dimsFailed  map[string]bool
 	sizes       map[string]int64
@@ -46,18 +55,38 @@ func newMediaThumbs(root *core.Scope) *mediaThumbs {
 	return &mediaThumbs{
 		root:        root,
 		ctx:         root.Context(),
+		sem:         make(chan struct{}, mediaMaxAsyncWorkers),
 		version:     core.NewSignal(root, 0),
 		frames:      make(map[string]*image.RGBA),
 		durations:   make(map[string]time.Duration),
 		pending:     make(map[string]bool),
 		failed:      make(map[string]bool),
 		dims:        make(map[string]image.Point),
+		imgFormats:  make(map[string]string),
 		dimsPending: make(map[string]bool),
 		dimsFailed:  make(map[string]bool),
 		sizes:       make(map[string]int64),
 		missing:     make(map[string]bool),
 		statPending: make(map[string]bool),
 	}
+}
+
+func (m *mediaThumbs) runAsync(work func()) {
+	if m == nil || m.ctx == nil || m.root == nil || m.root.Disposed() {
+		return
+	}
+	go func() {
+		select {
+		case m.sem <- struct{}{}:
+			defer func() { <-m.sem }()
+		case <-m.ctx.Done():
+			return
+		}
+		if m.ctx.Err() != nil {
+			return
+		}
+		work()
+	}()
 }
 
 func (m *mediaThumbs) bump() {
@@ -80,7 +109,7 @@ func (m *mediaThumbs) videoFrame(path string) *image.RGBA {
 	}
 	m.pending[path] = true
 	ctx := m.ctx
-	go func() {
+	m.runAsync(func() {
 		vf, err := core.ExtractVideoFrame(ctx, path, core.VideoFrameOptions{
 			At:      0,
 			MaxEdge: videoThumbMaxEdge,
@@ -106,7 +135,7 @@ func (m *mediaThumbs) videoFrame(path string) *image.RGBA {
 				m.bump()
 			}
 		})
-	}()
+	})
 	return nil
 }
 
@@ -123,6 +152,60 @@ func (m *mediaThumbs) videoDuration(path string) time.Duration {
 	return 0
 }
 
+func (m *mediaThumbs) ensureImageMeta(path string) {
+	if m == nil || path == "" || m.dimsPending[path] || m.dimsFailed[path] || m.root == nil || m.root.Disposed() {
+		return
+	}
+	if _, ok := m.dims[path]; ok {
+		return
+	}
+	m.dimsPending[path] = true
+	m.runAsync(func() {
+		var (
+			cfg     image.Config
+			sniffed string
+			err     error
+		)
+		f, openErr := os.Open(path)
+		if openErr != nil {
+			err = openErr
+		} else {
+			var header [imageSniffHeaderBytes]byte
+			n, _ := io.ReadFull(f, header[:])
+			if n > 0 {
+				sniffed = formatFromExt(clip.SniffImageExtension(header[:n]))
+			}
+			if _, seekErr := f.Seek(0, io.SeekStart); seekErr == nil {
+				cfg, _, err = image.DecodeConfig(f)
+			} else {
+				err = seekErr
+			}
+			_ = f.Close()
+		}
+		m.root.Post(func() {
+			delete(m.dimsPending, path)
+			changed := false
+			if sniffed != "" {
+				if m.imgFormats[path] != sniffed {
+					m.imgFormats[path] = sniffed
+					changed = true
+				}
+			}
+			if err == nil && cfg.Width > 0 && cfg.Height > 0 {
+				m.dims[path] = image.Pt(cfg.Width, cfg.Height)
+				changed = true
+			} else if sniffed == "" {
+				m.dimsFailed[path] = true
+			} else {
+				m.dimsFailed[path] = true
+			}
+			if changed {
+				m.bump()
+			}
+		})
+	})
+}
+
 func (m *mediaThumbs) imageDims(path string) (int, int, bool) {
 	if m == nil || path == "" {
 		return 0, 0, false
@@ -131,28 +214,20 @@ func (m *mediaThumbs) imageDims(path string) (int, int, bool) {
 	if pt, ok := m.dims[path]; ok {
 		return pt.X, pt.Y, pt.X > 0 && pt.Y > 0
 	}
-	if m.dimsPending[path] || m.dimsFailed[path] || m.root == nil || m.root.Disposed() {
-		return 0, 0, false
-	}
-	m.dimsPending[path] = true
-	go func() {
-		f, err := os.Open(path)
-		var cfg image.Config
-		if err == nil {
-			cfg, _, err = image.DecodeConfig(f)
-			_ = f.Close()
-		}
-		m.root.Post(func() {
-			delete(m.dimsPending, path)
-			if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
-				m.dimsFailed[path] = true
-				return
-			}
-			m.dims[path] = image.Pt(cfg.Width, cfg.Height)
-			m.bump()
-		})
-	}()
+	m.ensureImageMeta(path)
 	return 0, 0, false
+}
+
+func (m *mediaThumbs) imageFormat(path string) string {
+	if m == nil || path == "" {
+		return ""
+	}
+	_ = m.version.Get()
+	if fmtName, ok := m.imgFormats[path]; ok {
+		return fmtName
+	}
+	m.ensureImageMeta(path)
+	return ""
 }
 
 func (m *mediaThumbs) ensureStat(path string) {
@@ -166,7 +241,7 @@ func (m *mediaThumbs) ensureStat(path string) {
 		return
 	}
 	m.statPending[path] = true
-	go func() {
+	m.runAsync(func() {
 		info, err := os.Stat(path)
 		m.root.Post(func() {
 			delete(m.statPending, path)
@@ -179,22 +254,27 @@ func (m *mediaThumbs) ensureStat(path string) {
 			m.sizes[path] = info.Size()
 			m.bump()
 		})
-	}()
+	})
 }
 
-func (m *mediaThumbs) fileSize(path string, known int64) int64 {
+func (m *mediaThumbs) fileSizeKnown(path string, known int64) (int64, bool) {
 	if known > 0 {
-		return known
+		return known, true
 	}
 	if m == nil || path == "" {
-		return 0
+		return 0, false
 	}
 	_ = m.version.Get()
 	if sz, ok := m.sizes[path]; ok {
-		return sz
+		return sz, true
 	}
 	m.ensureStat(path)
-	return 0
+	return 0, false
+}
+
+func (m *mediaThumbs) fileSize(path string, known int64) int64 {
+	sz, _ := m.fileSizeKnown(path, known)
+	return sz
 }
 
 func (m *mediaThumbs) isPathMissing(path string) bool {
@@ -202,6 +282,19 @@ func (m *mediaThumbs) isPathMissing(path string) bool {
 		return true
 	}
 	_ = m.version.Get()
+	if m.missing[path] {
+		return true
+	}
+	m.ensureStat(path)
+	return false
+}
+
+// isPathMissingUntracked checks cached existence without subscribing signals,
+// safe inside non-reactive event callbacks like DragFiles.
+func (m *mediaThumbs) isPathMissingUntracked(path string) bool {
+	if m == nil || path == "" {
+		return true
+	}
 	if m.missing[path] {
 		return true
 	}
@@ -236,7 +329,7 @@ func (m *mediaThumbs) dragFilesProps(c clip.Clip) core.DesktopViewProps {
 	}
 	return core.DesktopViewProps{
 		DragFiles: func() []string {
-			if m != nil && m.isPathMissing(path) {
+			if m != nil && m.isPathMissingUntracked(path) {
 				return nil
 			}
 			return []string{path}
@@ -256,36 +349,40 @@ func saveClipFile(cx *core.Scope, c clip.Clip) {
 	}, func(bool, string, error) {})
 }
 
+func formatFromExt(ext string) string {
+	ext = strings.ToLower(strings.TrimSpace(ext))
+	if ext == "" {
+		return ""
+	}
+	switch ext {
+	case ".jpg", ".jpeg":
+		return "JPEG"
+	case ".png":
+		return "PNG"
+	case ".gif":
+		return "GIF"
+	case ".webp":
+		return "WEBP"
+	case ".bmp":
+		return "BMP"
+	case ".svg":
+		return "SVG"
+	default:
+		return strings.ToUpper(strings.TrimPrefix(ext, "."))
+	}
+}
+
 // mediaFormatInfo returns a human-readable uppercase format label (e.g. PNG, JPEG, MP4, MP3, PDF).
+// Extensionless image clips return "" so callers can populate the format via magic-byte sniffing.
 func mediaFormatInfo(c clip.Clip) string {
 	candidates := []string{c.FileName, c.FilePath, c.MediaPath}
 	for _, s := range candidates {
 		if s == "" {
 			continue
 		}
-		ext := strings.ToLower(strings.TrimSpace(filepath.Ext(s)))
-		if ext == "" {
-			continue
+		if fmtName := formatFromExt(filepath.Ext(s)); fmtName != "" {
+			return fmtName
 		}
-		switch ext {
-		case ".jpg", ".jpeg":
-			return "JPEG"
-		case ".png":
-			return "PNG"
-		case ".gif":
-			return "GIF"
-		case ".webp":
-			return "WEBP"
-		case ".bmp":
-			return "BMP"
-		case ".svg":
-			return "SVG"
-		default:
-			return strings.ToUpper(strings.TrimPrefix(ext, "."))
-		}
-	}
-	if c.Kind == clip.KindImage {
-		return "PNG"
 	}
 	return ""
 }
@@ -350,24 +447,15 @@ func previewOpenActionNode(cx *core.Scope, c clip.Clip) core.Node {
 }
 
 func mediaActionsNode(cx *core.Scope, c clip.Clip) core.Node {
-	if !isFileLikeKind(c.Kind) || c.FilePath == "" {
+	openBtn := previewOpenActionNode(cx, c)
+	if openBtn == nil {
 		return nil
 	}
 	path := c.FilePath
-	name := c.FileName
 	return core.View{
 		Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter},
 		Children: []core.Node{
-			ui.Button{
-				TestID:   "action-open-file",
-				TextFunc: func() string { return locales.ActionOpenFile(cx) },
-				Icon:     lucide.ExternalLink,
-				Variant:  ui.ButtonOutline,
-				Size:     ui.SizeSmall,
-				OnPress: func() {
-					cx.OpenFile(core.SharedFile{Path: path, Name: name}, func(bool, error) {})
-				},
-			},
+			openBtn,
 			ui.Button{
 				TestID:   "action-reveal-file",
 				TextFunc: func() string { return locales.ActionRevealFile(cx) },

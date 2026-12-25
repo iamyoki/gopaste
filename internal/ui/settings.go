@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
@@ -13,6 +14,83 @@ import (
 	"gopaste/internal/platform"
 	"gopaste/locales"
 )
+
+// settingsWriter serializes background settings writes off the NSGo UI
+// goroutine while coalescing rapid resize updates and flushing on shutdown.
+type settingsWriter struct {
+	mu      sync.Mutex
+	store   clip.SettingsStore
+	pending *clip.Settings
+	running bool
+	done    chan struct{}
+}
+
+func newSettingsWriter(store clip.SettingsStore) *settingsWriter {
+	return &settingsWriter{store: store}
+}
+
+func (w *settingsWriter) enqueue(s clip.Settings) {
+	if w == nil || w.store == nil {
+		return
+	}
+	cp := s
+	w.mu.Lock()
+	w.pending = &cp
+	if w.running {
+		w.mu.Unlock()
+		return
+	}
+	w.running = true
+	w.done = make(chan struct{})
+	w.mu.Unlock()
+	go w.drain()
+}
+
+func (w *settingsWriter) drain() {
+	for {
+		w.mu.Lock()
+		next := w.pending
+		w.pending = nil
+		if next == nil {
+			w.running = false
+			done := w.done
+			w.done = nil
+			w.mu.Unlock()
+			if done != nil {
+				close(done)
+			}
+			return
+		}
+		store := w.store
+		w.mu.Unlock()
+		_ = store.SaveSettings(context.Background(), *next)
+	}
+}
+
+func (w *settingsWriter) flush() {
+	if w == nil || w.store == nil {
+		return
+	}
+	for {
+		w.mu.Lock()
+		if w.running {
+			done := w.done
+			w.mu.Unlock()
+			if done != nil {
+				<-done
+			}
+			continue
+		}
+		next := w.pending
+		w.pending = nil
+		store := w.store
+		w.mu.Unlock()
+		if next == nil {
+			return
+		}
+		_ = store.SaveSettings(context.Background(), *next)
+	}
+}
 
 // SettingsSection builds an optional additional FormSection inside the
 // Settings window (used as an extension seam for GitHub Sync in #8).
@@ -313,7 +391,18 @@ func (a *App) persistSettings(s clip.Settings) error {
 	if a.settingsStore == nil {
 		return nil
 	}
+	if a.settingsWriter != nil {
+		a.settingsWriter.flush()
+	}
 	return a.settingsStore.SaveSettings(context.Background(), s)
+}
+
+func (a *App) persistSettingsAsync(s clip.Settings) {
+	if a.settingsWriter != nil {
+		a.settingsWriter.enqueue(s)
+		return
+	}
+	_ = a.persistSettings(s)
 }
 
 func (a *App) activeHotKeyLabel(cx *core.Scope) string {

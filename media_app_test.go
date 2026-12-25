@@ -92,7 +92,9 @@ func TestImageCaptureDedupThumbnailWriteBackAndGC(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
 	dataDir := t.TempDir()
-	app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
+	// Use nil OCR so this test verifies image dedup/thumbnail/write-back/GC deterministically
+	// without racing against asynchronous OS WinRT OCR on a 2×2 synthetic PNG.
+	app := nsgotest.StartApp(t, appWithOCR(dataDir, nil), desktopEnv(core.OSWindows))
 
 	imgA := makeTestPNG(t, 255, 0, 0)
 	imgB := makeTestPNG(t, 0, 0, 255)

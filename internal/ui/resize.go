@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"context"
 	"math"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -182,25 +181,17 @@ func (a *App) savePanelSize(w, h float32) {
 		}
 		cur.PanelWidth = w
 		cur.PanelHeight = h
-		if err := a.persistSettings(cur); err != nil {
-			return
-		}
 		a.settings.prefs.Set(cur)
+		a.persistSettingsAsync(cur)
 		return
 	}
 	if a.settingsStore == nil {
 		return
 	}
 	cur := clip.DefaultSettings(platform.DefaultHotKey(a.root.Env().OS()))
-	if saved, ok, err := a.settingsStore.LoadSettings(context.Background()); err == nil && ok {
-		saved.HotKey = clip.NormalizeHotKey(saved.HotKey)
-		if saved.Validate() == nil {
-			cur = saved
-		}
-	}
 	cur.PanelWidth = w
 	cur.PanelHeight = h
-	_ = a.settingsStore.SaveSettings(context.Background(), cur)
+	a.persistSettingsAsync(cur)
 }
 
 func (a *App) restorePanelSize(cx *core.Scope) {
