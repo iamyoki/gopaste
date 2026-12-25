@@ -63,7 +63,7 @@ type settingsState struct {
 	hotKeyScope   *core.Scope
 }
 
-func (a *App) initSettings(cx *core.Scope) {
+func (a *App) loadInitialSettings(cx *core.Scope) (clip.Settings, bool) {
 	defaultKey := platform.DefaultHotKey(cx.Env().OS())
 	prefs := clip.DefaultSettings(defaultKey)
 	found := false
@@ -77,7 +77,10 @@ func (a *App) initSettings(cx *core.Scope) {
 			}
 		}
 	}
+	return prefs, found
+}
 
+func (a *App) initSettingsWithPrefs(cx *core.Scope, prefs clip.Settings, found bool) {
 	st := &settingsState{
 		prefs:         core.NewSignal(cx, prefs),
 		activeHotKey:  core.NewSignal(cx, prefs.HotKey),

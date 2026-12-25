@@ -24,11 +24,13 @@ var (
 
 // Settings stores user-configurable GoPaste preferences.
 type Settings struct {
-	HotKey            string `json:"hot_key"`
-	MaxItems          int    `json:"max_items"`
-	MaxDays           int    `json:"max_days"`
-	LaunchAtLogin     bool   `json:"launch_at_login"`
-	EncryptionEnabled *bool  `json:"encryption_enabled,omitempty"`
+	HotKey            string  `json:"hot_key"`
+	MaxItems          int     `json:"max_items"`
+	MaxDays           int     `json:"max_days"`
+	LaunchAtLogin     bool    `json:"launch_at_login"`
+	EncryptionEnabled *bool   `json:"encryption_enabled,omitempty"`
+	PanelWidth        float32 `json:"panel_width,omitempty"`
+	PanelHeight       float32 `json:"panel_height,omitempty"`
 }
 
 // IsEncryptionEnabled returns whether client-side Sync Snapshot encryption is

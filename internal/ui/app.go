@@ -103,6 +103,8 @@ type App struct {
 
 	searchRef     core.Ref
 	panelFocusRef core.Ref
+	panelWidth    *core.Signal[float32]
+	panelHeight   *core.Signal[float32]
 
 	mainPanel    *desktop.Window
 	previewPanel *desktop.Window
@@ -142,9 +144,13 @@ func (a *App) Mount(cx *core.Scope) {
 
 	desktop.SetShutdownMode(cx, desktop.ShutdownOnExplicit)
 
+	prefs, settingsFound := a.loadInitialSettings(cx)
+	initW, initH := initialPanelSize(prefs.PanelWidth, prefs.PanelHeight)
+	a.initPanelSize(cx, initW, initH)
+
 	a.mainPanel = desktop.OpenPanel(cx, desktop.PanelOptions{
-		Width:      780,
-		Height:     520,
+		Width:      core.Points(initW),
+		Height:     core.Points(initH),
 		HideOnBlur: false,
 		Material:   core.WindowMaterialPopover,
 		Key:        "gopaste-main",
@@ -171,7 +177,7 @@ func (a *App) Mount(cx *core.Scope) {
 		Menu:    func() []desktop.MenuItem { return a.trayMenu(cx) },
 	})
 
-	a.initSettings(cx)
+	a.initSettingsWithPrefs(cx, prefs, settingsFound)
 	a.initSync(cx)
 
 	a.watcher = newClipboardWatcher(cx, clipboardPollInterval, a.handleCaptured)
@@ -625,6 +631,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 									StyleFunc: ui.Colored(colors.Muted),
 								},
 								ui.Spacer{},
+								a.restoreSizeButton(cx),
 								ui.IconButton{
 									TestID:    "always-on-top-btn",
 									Icon:      lucide.ArrowUpToLine,
@@ -750,6 +757,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 				})
 				return nil
 			}),
+			a.resizeHandlesNode(cx),
 		},
 	}
 }
