@@ -114,6 +114,7 @@ syncEncryptionDisabledRewritten: Encryption turned off, passphrase cleared, and 
 syncRemoteResetDone: Remote snapshot overwritten with local Clip History.
 syncLastSynced: Sync Snapshot up to date.
 syncErrorPrefix: "Sync error: {error}"
+syncBusy: Sync is in progress. Please try again in a moment.
 syncErrorRateLimited: "GitHub rate limit reached. Will retry after {seconds}s."
 syncErrorPublicRepo: Sync repository must be private to protect Clip History.
 syncErrorDecrypt: Could not decrypt Sync Snapshot. Check your encryption passphrase.

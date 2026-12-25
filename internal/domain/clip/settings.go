@@ -35,6 +35,9 @@ var (
 )
 
 // Settings stores user-configurable GoPaste preferences.
+// PanelWidth/PanelHeight store main panel size in float32 points (0 = default),
+// and PreviewWidth/PreviewHeight store Preview Panel size in integer points (0 = default).
+// Existing JSON keys are preserved for backwards compatibility.
 type Settings struct {
 	HotKey            string  `json:"hot_key"`
 	MaxItems          int     `json:"max_items"`

@@ -74,6 +74,7 @@ type App struct {
 	ocrAdapter       clip.OCR
 	watcher          *clipboardWatcher
 	settingsStore    clip.SettingsStore
+	settingsWriter   *settingsWriter
 	settingsSections []SettingsSection
 	launchAtLoginFn  func(cx *core.Scope, on bool)
 	settings         *settingsState
@@ -150,6 +151,11 @@ func (a *App) Mount(cx *core.Scope) {
 
 	desktop.SetShutdownMode(cx, desktop.ShutdownOnExplicit)
 
+	a.settingsWriter = newSettingsWriter(a.settingsStore)
+	cx.Cleanup(func() {
+		a.flushPreviewSize()
+		a.settingsWriter.flush()
+	})
 	prefs, settingsFound := a.loadInitialSettings(cx)
 	initW, initH := initialPanelSize(prefs.PanelWidth, prefs.PanelHeight)
 	a.initPanelSize(cx, initW, initH)
@@ -254,6 +260,7 @@ func (a *App) showAndFocusSearch() {
 
 func (a *App) hidePanels() {
 	a.closePreviewPanelNoFocus()
+	a.composing.Set(false)
 	a.menuOpen.Set(false)
 	a.clearConfirmOpen.Set(false)
 	if a.mainPanel != nil {
@@ -734,9 +741,9 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 								ui.Tooltip{
 									TextFunc: func() string { return kindBadgeLabel(cx, kind) },
 									Trigger: core.View{
-										TestID: "detail-kind-icon",
-										Role:   core.RoleImage,
-										Label:  kindBadgeLabel(cx, kind),
+										TestID:    "detail-kind-icon",
+										Role:      core.RoleImage,
+										LabelFunc: func() string { return kindBadgeLabel(cx, kind) },
 										Style: core.Style{
 											Width:          core.Pt(22),
 											Height:         core.Pt(22),
@@ -905,7 +912,7 @@ func (a *App) searchBar(cx *core.Scope) core.Node {
 				OnChange:            func(text string) { a.query.Set(text); a.refresh(false) },
 				OnCompositionChange: func(c core.Composition) { a.composing.Set(c.Composing) },
 				OnFocus:             func() { focused.Set(true) },
-				OnBlur:              func() { focused.Set(false) },
+				OnBlur:              func() { focused.Set(false); a.composing.Set(false) },
 				PlaceholderFunc:     func() string { return locales.SearchPlaceholder(cx) },
 				Style: core.Style{
 					FlexGrow:    1,
@@ -933,6 +940,7 @@ func (a *App) searchBar(cx *core.Scope) core.Node {
 						Size:      20,
 						LabelFunc: func() string { return locales.ClearSearch(cx) },
 						OnPress: func() {
+							a.composing.Set(false)
 							a.query.Set("")
 							a.refresh(false)
 							a.searchRef.Focus()
@@ -1255,18 +1263,18 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 							JustifyContent: core.JustifyCenter,
 							CornerRadius:   8,
 							Background:     core.Transparent,
-							Hover: &core.Style{
-								Background: core.RGBA(0xef4444, 0.14),
-								Color:      core.RGB(0xef4444),
-							},
-							Active: &core.Style{
-								Background: core.RGBA(0xef4444, 0.22),
-								Color:      core.RGB(0xef4444),
-							},
 						},
 						StyleFunc: func() core.Style {
 							return core.Style{
-								Color:        colors.Muted(),
+								Color: colors.Muted(),
+								Hover: &core.Style{
+									Background: colors.Down().Faded(0.14),
+									Color:      colors.Down(),
+								},
+								Active: &core.Style{
+									Background: colors.Down().Faded(0.22),
+									Color:      colors.Down(),
+								},
 								FocusVisible: ui.FocusRing(cx, -2),
 							}
 						},
@@ -1443,6 +1451,7 @@ func kindTint(cx *core.Scope, colors ui.Colors, k clip.Kind) core.Color {
 	case clip.KindLink:
 		return colors.Accent()
 	case clip.KindColor:
+		// Distinct rose/magenta categorical hue differentiates Color clips from Link (Accent).
 		if cx.Dark() {
 			return core.RGB(0xf472b6)
 		}
@@ -1452,6 +1461,7 @@ func kindTint(cx *core.Scope, colors ui.Colors, k clip.Kind) core.Color {
 	case clip.KindVideo:
 		return colors.Warn()
 	case clip.KindAudio:
+		// Distinct purple categorical hue differentiates Audio clips from Video (Warn) and Image (Up).
 		if cx.Dark() {
 			return core.RGB(0xc084fc)
 		}

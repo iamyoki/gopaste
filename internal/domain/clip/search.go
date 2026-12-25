@@ -56,6 +56,104 @@ type indexedFieldSource struct {
 func (s indexedFieldSource) Len() int           { return len(s.indices) }
 func (s indexedFieldSource) String(i int) string { return s.field(s.clips[s.indices[i]]) }
 
+const minFuzzyKindTokenLen = 3
+
+type kindKeywordsSource struct {
+	clips   []Clip
+	indices []int
+}
+
+func (s kindKeywordsSource) Len() int { return len(s.indices) }
+func (s kindKeywordsSource) String(i int) string {
+	return string(s.clips[s.indices[i]].Kind)
+}
+
+func splitMixedQuery(q string) (cjkTokens, asciiTokens []string) {
+	for _, part := range strings.Fields(q) {
+		var cur strings.Builder
+		curIsCJK := false
+		hasCur := false
+		flush := func() {
+			if !hasCur || cur.Len() == 0 {
+				return
+			}
+			tok := cur.String()
+			if curIsCJK {
+				cjkTokens = append(cjkTokens, tok)
+			} else {
+				asciiTokens = append(asciiTokens, tok)
+			}
+			cur.Reset()
+			hasCur = false
+		}
+		for _, r := range part {
+			isCJK := unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
+			if !hasCur {
+				curIsCJK = isCJK
+				hasCur = true
+			} else if isCJK != curIsCJK {
+				flush()
+				curIsCJK = isCJK
+				hasCur = true
+			}
+			cur.WriteRune(r)
+		}
+		flush()
+	}
+	return cjkTokens, asciiTokens
+}
+
+func clipMatchesToken(c Clip, tok, tokLower string, allowFuzzy bool) (int, bool) {
+	var best int
+	var hit bool
+	for _, f := range fuzzyFields {
+		if score, ok := directFieldScore(f.get(c), tokLower); ok {
+			score -= f.penalty
+			if !hit || score > best {
+				best = score
+				hit = true
+			}
+		}
+	}
+	if score, ok := directFieldScore(kindSearchKeywords(c.Kind), tokLower); ok {
+		score -= 20
+		if !hit || score > best {
+			best = score
+			hit = true
+		}
+	}
+	if hit {
+		return best, true
+	}
+	if !allowFuzzy {
+		return 0, false
+	}
+	for _, f := range fuzzyFields {
+		val := f.get(c)
+		if val == "" {
+			continue
+		}
+		matches := fuzzy.Find(tok, []string{val})
+		if len(matches) > 0 {
+			score := scoreTierFuzzy + clampInt(matches[0].Score, -fuzzyScoreClampMax, fuzzyScoreClampMax) - f.penalty
+			if !hit || score > best {
+				best = score
+				hit = true
+			}
+		}
+	}
+	if len([]rune(tok)) >= minFuzzyKindTokenLen {
+		if matches := fuzzy.Find(tok, []string{string(c.Kind)}); len(matches) > 0 {
+			score := scoreTierFuzzy + clampInt(matches[0].Score, -fuzzyScoreClampMax, fuzzyScoreClampMax) - 20
+			if !hit || score > best {
+				best = score
+				hit = true
+			}
+		}
+	}
+	return best, hit
+}
+
 // FilterAndSort returns Clips matching query ordered with Pinned Clips first,
 // then relevance score descending (for non-empty queries), UpdatedAt descending,
 // and ID ascending. The input slice is never mutated.
@@ -77,53 +175,102 @@ func (FuzzyMatcher) FilterAndSort(clips []Clip, query string) []Clip {
 	}
 
 	qLower := strings.ToLower(trimmed)
-	isCJK := containsCJK(trimmed)
+	cjkTokens, asciiTokens := splitMixedQuery(trimmed)
+	isCJK := len(cjkTokens) > 0
+	isMixed := isCJK && len(asciiTokens) > 0
+
 	bestScores := make([]int, len(clips))
 	matched := make([]bool, len(clips))
-	var remaining []int
 
-	for i, c := range clips {
-		var best int
-		var hit bool
-		for _, f := range fuzzyFields {
-			if score, ok := directFieldScore(f.get(c), qLower); ok {
-				score -= f.penalty
+	if isMixed {
+		for i, c := range clips {
+			totalScore := 0
+			allOK := true
+			for _, tok := range cjkTokens {
+				sc, ok := clipMatchesToken(c, tok, strings.ToLower(tok), false)
+				if !ok {
+					allOK = false
+					break
+				}
+				totalScore += sc
+			}
+			if !allOK {
+				continue
+			}
+			for _, tok := range asciiTokens {
+				sc, ok := clipMatchesToken(c, tok, strings.ToLower(tok), true)
+				if !ok {
+					allOK = false
+					break
+				}
+				totalScore += sc
+			}
+			if allOK {
+				matched[i] = true
+				bestScores[i] = totalScore / (len(cjkTokens) + len(asciiTokens))
+			}
+		}
+	} else {
+		var remaining []int
+		for i, c := range clips {
+			var best int
+			var hit bool
+			for _, f := range fuzzyFields {
+				if score, ok := directFieldScore(f.get(c), qLower); ok {
+					score -= f.penalty
+					if !hit || score > best {
+						best = score
+						hit = true
+					}
+				}
+			}
+			if score, ok := directFieldScore(kindSearchKeywords(c.Kind), qLower); ok {
+				score -= 20
 				if !hit || score > best {
 					best = score
 					hit = true
 				}
 			}
-		}
-		if score, ok := directFieldScore(kindSearchKeywords(c.Kind), qLower); ok {
-			score -= 20
-			if !hit || score > best {
-				best = score
-				hit = true
+			if hit {
+				bestScores[i] = best
+				matched[i] = true
+				continue
+			}
+			if !isCJK {
+				remaining = append(remaining, i)
 			}
 		}
-		if hit {
-			bestScores[i] = best
-			matched[i] = true
-			continue
-		}
-		if !isCJK {
-			remaining = append(remaining, i)
-		}
-	}
 
-	if len(remaining) > 0 {
-		for _, f := range fuzzyFields {
-			matches := fuzzy.FindFromNoSort(trimmed, indexedFieldSource{
-				clips:   clips,
-				indices: remaining,
-				field:   f.get,
-			})
-			for _, m := range matches {
-				idx := remaining[m.Index]
-				score := scoreTierFuzzy + clampInt(m.Score, -fuzzyScoreClampMax, fuzzyScoreClampMax) - f.penalty
-				if !matched[idx] || score > bestScores[idx] {
-					bestScores[idx] = score
-					matched[idx] = true
+		if len(remaining) > 0 {
+			for _, f := range fuzzyFields {
+				matches := fuzzy.FindFromNoSort(trimmed, indexedFieldSource{
+					clips:   clips,
+					indices: remaining,
+					field:   f.get,
+				})
+				for _, m := range matches {
+					idx := remaining[m.Index]
+					score := scoreTierFuzzy + clampInt(m.Score, -fuzzyScoreClampMax, fuzzyScoreClampMax) - f.penalty
+					if !matched[idx] || score > bestScores[idx] {
+						bestScores[idx] = score
+						matched[idx] = true
+					}
+				}
+			}
+			// Allow fuzzy matching on kindSearchKeywords for queries >= 3 runes
+			// (e.g. "clr" -> KindColor) while keeping 2-letter noise suppressed.
+			if len([]rune(trimmed)) >= minFuzzyKindTokenLen {
+				matches := fuzzy.FindFromNoSort(trimmed, kindKeywordsSource{
+					clips:   clips,
+					indices: remaining,
+				})
+				for _, m := range matches {
+					idx := remaining[m.Index]
+					score := scoreTierFuzzy + clampInt(m.Score, -fuzzyScoreClampMax, fuzzyScoreClampMax) - 20
+					if !matched[idx] || score > bestScores[idx] {
+						bestScores[idx] = score
+						matched[idx] = true
+					}
 				}
 			}
 		}
@@ -171,15 +318,6 @@ func kindSearchKeywords(k Kind) string {
 	default:
 		return string(k)
 	}
-}
-
-func containsCJK(s string) bool {
-	for _, r := range s {
-		if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) {
-			return true
-		}
-	}
-	return false
 }
 
 func directFieldScore(field, qLower string) (int, bool) {

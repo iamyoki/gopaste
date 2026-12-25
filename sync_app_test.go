@@ -546,11 +546,11 @@ func TestSyncEncryptionBoundaryTransitions(t *testing.T) {
 		raw := gh.lastSnapRaw
 		gh.mu.Unlock()
 		_, passLeft := secretValue(app, github.SecretPassphraseKey)
-		return path == "snapshot.json" && bytes.Contains(raw, []byte("from-other-device")) && !passLeft
+		return path == "snapshot.json" &&
+			bytes.Contains(raw, []byte("from-other-device")) &&
+			!passLeft &&
+			!win.Find("id:settings-sync-encryption").Props.Checked
 	}, "force-rewrite to plaintext snapshot.json and clear passphrase")
-	if win.Find("id:settings-sync-encryption").Props.Checked {
-		t.Fatal("expected encryption switch OFF after confirm")
-	}
 }
 
 func TestSyncForgottenPassphraseBannerAndOverwriteReset(t *testing.T) {
@@ -604,14 +604,51 @@ func TestSyncForgottenPassphraseBannerAndOverwriteReset(t *testing.T) {
 		return win.Exists("id:settings-sync-decrypt-banner")
 	}, "forgotten passphrase banner after ErrDecryptionFailed")
 
-	// Option 1: Re-enter passphrase focuses passphrase input.
+	// Option 1: Re-enter passphrase focuses passphrase input and PULLS/DECRYPTS
+	// without overwriting remote snapshot (pushCalls must stay 0).
 	win.Press("id:settings-sync-retry-passphrase")
 	app.Settle()
 	if win.Exists("id:settings-sync-decrypt-banner") {
 		t.Fatal("expected decrypt banner cleared when clicking Re-enter Passphrase")
 	}
+	// Wrong passphrase leaves previous keychain secret intact and re-shows decrypt banner.
+	win.Type("id:settings-sync-passphrase", "still-wrong")
+	win.Press("id:settings-sync-passphrase-save")
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return win.Exists("id:settings-sync-decrypt-banner")
+	}, "decrypt banner restored after wrong re-entered passphrase")
+	if gotPass, _ := secretValue(app, github.SecretPassphraseKey); gotPass != "wrong-pass" {
+		t.Fatalf("expected keychain passphrase unchanged after failed re-entry, got %q", gotPass)
+	}
+	if gh.pushCalls.Load() != 0 {
+		t.Fatalf("expected 0 pushes after failed passphrase re-entry, got %d", gh.pushCalls.Load())
+	}
 
-	// Trigger sync again to re-display decrypt banner.
+	// Correct passphrase pulls and merges remote clip WITHOUT force-overwriting remote!
+	win.Press("id:settings-sync-retry-passphrase")
+	app.Settle()
+	replaceField(win, "id:settings-sync-passphrase", "forgotten-pass")
+	win.Press("id:settings-sync-passphrase-save")
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return win.Exists("id:settings-sync-passphrase-status") && panel.Exists("text:unreadable") && !win.Exists("id:settings-sync-decrypt-banner")
+	}, "remote clip pulled and decrypted after entering correct passphrase")
+	if gh.pushCalls.Load() != 0 {
+		t.Fatalf("CRITICAL: Re-enter Passphrase MUST NOT force-overwrite remote snapshot, got %d pushes", gh.pushCalls.Load())
+	}
+	if gotPass, _ := secretValue(app, github.SecretPassphraseKey); gotPass != "forgotten-pass" {
+		t.Fatalf("expected verified passphrase persisted in keychain, got %q", gotPass)
+	}
+
+	// Now re-seed remote with a new unknown passphrase so we can also test Option 2 (overwrite reset).
+	gh.seedEncryptedSnapshot(t, github.Snapshot{
+		Version:   1,
+		UpdatedAt: remoteTime.Add(time.Minute),
+		Clips: []github.SnapshotClip{
+			{ID: "r2", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("lost-again")), Text: "lost-again", CreatedAt: remoteTime.Add(time.Minute), UpdatedAt: remoteTime.Add(time.Minute)},
+		},
+	}, "lost-forever")
 	win.Press("id:settings-sync-now")
 	waitForCondition(t, app, 3*time.Second, func() bool {
 		return win.Exists("id:settings-sync-decrypt-banner")
@@ -631,7 +668,7 @@ func TestSyncForgottenPassphraseBannerAndOverwriteReset(t *testing.T) {
 	}
 
 	// Enter new passphrase and confirm overwrite reset.
-	win.Type("id:settings-sync-passphrase", "brand-new-pass")
+	replaceField(win, "id:settings-sync-passphrase", "brand-new-pass")
 	win.Press("id:settings-sync-reset-remote")
 	app.Settle()
 	win.Press("id:reset-remote-confirm-btn")
@@ -1027,10 +1064,11 @@ func TestSyncRetentionShrinkTriggersSyncAndEncryptionPersistsInBbolt(t *testing.
 			// Advance the test clock so scheduleSync's debounce and any in-flight retry fire.
 			app.Advance(60 * time.Millisecond)
 			gh.mu.Lock()
-			defer gh.mu.Unlock()
-			return gh.lastSnapPath == "snapshot.json" &&
+			snapOK := gh.lastSnapPath == "snapshot.json" &&
 				bytes.Contains(gh.lastSnapRaw, []byte("keep-3")) &&
 				!bytes.Contains(gh.lastSnapRaw, []byte("old-1"))
+			gh.mu.Unlock()
+			return snapOK && !win.Find("id:settings-sync-now").Props.Disabled
 		}, "compacted snapshot pushed after retention shrink")
 
 		// Enable encryption and save passphrase so persistence in bbolt is verified on restart.
@@ -1041,7 +1079,7 @@ func TestSyncRetentionShrinkTriggersSyncAndEncryptionPersistsInBbolt(t *testing.
 		waitForCondition(t, app, 3*time.Second, func() bool {
 			gh.mu.Lock()
 			defer gh.mu.Unlock()
-			return gh.lastSnapPath == "snapshot.enc"
+			return gh.lastSnapPath == "snapshot.enc" && win.Exists("id:settings-sync-passphrase-status")
 		}, "snapshot.enc persisted")
 	})
 

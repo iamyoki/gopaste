@@ -55,9 +55,10 @@ func TestPreviewPanelSpaceAndEscapePreserveSelectionAndMainPanel(t *testing.T) {
 	}
 	for _, s := range app.Surfaces() {
 		if s.Exists("id:preview-panel") {
-			reqs := s.Window()
-			if len(reqs) > 0 && reqs[len(reqs)-1].Action != nsgotest.WindowHide {
-				t.Fatalf("typing space inside search-input should not open preview panel, got %+v", reqs)
+			for _, req := range s.Window() {
+				if req.Action == nsgotest.WindowShow || req.Action == nsgotest.WindowOrderFront {
+					t.Fatalf("typing space inside search-input should not open preview panel, got %+v", s.Window())
+				}
 			}
 		}
 	}
@@ -684,17 +685,30 @@ func TestPreviewWindowUpgradeChromeReuseSizeMemoryAndDetailClick(t *testing.T) {
 		t.Fatalf("expected preview window shown after clicking detail media, got %q", got)
 	}
 
-	// Custom header has minimize, maximize, close controls; double-click toggles maximize.
+	// Custom header has minimize, maximize, close controls; native WindowDragOn handles
+	// dragging and double-click maximize/restore without an OnPress handler stealing hit-testing.
 	if !preview.Exists("id:preview-header") ||
 		!preview.Exists("id:preview-minimize") ||
 		!preview.Exists("id:preview-maximize") ||
 		!preview.Exists("id:preview-close") {
 		t.Fatal("expected custom preview header with minimize, maximize, and close buttons")
 	}
+	if got := preview.Find("id:preview-header").Props.WindowDrag; got != core.WindowDragOn {
+		t.Fatalf("expected preview-header WindowDrag=WindowDragOn, got %v", got)
+	}
+	if got := preview.Find("id:preview-minimize").Props.WindowDrag; got != core.WindowDragOff && got != core.WindowDragInherit {
+		t.Fatalf("expected preview-minimize inside WindowDragOff region, got %v", got)
+	}
+	if got := preview.Find("id:preview-maximize").Props.WindowDrag; got != core.WindowDragOff && got != core.WindowDragInherit {
+		t.Fatalf("expected preview-maximize inside WindowDragOff region, got %v", got)
+	}
+	if got := preview.Find("id:preview-close").Props.WindowDrag; got != core.WindowDragOff && got != core.WindowDragInherit {
+		t.Fatalf("expected preview-close inside WindowDragOff region, got %v", got)
+	}
 
+	// Explicit maximize button toggles maximize.
 	beforeMax := len(preview.Window())
-	preview.Press("id:preview-header")
-	preview.Press("id:preview-header")
+	preview.Press("id:preview-maximize")
 	reqs := preview.Window()[beforeMax:]
 	foundToggle := false
 	for _, r := range reqs {
@@ -704,7 +718,7 @@ func TestPreviewWindowUpgradeChromeReuseSizeMemoryAndDetailClick(t *testing.T) {
 		}
 	}
 	if !foundToggle {
-		t.Fatalf("expected double-clicking preview-header to maximize/toggle, got %+v", reqs)
+		t.Fatalf("expected preview-maximize to toggle maximize, got %+v", reqs)
 	}
 
 	// Minimize button sends minimize request.
@@ -766,13 +780,19 @@ func TestPreviewImageWheelZoomPanAndReset(t *testing.T) {
 		t.Fatalf("expected zoom clamped at 50%%, got %q", got)
 	}
 
-	// Zoom in and pan image; transform translates accordingly.
+	// Zoom in and pan image; transform translates accordingly and clamps past the zoomed edge.
 	preview.Press("id:preview-zoom-reset")
 	preview.Press("id:preview-zoom-in")
 	preview.Pan("id:preview-image-viewport", core.Point{X: 25, Y: 15}, core.Point{X: 60, Y: 40})
 	imgView := preview.Find("id:preview-image")
 	if imgView.Style.Transform.TranslateX != 60 || imgView.Style.Transform.TranslateY != 40 {
 		t.Fatalf("expected preview-image translated to (60, 40), got (%v, %v)",
+			imgView.Style.Transform.TranslateX, imgView.Style.Transform.TranslateY)
+	}
+	preview.Pan("id:preview-image-viewport", core.Point{X: 0, Y: 0}, core.Point{X: 5000, Y: 5000})
+	imgView = preview.Find("id:preview-image")
+	if imgView.Style.Transform.TranslateX > 180 || imgView.Style.Transform.TranslateY > 110 {
+		t.Fatalf("expected pan clamped within zoomed bounds (<=180, <=110), got (%v, %v)",
 			imgView.Style.Transform.TranslateX, imgView.Style.Transform.TranslateY)
 	}
 
@@ -883,8 +903,8 @@ func TestPreviewEnrichedMetadataSaveFileRevealAndDragFiles(t *testing.T) {
 		if got := preview.Find("id:preview-file-format").Text; got != "MP3" {
 			t.Fatalf("audio format = %q, want MP3", got)
 		}
-		preview.Press("id:preview-audio-toggle")
-		waitForSurfaceCondition(t, app, "audio duration metadata 1:35", func() bool {
+		// Duration metadata preloads automatically before pressing Play.
+		waitForSurfaceCondition(t, app, "audio duration metadata 1:35 preloaded before Play", func() bool {
 			return preview.Exists("id:preview-file-duration") && preview.Find("id:preview-file-duration").Text == "1:35"
 		})
 		preview.Press("id:action-save-file")
@@ -935,5 +955,20 @@ func TestPreviewEnrichedMetadataSaveFileRevealAndDragFiles(t *testing.T) {
 		if len(draggedFile) != 1 || draggedFile[0] != filePath {
 			t.Fatalf("DragFilesOut(preview-file-card) = %v, want [%q]", draggedFile, filePath)
 		}
+	})
+
+	t.Run("zero-byte file still shows size row and Save As button", func(t *testing.T) {
+		emptyPath := filepath.Join(srcDir, "empty.txt")
+		if err := os.WriteFile(emptyPath, nil, 0o600); err != nil {
+			t.Fatalf("write empty.txt: %v", err)
+		}
+		app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
+		simulateFilesCopy(app, []string{emptyPath})
+		_, preview := openPreviewForLatestClip(t, app)
+		waitForSurfaceCondition(t, app, "empty file size 0 B and save button", func() bool {
+			return preview.Exists("id:preview-file-size") &&
+				preview.Find("id:preview-file-size").Text == "0 B" &&
+				preview.Exists("id:action-save-file")
+		})
 	})
 }

@@ -14,58 +14,52 @@ func colorToNSGo(cv clip.ColorValue) core.Color {
 	return core.RGBA(hex, float32(cv.A)/255.0)
 }
 
-func colorSwatch(cx *core.Scope, cv clip.ColorValue, size core.Points, testID string) core.Node {
+func colorSwatchTile(cx *core.Scope, cv clip.ColorValue, width, height core.Length, radius core.Points, testID string) core.Node {
 	colors := ui.ColorsOf(cx)
-	radius := core.Points(4)
-	if size >= 24 {
-		radius = 6
-	}
 	fill := colorToNSGo(cv)
+	hasAlpha := cv.HasAlpha()
 
-	if cv.HasAlpha() {
-		return core.View{
-			TestID: testID,
-			Style: core.Style{
-				Width:        core.Pt(size),
-				Height:       core.Pt(size),
-				CornerRadius: radius,
-				BorderCurve:  core.BorderCurveContinuous,
-				BorderWidth:  1,
-				Overflow:     core.Hidden,
-				FlexShrink:   core.NoShrink,
-			},
-			StyleFunc: func() core.Style {
-				return core.Style{
-					Background:  colors.Inset(),
-					BorderColor: colors.Line(),
-				}
-			},
-			Children: []core.Node{
-				core.View{
-					Style: core.Style{
-						FlexGrow:   1,
-						Background: fill,
-					},
+	tile := core.View{
+		TestID: testID,
+		Style: core.Style{
+			Width:        width,
+			Height:       height,
+			CornerRadius: radius,
+			BorderCurve:  core.BorderCurveContinuous,
+			BorderWidth:  1,
+			Overflow:     core.Hidden,
+			FlexShrink:   core.NoShrink,
+		},
+		StyleFunc: func() core.Style {
+			bg := fill
+			if hasAlpha {
+				bg = colors.Inset()
+			}
+			return core.Style{
+				Background:  bg,
+				BorderColor: colors.Line(),
+			}
+		},
+	}
+	if hasAlpha {
+		tile.Children = []core.Node{
+			core.View{
+				Style: core.Style{
+					FlexGrow:   1,
+					Background: fill,
 				},
 			},
 		}
 	}
+	return tile
+}
 
-	return core.View{
-		TestID: testID,
-		Style: core.Style{
-			Width:        core.Pt(size),
-			Height:       core.Pt(size),
-			CornerRadius: radius,
-			BorderCurve:  core.BorderCurveContinuous,
-			BorderWidth:  1,
-			Background:   fill,
-			FlexShrink:   core.NoShrink,
-		},
-		StyleFunc: func() core.Style {
-			return core.Style{BorderColor: colors.Line()}
-		},
+func colorSwatch(cx *core.Scope, cv clip.ColorValue, size core.Points, testID string) core.Node {
+	radius := core.Points(4)
+	if size >= 24 {
+		radius = 6
 	}
+	return colorSwatchTile(cx, cv, core.Pt(size), core.Pt(size), radius, testID)
 }
 
 func (a *App) colorDetailNode(cx *core.Scope, c clip.Clip) core.Node {
@@ -75,39 +69,7 @@ func (a *App) colorDetailNode(cx *core.Scope, c clip.Clip) core.Node {
 		return core.Text{Content: c.Text, Selectable: core.SelectableOn, Style: ui.TypeCode}
 	}
 
-	fill := colorToNSGo(cv)
-	swatchInner := core.View{
-		TestID: "color-swatch-preview",
-		Style: core.Style{
-			Width:        core.Pct(100),
-			Height:       core.Pt(88),
-			CornerRadius: 10,
-			BorderCurve:  core.BorderCurveContinuous,
-			BorderWidth:  1,
-			Overflow:     core.Hidden,
-			FlexShrink:   core.NoShrink,
-		},
-		StyleFunc: func() core.Style {
-			bg := fill
-			if cv.HasAlpha() {
-				bg = colors.Inset()
-			}
-			return core.Style{
-				Background:  bg,
-				BorderColor: colors.Line(),
-			}
-		},
-	}
-	if cv.HasAlpha() {
-		swatchInner.Children = []core.Node{
-			core.View{
-				Style: core.Style{
-					FlexGrow:   1,
-					Background: fill,
-				},
-			},
-		}
-	}
+	swatchInner := colorSwatchTile(cx, cv, core.Pct(100), core.Pt(88), 10, "color-swatch-preview")
 
 	type formatEntry struct {
 		label   string

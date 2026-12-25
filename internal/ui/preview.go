@@ -21,8 +21,8 @@ const (
 	imageZoomMin      = 50
 	imageZoomMax      = 400
 	imageZoomDefault  = 100
-	previewImageBaseW = 420.0
-	previewImageBaseH = 280.0
+	previewImageBaseW = 720.0
+	previewImageBaseH = 440.0
 )
 
 var imageZoomLevels = []int{50, 75, 100, 150, 200, 300, 400}
@@ -51,6 +51,10 @@ type previewState struct {
 	audioPos     *core.Signal[time.Duration]
 	audioDur     *core.Signal[time.Duration]
 	audioErr     *core.Signal[string]
+
+	pendingPreviewW int
+	pendingPreviewH int
+	stopPreviewSave func() bool
 }
 
 func newPreviewState(root *core.Scope, quickLookFn func(cx *core.Scope, path string) bool) *previewState {
@@ -96,70 +100,90 @@ func (p *previewState) releaseAudio() {
 	}
 }
 
-func (p *previewState) toggleAudio(cx *core.Scope, c clip.Clip) {
-	if p == nil || p.root == nil || c.FilePath == "" {
-		return
+func (p *previewState) ensureAudioPlayer(cx *core.Scope, clipID, filePath string) *audio.Player {
+	if p == nil || p.root == nil || filePath == "" {
+		return nil
 	}
 	if !cx.Env().CanPlayAudio() {
 		p.audioErr.Set(locales.PreviewAudioUnavailable(cx))
-		return
+		return nil
 	}
-	if p.audioClipID != c.ID || p.audioPlayer == nil {
-		p.releaseAudio()
-		var scope *core.Scope
-		var player *audio.Player
-		p.root.Run(func() {
-			scope = p.root.Child()
-			player = audio.NewPlayer(scope, audio.Source{URI: c.FilePath}, audio.PlayerOptions{
-				ProgressInterval: 200 * time.Millisecond,
-				OnLoad: func(dur time.Duration) {
-					if p.audioPlayer == player {
+	if p.audioClipID == clipID && p.audioPlayer != nil {
+		return p.audioPlayer
+	}
+	p.releaseAudio()
+	var scope *core.Scope
+	var player *audio.Player
+	p.root.Run(func() {
+		scope = p.root.Child()
+		player = audio.NewPlayer(scope, audio.Source{URI: filePath}, audio.PlayerOptions{
+			ProgressInterval: 200 * time.Millisecond,
+			OnLoad: func(dur time.Duration) {
+				if p.audioPlayer == player {
+					p.audioDur.Set(dur)
+				}
+			},
+			OnProgress: func(pos, dur time.Duration) {
+				if p.audioPlayer == player {
+					p.audioPos.Set(pos)
+					if dur > 0 {
 						p.audioDur.Set(dur)
 					}
-				},
-				OnProgress: func(pos, dur time.Duration) {
-					if p.audioPlayer == player {
-						p.audioPos.Set(pos)
-						if dur > 0 {
-							p.audioDur.Set(dur)
-						}
+				}
+			},
+			OnPause: func(core.AudioPauseReason) {
+				if p.audioPlayer == player {
+					p.audioPlaying.Set(false)
+				}
+			},
+			OnEnd: func() {
+				if p.audioPlayer == player {
+					p.audioPlaying.Set(false)
+					p.audioPos.Set(0)
+				}
+			},
+			OnError: func(err error) {
+				if p.audioPlayer == player {
+					p.audioPlaying.Set(false)
+					msg := locales.PreviewAudioError(p.root)
+					if err != nil && err.Error() != "" {
+						msg = err.Error()
 					}
-				},
-				OnPause: func(core.AudioPauseReason) {
-					if p.audioPlayer == player {
-						p.audioPlaying.Set(false)
-					}
-				},
-				OnEnd: func() {
-					if p.audioPlayer == player {
-						p.audioPlaying.Set(false)
-						p.audioPos.Set(0)
-					}
-				},
-				OnError: func(err error) {
-					if p.audioPlayer == player {
-						p.audioPlaying.Set(false)
-						msg := locales.PreviewAudioError(p.root)
-						if err != nil && err.Error() != "" {
-							msg = err.Error()
-						}
-						p.audioErr.Set(msg)
-					}
-				},
-			})
+					p.audioErr.Set(msg)
+				}
+			},
 		})
-		p.audioScope = scope
-		p.audioPlayer = player
-		p.audioClipID = c.ID
+	})
+	p.audioScope = scope
+	p.audioPlayer = player
+	p.audioClipID = clipID
+	return player
+}
+
+func (p *previewState) preloadAudio(cx *core.Scope, clipID, filePath string) {
+	if p == nil || filePath == "" || !cx.Env().CanPlayAudio() {
+		return
+	}
+	if p.audioClipID == clipID && p.audioPlayer != nil {
+		return
+	}
+	if player := p.ensureAudioPlayer(cx, clipID, filePath); player != nil {
+		player.Preload()
+	}
+}
+
+func (p *previewState) toggleAudio(cx *core.Scope, c clip.Clip) {
+	player := p.ensureAudioPlayer(cx, c.ID, c.FilePath)
+	if player == nil {
+		return
 	}
 
 	if p.audioPlaying.GetUntracked() {
-		p.audioPlayer.Pause()
+		player.Pause()
 		p.audioPlaying.Set(false)
 		return
 	}
 	p.audioErr.Set("")
-	player := p.audioPlayer
 	player.Play(func(err error) {
 		if p.audioPlayer != player {
 			return
@@ -194,11 +218,35 @@ func clampZoom(pct int) int {
 	return pct
 }
 
+func clampPanOffset(x, y core.Points, zoomPct int) (core.Points, core.Points) {
+	if zoomPct <= imageZoomDefault {
+		return 0, 0
+	}
+	scale := float64(zoomPct) / 100.0
+	maxX := core.Points(previewImageBaseW * (scale - 1.0) / 2.0)
+	maxY := core.Points(previewImageBaseH * (scale - 1.0) / 2.0)
+	return clampPt(x, -maxX, maxX), clampPt(y, -maxY, maxY)
+}
+
+func (p *previewState) clampCurrentPan() {
+	if p == nil || p.zoomPct == nil || p.panX == nil || p.panY == nil {
+		return
+	}
+	nx, ny := clampPanOffset(p.panX.GetUntracked(), p.panY.GetUntracked(), clampZoom(p.zoomPct.GetUntracked()))
+	if p.panX.GetUntracked() != nx {
+		p.panX.Set(nx)
+	}
+	if p.panY.GetUntracked() != ny {
+		p.panY.Set(ny)
+	}
+}
+
 func (p *previewState) setZoom(pct int) {
 	if p == nil || p.zoomPct == nil {
 		return
 	}
 	p.zoomPct.Set(clampZoom(pct))
+	p.clampCurrentPan()
 }
 
 func (p *previewState) stepZoom(delta int) {
@@ -210,19 +258,23 @@ func (p *previewState) stepZoom(delta int) {
 		for _, lvl := range imageZoomLevels {
 			if lvl > cur {
 				p.zoomPct.Set(lvl)
+				p.clampCurrentPan()
 				return
 			}
 		}
 		p.zoomPct.Set(imageZoomMax)
+		p.clampCurrentPan()
 		return
 	}
 	for i := len(imageZoomLevels) - 1; i >= 0; i-- {
 		if imageZoomLevels[i] < cur {
 			p.zoomPct.Set(imageZoomLevels[i])
+			p.clampCurrentPan()
 			return
 		}
 	}
 	p.zoomPct.Set(imageZoomMin)
+	p.clampCurrentPan()
 }
 
 func (p *previewState) zoomByWheel(deltaY float64) {
@@ -244,18 +296,21 @@ func (p *previewState) zoomByWheel(deltaY float64) {
 }
 
 func (p *previewState) handlePan(ev core.PanEvent) {
-	if p == nil || p.panX == nil || p.panY == nil {
+	if p == nil || p.panX == nil || p.panY == nil || p.zoomPct == nil {
 		return
 	}
+	zoom := clampZoom(p.zoomPct.GetUntracked())
 	switch ev.Phase {
 	case core.GestureBegan:
 		p.panStartX = p.panX.GetUntracked()
 		p.panStartY = p.panY.GetUntracked()
-		p.panX.Set(p.panStartX + ev.Translation.X)
-		p.panY.Set(p.panStartY + ev.Translation.Y)
+		nx, ny := clampPanOffset(p.panStartX+ev.Translation.X, p.panStartY+ev.Translation.Y, zoom)
+		p.panX.Set(nx)
+		p.panY.Set(ny)
 	case core.GestureChanged, core.GestureEnded:
-		p.panX.Set(p.panStartX + ev.Translation.X)
-		p.panY.Set(p.panStartY + ev.Translation.Y)
+		nx, ny := clampPanOffset(p.panStartX+ev.Translation.X, p.panStartY+ev.Translation.Y, zoom)
+		p.panX.Set(nx)
+		p.panY.Set(ny)
 	}
 }
 
@@ -304,7 +359,34 @@ func (a *App) closePreviewPanelNoFocus() {
 	a.closePreviewPanelWithFocus(false)
 }
 
+func (a *App) flushPreviewSize() {
+	if a == nil || a.preview == nil {
+		return
+	}
+	p := a.preview
+	if p.stopPreviewSave != nil {
+		p.stopPreviewSave()
+		p.stopPreviewSave = nil
+	}
+	w, h := p.pendingPreviewW, p.pendingPreviewH
+	p.pendingPreviewW = 0
+	p.pendingPreviewH = 0
+	if w < clip.MinPreviewWidth || h < clip.MinPreviewHeight || a.settings == nil {
+		return
+	}
+	latest := a.settings.prefs.GetUntracked()
+	lw, lh := latest.PreviewSize()
+	if w == lw && h == lh {
+		return
+	}
+	latest.PreviewWidth = w
+	latest.PreviewHeight = h
+	a.settings.prefs.Set(latest)
+	a.persistSettingsAsync(latest)
+}
+
 func (a *App) closePreviewPanelWithFocus(restoreFocus bool) {
+	a.flushPreviewSize()
 	if a.preview != nil {
 		a.preview.releaseAudio()
 	}
@@ -323,7 +405,15 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	cx.OnKeyWith("space", core.KeyOptions{When: core.KeyAuto}, a.closePreviewPanel)
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, a.closePreviewPanel)
+	cx.Effect(func() {
+		_ = desktop.TitleBar(cx)
+		desktop.SetWindowControls(cx, desktop.WindowControls{Hidden: true})
+	})
+	cx.AfterFunc(0, func() {
+		desktop.SetWindowControls(cx, desktop.WindowControls{Hidden: true})
+	})
 	cx.Cleanup(func() {
+		a.flushPreviewSize()
 		if a.preview != nil {
 			a.preview.releaseAudio()
 		}
@@ -340,6 +430,7 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 	})
 
 	// Remember Preview Panel size when the user resizes the window (ignoring maximized/minimized).
+	// Pending dimensions are flushed on close/cleanup so rapid closes never drop the latest resize.
 	cx.Effect(func() {
 		if a.settings == nil || !a.previewOpen.Get() {
 			return
@@ -357,22 +448,16 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 		if w == curW && h == curH {
 			return
 		}
-		stop := cx.AfterFunc(250*time.Millisecond, func() {
-			if a.settings == nil || !a.previewOpen.GetUntracked() {
-				return
-			}
-			latest := a.settings.prefs.GetUntracked()
-			lw, lh := latest.PreviewSize()
-			if w == lw && h == lh {
-				return
-			}
-			latest.PreviewWidth = w
-			latest.PreviewHeight = h
-			if err := a.persistSettings(latest); err == nil {
-				a.settings.prefs.Set(latest)
-			}
+		if a.preview.stopPreviewSave != nil {
+			a.preview.stopPreviewSave()
+			a.preview.stopPreviewSave = nil
+		}
+		a.preview.pendingPreviewW = w
+		a.preview.pendingPreviewH = h
+		a.preview.stopPreviewSave = cx.AfterFunc(250*time.Millisecond, func() {
+			a.preview.stopPreviewSave = nil
+			a.flushPreviewSize()
 		})
-		cx.Cleanup(func() { stop() })
 	})
 
 	type previewClipKey struct {
@@ -402,14 +487,22 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 		}
 	})
 
+	// Preload audio metadata on open/selection so duration shows before pressing Play.
+	cx.Effect(func() {
+		if !a.previewOpen.Get() {
+			return
+		}
+		key := selectedKey.Get()
+		if !key.ok || key.kind != clip.KindAudio || key.filePath == "" {
+			return
+		}
+		a.preview.preloadAudio(cx, key.id, key.filePath)
+	})
+
+	// Rely on native WindowDragOn for both window dragging and double-click maximize/restore.
 	header := core.View{
 		TestID:  "preview-header",
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-		OnPress: func(ev core.PressEvent) {
-			if ev.Clicks == 2 {
-				desktop.ToggleMaximize(cx)
-			}
-		},
 		Style: core.Style{
 			Direction:      core.Row,
 			AlignItems:     core.AlignCenter,
@@ -433,7 +526,6 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 						Style:       ui.TypeLabel,
 					}
 				}
-				title := previewHeaderTitle(cx, key.kind, key.fileName, key.url)
 				return hstack(core.Style{Gap: 6, FlexGrow: 1, MinWidth: core.Pt(0)},
 					core.Icon{
 						SVG:       kindIcon(key.kind)(),
@@ -441,11 +533,11 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 						StyleFunc: func() core.Style { return core.Style{Color: kindTint(cx, colors, key.kind)} },
 					},
 					core.Text{
-						TestID:   "preview-header-title",
-						Content:  title,
-						MaxLines: 1,
-						Role:     core.RoleHeader,
-						Style:    ui.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
+						TestID:      "preview-header-title",
+						ContentFunc: func() string { return previewHeaderTitle(cx, key.kind, key.fileName, key.url) },
+						MaxLines:    1,
+						Role:        core.RoleHeader,
+						Style:       ui.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
 					},
 				)
 			}),
@@ -736,10 +828,10 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 	if imgPath != "" && filepath.IsAbs(imgPath) {
 		dragProps = core.DesktopViewProps{
 			DragFiles: func() []string {
-				if a.preview.zoomPercent() > imageZoomDefault {
+				if clampZoom(a.preview.zoomPct.GetUntracked()) > imageZoomDefault {
 					return nil
 				}
-				if a.media != nil && a.media.isPathMissing(imgPath) {
+				if a.media != nil && a.media.isPathMissingUntracked(imgPath) {
 					return nil
 				}
 				return []string{imgPath}
@@ -993,6 +1085,10 @@ func (a *App) previewFileNode(cx *core.Scope, c clip.Clip) core.Node {
 func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 	colors := ui.ColorsOf(cx)
 	filePath := clipFilePath(c)
+	actionScope := a.root
+	if actionScope == nil {
+		actionScope = cx
+	}
 	return core.View{
 		TestID: "preview-meta-card",
 		Style: core.Style{
@@ -1007,7 +1103,7 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				rows := make([]core.Node, 0, 5)
 				addRow := func(labelFn func(*core.Scope) string, value, testID string, selectable bool, trailing core.Node) {
-					if value == "" {
+					if value == "" && trailing == nil {
 						return
 					}
 					var borders core.Edges
@@ -1051,7 +1147,15 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 
 				addRow(locales.PreviewMetaName, c.FileName, "preview-file-name", true, nil)
 
-				sizeBytes := a.media.fileSize(filePath, c.FileSize)
+				sizeBytes, sizeKnown := a.media.fileSizeKnown(filePath, c.FileSize)
+				sizeLabel := formatFileSize(sizeBytes)
+				if sizeLabel == "" && filePath != "" {
+					if sizeKnown {
+						sizeLabel = "0 B"
+					} else {
+						sizeLabel = "—"
+					}
+				}
 				var saveBtn core.Node
 				if filePath != "" {
 					cc := c
@@ -1063,13 +1167,16 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 						Variant:   ui.IconButtonGhost,
 						Size:      22,
 						IconSize:  13,
-						OnPress:   func() { saveClipFile(cx, cc) },
+						OnPress:   func() { saveClipFile(actionScope, cc) },
 					}
 				}
-				addRow(locales.PreviewMetaSize, formatFileSize(sizeBytes), "preview-file-size", false, saveBtn)
+				addRow(locales.PreviewMetaSize, sizeLabel, "preview-file-size", false, saveBtn)
 
 				formatLabel := mediaFormatInfo(c)
 				if c.Kind == clip.KindImage && filePath != "" {
+					if formatLabel == "" {
+						formatLabel = a.media.imageFormat(filePath)
+					}
 					if w, h, ok := a.media.imageDims(filePath); ok {
 						if formatLabel != "" {
 							formatLabel = fmt.Sprintf("%s · %d×%d", formatLabel, w, h)
@@ -1107,7 +1214,7 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 						Variant:   ui.IconButtonGhost,
 						Size:      22,
 						IconSize:  13,
-						OnPress:   func() { desktop.RevealFile(cx, revealPath, func(error) {}) },
+						OnPress:   func() { desktop.RevealFile(actionScope, revealPath, func(error) {}) },
 					}
 				}
 				addRow(locales.PreviewMetaPath, filePath, "preview-file-path", true, revealBtn)

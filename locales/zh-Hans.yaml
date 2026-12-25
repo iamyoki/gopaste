@@ -107,13 +107,14 @@ syncDecryptBannerTitle: 无法解密远端 Sync Snapshot。请重新输入口令
 syncDecryptRetryPassphrase: 重新输入口令
 syncDecryptResetRemote: 用本地数据覆写重置
 syncResetRemoteConfirmTitle: 确认覆写远端快照？
-syncResetRemoteConfirmDesc: 这将丢弃无法解密的远端快照，并用当前本地 Clip History 强推覆盖远端（口令框非空则使用新口令加密，为空则使用明文）。
+syncResetRemoteConfirmDesc: 这将丢弃无法解密的远端 Sync Snapshot，并用当前本地 Clip History 强推覆盖远端（口令框非空则使用新口令加密，为空则使用明文）。
 syncResetRemoteConfirmAction: 确认覆写
 syncEncryptionEnabledRewritten: 已开启加密并强推重写远端快照。
 syncEncryptionDisabledRewritten: 已解除加密、清除口令并重写为明文快照。
 syncRemoteResetDone: 已用本地 Clip History 覆盖重置远端快照。
 syncLastSynced: Sync Snapshot 已同步。
 syncErrorPrefix: "同步失败：{error}"
+syncBusy: 正在同步中，请稍后再试。
 syncErrorRateLimited: "触发 GitHub 限频，将在 {seconds} 秒后自动退避重试。"
 syncErrorPublicRepo: 同步仓库必须为私有仓库，以防泄露 Clip History。
 syncErrorDecrypt: 无法解密 Sync Snapshot，请检查加密口令。
