@@ -904,7 +904,7 @@ func TestSyncNowDisconnectedOpensSettingsAndConnectedMergesRemote(t *testing.T) 
 	})
 }
 
-func TestManualUploadRejectsFileOver25MiB(t *testing.T) {
+func TestManualUploadRejectsFileOver10MiB(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
 	gh := newTestGitHubServer(t, "alice", "gopaste-sync")

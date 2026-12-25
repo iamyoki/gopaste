@@ -272,23 +272,6 @@ func (m *mediaThumbs) fileSizeKnown(path string, known int64) (int64, bool) {
 	return 0, false
 }
 
-func (m *mediaThumbs) fileSize(path string, known int64) int64 {
-	sz, _ := m.fileSizeKnown(path, known)
-	return sz
-}
-
-func (m *mediaThumbs) isPathMissing(path string) bool {
-	if m == nil || path == "" {
-		return true
-	}
-	_ = m.version.Get()
-	if m.missing[path] {
-		return true
-	}
-	m.ensureStat(path)
-	return false
-}
-
 // isPathMissingUntracked checks cached existence without subscribing signals,
 // safe inside non-reactive event callbacks like DragFiles.
 func (m *mediaThumbs) isPathMissingUntracked(path string) bool {
