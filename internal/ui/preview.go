@@ -350,6 +350,11 @@ func (a *App) previewContentNode(cx *core.Scope, c clip.Clip) core.Node {
 		return a.previewTextNode(cx, c)
 	case clip.KindLink:
 		return a.previewLinkNode(cx, c)
+	case clip.KindColor:
+		return core.Scroll{
+			Style:    ui.FillRest,
+			Children: []core.Node{a.colorDetailNode(cx, c)},
+		}
 	case clip.KindImage:
 		return a.previewImageNode(cx, c)
 	case clip.KindVideo:

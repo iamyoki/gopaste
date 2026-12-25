@@ -25,6 +25,7 @@ import (
 var allKindOrder = []clip.Kind{
 	clip.KindText,
 	clip.KindLink,
+	clip.KindColor,
 	clip.KindImage,
 	clip.KindVideo,
 	clip.KindAudio,
@@ -934,7 +935,11 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 					Style:     core.Style{Width: core.Pt(15), Height: core.Pt(15), FlexShrink: core.NoShrink},
 					StyleFunc: func() core.Style { return core.Style{Color: kindTint(cx, colors, kind)} },
 				}
-				if c.Kind == clip.KindImage && thumb != nil {
+				if c.Kind == clip.KindColor {
+					if cv, ok := clip.ParseCSSColor(c.Text); ok {
+						leading = colorSwatch(cx, cv, 16, fmt.Sprintf("clip-swatch-%d", i))
+					}
+				} else if c.Kind == clip.KindImage && thumb != nil {
 					leading = thumb
 				} else if c.Kind == clip.KindVideo && thumb != nil {
 					videoPath := c.FilePath
@@ -1021,6 +1026,8 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				href = c.Text
 			}
 			bodyNode = ui.Link{TestID: "detail-link", Text: href, Href: href, Style: ui.TypeBody}
+		case clip.KindColor:
+			bodyNode = a.colorDetailNode(cx, c)
 		case clip.KindText:
 			bodyNode = core.Text{Content: c.Text, Style: ui.TypeBody}
 		default:
@@ -1200,6 +1207,8 @@ func kindFilterLabel(cx *core.Scope, k clip.Kind) string {
 		return locales.FilterText(cx)
 	case clip.KindLink:
 		return locales.FilterLink(cx)
+	case clip.KindColor:
+		return locales.FilterColor(cx)
 	case clip.KindImage:
 		return locales.FilterImage(cx)
 	case clip.KindVideo:
@@ -1218,6 +1227,8 @@ func kindBadgeLabel(cx *core.Scope, k clip.Kind) string {
 		return locales.KindTextBadge(cx)
 	case clip.KindLink:
 		return locales.KindLinkBadge(cx)
+	case clip.KindColor:
+		return locales.KindColorBadge(cx)
 	case clip.KindImage:
 		return locales.KindImageBadge(cx)
 	case clip.KindVideo:
@@ -1235,6 +1246,8 @@ func kindIcon(k clip.Kind) func() *core.SVG {
 	switch k {
 	case clip.KindLink:
 		return lucide.Link
+	case clip.KindColor:
+		return lucide.Palette
 	case clip.KindImage:
 		return lucide.Image
 	case clip.KindVideo:
@@ -1265,6 +1278,11 @@ func kindTint(cx *core.Scope, colors ui.Colors, k clip.Kind) core.Color {
 	switch k {
 	case clip.KindLink:
 		return colors.Accent()
+	case clip.KindColor:
+		if cx.Dark() {
+			return core.RGB(0xf472b6)
+		}
+		return core.RGB(0xdb2777)
 	case clip.KindImage:
 		return colors.Up()
 	case clip.KindVideo:
