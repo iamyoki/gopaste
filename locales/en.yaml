@@ -7,7 +7,7 @@ menuClearShort: Clear
 menuSync: Sync
 menuSettings: Settings
 menuQuit: Quit
-searchPlaceholder: "Search content or kind (e.g. image / text)..."
+searchPlaceholder: "Search clips or kinds..."
 filterAll: All
 filterText: Text
 filterLink: Links

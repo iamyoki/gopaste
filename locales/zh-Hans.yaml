@@ -7,7 +7,7 @@ menuClearShort: 清空
 menuSync: 同步
 menuSettings: 设置
 menuQuit: 退出
-searchPlaceholder: "搜索内容或类别（如 图片 / image）…"
+searchPlaceholder: "搜索内容或类别"
 filterAll: 全部
 filterText: 文本
 filterLink: 链接
@@ -117,12 +117,12 @@ metaKind: 类别
 metaSource: 来源
 metaTime: 时间
 metaFile: 规格
-kindTextBadge: Text
-kindLinkBadge: Link
-kindImageBadge: Image
-kindVideoBadge: Video
-kindAudioBadge: Audio
-kindFileBadge: File
+kindTextBadge: 文本
+kindLinkBadge: 链接
+kindImageBadge: 图片
+kindVideoBadge: 视频
+kindAudioBadge: 音频
+kindFileBadge: 文件
 timeJustNow: 刚刚
 timeMinutesAgo: "{minutes} 分钟前"
 timeHoursAgo: "{hours} 小时前"
