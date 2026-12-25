@@ -1107,13 +1107,14 @@ func TestPreviewLiveTextOverlayAlignsZoomPanPersistsAndCopiesSelection(t *testin
 		preview2.Pan("id:preview-image-viewport", core.Point{X: 10, Y: 10}, core.Point{X: 45, Y: 30})
 		app2.Settle()
 		imgT := preview2.Find("id:preview-image").Style.Transform
-		ovT := preview2.Find("id:preview-ocr-overlay").Style.Transform
-		if imgT.TranslateX != ovT.TranslateX || imgT.TranslateY != ovT.TranslateY {
-			t.Fatalf("overlay transform %+v != image transform %+v", ovT, imgT)
+		ovFrame := preview2.Find("id:preview-ocr-overlay").Frame
+		if ovFrame.Origin.X != imgT.TranslateX || ovFrame.Origin.Y != imgT.TranslateY {
+			t.Fatalf("overlay frame origin (%v, %v) != image transform (%v, %v)",
+				ovFrame.Origin.X, ovFrame.Origin.Y, imgT.TranslateX, imgT.TranslateY)
 		}
 
-		// 4. Drag-select a substring inside block-0 -> copy button appears and copies without self-echo.
-		preview2.SelectTextRange("id:preview-ocr-overlay", "id:preview-ocr-block-0", 0, "id:preview-ocr-block-0", 5)
+		// 4. Drag-select a substring inside isolated box-0 -> copy button appears and copies without self-echo.
+		preview2.SelectTextRange("id:preview-ocr-box-0", "id:preview-ocr-block-0", 0, "id:preview-ocr-block-0", 5)
 		app2.Settle()
 		if !preview2.Exists("id:preview-ocr-copy-selection") {
 			t.Fatal("expected preview-ocr-copy-selection button after selecting overlay text")
@@ -1154,5 +1155,56 @@ func TestPreviewLiveTextOverlayAlignsZoomPanPersistsAndCopiesSelection(t *testin
 		if preview2.Exists("id:preview-ocr-overlay") {
 			t.Fatal("expected closing and reopening Preview Panel to reset Live Text OFF")
 		}
+	})
+
+	// 3. Legacy image clip with OCRText but no OCRBlocks shows toggle immediately and auto-backfills coordinates.
+	t.Run("legacy image clip auto-backfills OCRBlocks on preview open", func(t *testing.T) {
+		legacyDir := t.TempDir()
+		store, err := bbolt.Open(legacyDir)
+		if err != nil {
+			t.Fatalf("open legacy store: %v", err)
+		}
+		legacySvc := clip.NewService(clip.ServiceOptions{Store: store, Media: store, Now: time.Now})
+		c, _, err := legacySvc.Capture(context.Background(), clip.CaptureInput{
+			Kind:      clip.KindImage,
+			ImageData: makeSizedPNG(t, 200, 100),
+		})
+		if err != nil {
+			_ = store.Close()
+			t.Fatalf("capture legacy image: %v", err)
+		}
+		if _, err := legacySvc.UpdateOCR(context.Background(), c.ID, "Legacy OCR Text"); err != nil {
+			_ = store.Close()
+			t.Fatalf("update legacy ocr text: %v", err)
+		}
+		_ = store.Close()
+
+		app3 := nsgotest.StartApp(t, func(cx *core.Scope) {
+			s, err := bbolt.Open(legacyDir)
+			if err != nil {
+				panic(err)
+			}
+			cx.Cleanup(func() { _ = s.Close() })
+			cb := ui.NewClipboard(cx)
+			svc := clip.NewService(clip.ServiceOptions{
+				Store:     s,
+				Media:     s,
+				Clipboard: cb,
+				OCR:       ocr,
+				Now:       cx.WallTime,
+			})
+			ui.NewApp(svc, ui.WithClipboard(cb), ui.WithSettingsStore(s), ui.WithOCR(ocr)).Mount(cx)
+		}, desktopEnv(core.OSWindows))
+
+		_, preview3 := openPreviewForLatestClip(t, app3)
+		if !preview3.Exists("id:preview-live-text-toggle") {
+			t.Fatal("expected preview-live-text-toggle visible immediately for legacy image clip")
+		}
+		preview3.Press("id:preview-live-text-toggle")
+		waitForSurfaceCondition(t, app3, "legacy image auto-backfills OCRBlocks", func() bool {
+			return preview3.Exists("id:preview-ocr-overlay") &&
+				preview3.Exists("id:preview-ocr-box-0") &&
+				preview3.Exists("id:preview-ocr-block-0")
+		})
 	})
 }

@@ -55,20 +55,22 @@ type previewState struct {
 	pendingPreviewW int
 	pendingPreviewH int
 	stopPreviewSave func() bool
+	backfilledOCR   map[string]bool
 }
 
 func newPreviewState(root *core.Scope, quickLookFn func(cx *core.Scope, path string) bool) *previewState {
 	return &previewState{
-		root:         root,
-		quickLookFn:  quickLookFn,
-		zoomPct:      core.NewSignal(root, imageZoomDefault),
-		panX:         core.NewSignal[core.Points](root, 0),
-		panY:         core.NewSignal[core.Points](root, 0),
-		liveTextOn:   core.NewSignal(root, false),
-		audioPlaying: core.NewSignal(root, false),
-		audioPos:     core.NewSignal(root, time.Duration(0)),
-		audioDur:     core.NewSignal(root, time.Duration(0)),
-		audioErr:     core.NewSignal(root, ""),
+		root:          root,
+		quickLookFn:   quickLookFn,
+		zoomPct:       core.NewSignal(root, imageZoomDefault),
+		panX:          core.NewSignal[core.Points](root, 0),
+		panY:          core.NewSignal[core.Points](root, 0),
+		liveTextOn:    core.NewSignal(root, false),
+		audioPlaying:  core.NewSignal(root, false),
+		audioPos:      core.NewSignal(root, time.Duration(0)),
+		audioDur:      core.NewSignal(root, time.Duration(0)),
+		audioErr:      core.NewSignal(root, ""),
+		backfilledOCR: make(map[string]bool),
 	}
 }
 
@@ -518,6 +520,25 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 		a.preview.preloadAudio(cx, key.id, key.filePath)
 	})
 
+	// Automatically backfill structured OCR blocks for legacy image clips when opened in Preview Panel.
+	cx.Effect(func() {
+		if !a.previewOpen.Get() {
+			return
+		}
+		key := selectedKey.Get()
+		if !key.ok || key.kind != clip.KindImage || !a.hasStructuredOCR() {
+			return
+		}
+		if len(a.clipOCRBlocks(key.id, nil)) > 0 {
+			return
+		}
+		if a.ocr.isRunning(key.id) || a.preview.backfilledOCR[key.id] {
+			return
+		}
+		a.preview.backfilledOCR[key.id] = true
+		a.enqueueOCR(key.id, true)
+	})
+
 	// Rely on native WindowDragOn for both window dragging and double-click maximize/restore.
 	header := core.View{
 		TestID:  "preview-header",
@@ -889,7 +910,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 				},
 			},
 			core.Show{
-				When: func() bool { return len(a.clipOCRBlocks(clipID, initialBlocks)) > 0 },
+				When: func() bool { return len(a.clipOCRBlocks(clipID, initialBlocks)) > 0 || a.hasStructuredOCR() },
 				Then: func(cx *core.Scope) core.Node {
 					return ui.Tooltip{
 						Placement: core.PlaceBottom,
@@ -908,7 +929,11 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 								OnPress: func() {
 									next := !liveTextOn.GetUntracked()
 									liveTextOn.Set(next)
-									if !next {
+									if next {
+										if len(a.clipOCRBlocks(clipID, initialBlocks)) == 0 && a.hasOCR() {
+											a.enqueueOCR(clipID, true)
+										}
+									} else {
 										selectedOverlayText.Set("")
 									}
 								},
@@ -956,11 +981,38 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 				if len(blocks) == 0 {
 					return nil
 				}
+				var stopClear func() bool
+				onBlockSelection := func(sel core.TextSelection) {
+					if sel.Text != "" {
+						if stopClear != nil {
+							stopClear()
+							stopClear = nil
+						}
+						selectedOverlayText.Set(sel.Text)
+						return
+					}
+					if a.root != nil && !a.root.Disposed() {
+						if stopClear != nil {
+							stopClear()
+						}
+						a.root.Run(func() {
+							stopClear = a.root.AfterFunc(150*time.Millisecond, func() {
+								stopClear = nil
+								selectedOverlayText.Set("")
+							})
+						})
+					} else {
+						selectedOverlayText.Set("")
+					}
+				}
 				blockNodes := make([]core.Node, 0, len(blocks))
 				for i, blk := range blocks {
 					b := blk
 					blockNodes = append(blockNodes, core.View{
-						TestID: fmt.Sprintf("preview-ocr-box-%d", i),
+						TestID:          fmt.Sprintf("preview-ocr-box-%d", i),
+						Selectable:      true,
+						Desktop:         core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+						OnTextSelection: onBlockSelection,
 						Style: core.Style{
 							Position:       core.Absolute,
 							CornerRadius:   3,
@@ -1046,23 +1098,15 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 				}
 				return core.View{
 					TestID:        "preview-ocr-overlay",
-					Selectable:    true,
 					PointerEvents: core.PointerEventsBoxNone,
 					Desktop:       core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-					OnTextSelection: func(sel core.TextSelection) {
-						selectedOverlayText.Set(sel.Text)
-					},
 					StyleFunc: func() core.Style {
 						return core.Style{
 							Position: core.Absolute,
-							Top:      core.Pt(0),
-							Left:     core.Pt(0),
+							Top:      core.Pt(a.preview.panY.Get()),
+							Left:     core.Pt(a.preview.panX.Get()),
 							Width:    core.Pct(100),
 							Height:   core.Pct(100),
-							Transform: core.Transform{
-								TranslateX: a.preview.panX.Get(),
-								TranslateY: a.preview.panY.Get(),
-							},
 						}
 					},
 					Children: blockNodes,

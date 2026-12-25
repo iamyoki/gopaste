@@ -417,6 +417,15 @@ func (s *Service) HasOCR() bool {
 	return s != nil && s.ocr != nil
 }
 
+// HasStructuredOCR reports whether the configured OCR adapter implements StructuredOCR.
+func (s *Service) HasStructuredOCR() bool {
+	if s == nil || s.ocr == nil {
+		return false
+	}
+	_, ok := s.ocr.(StructuredOCR)
+	return ok
+}
+
 // Get retrieves a single Clip by ID.
 func (s *Service) Get(ctx context.Context, id string) (Clip, error) {
 	if s.store == nil {

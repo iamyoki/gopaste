@@ -122,6 +122,17 @@ func (a *App) hasOCR() bool {
 	return a != nil && (a.ocrAdapter != nil || (a.svc != nil && a.svc.HasOCR()))
 }
 
+func (a *App) hasStructuredOCR() bool {
+	if a == nil {
+		return false
+	}
+	if a.ocrAdapter != nil {
+		_, ok := a.ocrAdapter.(clip.StructuredOCR)
+		return ok
+	}
+	return a.svc != nil && a.svc.HasStructuredOCR()
+}
+
 func (a *App) enqueueOCR(clipID string, force bool) {
 	if a == nil || a.ocr == nil || a.svc == nil || clipID == "" {
 		return
@@ -135,7 +146,7 @@ func (a *App) enqueueOCR(clipID string, force bool) {
 	}
 	if !force {
 		for _, c := range a.allClips.GetUntracked() {
-			if c.ID == clipID && c.OCRText != "" {
+			if c.ID == clipID && c.OCRText != "" && (len(c.OCRBlocks) > 0 || !a.hasStructuredOCR()) {
 				return
 			}
 		}
@@ -279,6 +290,31 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 		st := a.ocr.statusOf(id)
 		switch st {
 		case ocrRunning:
+			if ocrText != "" {
+				return core.View{
+					Style: core.Style{Gap: 4},
+					Children: []core.Node{
+						core.Text{
+							TestID:    ids.status,
+							Content:   locales.OcrRecognizing(cx),
+							Style:     ui.TypeCaption,
+							StyleFunc: ui.Colored(colors.Muted),
+						},
+						core.View{
+							Selectable: true,
+							Desktop:    core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+							Children: []core.Node{
+								core.Text{
+									TestID:     ids.text,
+									Content:    ocrText,
+									Selectable: core.SelectableOn,
+									Style:      ui.TypeBody,
+								},
+							},
+						},
+					},
+				}
+			}
 			return core.Text{
 				TestID:    ids.status,
 				Content:   locales.OcrRecognizing(cx),

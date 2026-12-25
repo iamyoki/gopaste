@@ -1379,30 +1379,23 @@ func shortcutKeycap(cx *core.Scope, primary bool, icons ...func() *core.SVG) cor
 	for _, iconFn := range icons {
 		kids = append(kids, core.Icon{
 			SVG:   iconFn(),
-			Style: core.Style{Width: core.Pt(11), Height: core.Pt(11)},
+			Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)},
 		})
 	}
 	return core.View{
 		Style: core.Style{
-			Direction:    core.Row,
-			AlignItems:   core.AlignCenter,
-			Gap:          1,
-			Padding:      core.Symmetric(1, 4),
-			CornerRadius: 4,
-			BorderWidth:  1,
+			Direction:  core.Row,
+			AlignItems: core.AlignCenter,
+			Gap:        2,
 		},
 		StyleFunc: func() core.Style {
 			if primary {
 				return core.Style{
-					Background:  core.RGBA(0xffffff, 0.16),
-					BorderColor: core.RGBA(0xffffff, 0.28),
-					Color:       colors.OnAccent(),
+					Color: colors.OnAccent().Faded(0.85),
 				}
 			}
 			return core.Style{
-				Background:  colors.Inset(),
-				BorderColor: colors.Line(),
-				Color:       colors.Muted(),
+				Color: colors.Muted(),
 			}
 		},
 		Children: kids,
