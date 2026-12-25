@@ -40,6 +40,7 @@ type previewState struct {
 	zoomPct     *core.Signal[int]
 	panX        *core.Signal[core.Points]
 	panY        *core.Signal[core.Points]
+	liveTextOn  *core.Signal[bool]
 	panStartX   core.Points
 	panStartY   core.Points
 
@@ -63,10 +64,20 @@ func newPreviewState(root *core.Scope, quickLookFn func(cx *core.Scope, path str
 		zoomPct:      core.NewSignal(root, imageZoomDefault),
 		panX:         core.NewSignal[core.Points](root, 0),
 		panY:         core.NewSignal[core.Points](root, 0),
+		liveTextOn:   core.NewSignal(root, false),
 		audioPlaying: core.NewSignal(root, false),
 		audioPos:     core.NewSignal(root, time.Duration(0)),
 		audioDur:     core.NewSignal(root, time.Duration(0)),
 		audioErr:     core.NewSignal(root, ""),
+	}
+}
+
+func (p *previewState) resetLiveText() {
+	if p == nil || p.liveTextOn == nil {
+		return
+	}
+	if p.liveTextOn.GetUntracked() {
+		p.liveTextOn.Set(false)
 	}
 }
 
@@ -395,6 +406,7 @@ func (a *App) closePreviewPanelWithFocus(restoreFocus bool) {
 	a.flushPreviewSize()
 	if a.preview != nil {
 		a.preview.releaseAudio()
+		a.preview.resetLiveText()
 	}
 	if a.previewOpen != nil && a.previewOpen.GetUntracked() {
 		a.previewOpen.Set(false)
@@ -432,6 +444,7 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 			prevID = curID
 			a.preview.resetZoom()
 			a.preview.releaseAudio()
+			a.preview.resetLiveText()
 		}
 	})
 
@@ -803,7 +816,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 	clipID := c.ID
 	mediaPath := c.MediaPath
 	initialBlocks := c.OCRBlocks
-	liveTextOn := core.NewSignal(cx, true)
+	liveTextOn := a.preview.liveTextOn
 	selectedOverlayText := core.NewSignal(cx, "")
 
 	cx.OnKeyWith("mod+c", core.KeyOptions{When: core.KeyAuto}, func() {
@@ -878,22 +891,29 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 			core.Show{
 				When: func() bool { return len(a.clipOCRBlocks(clipID, initialBlocks)) > 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.IconButton{
-						TestID:    "preview-live-text-toggle",
-						Icon:      lucide.ScanText,
-						LabelFunc: func() string { return locales.PreviewLiveText(cx) },
-						Tooltip:   func() string { return locales.PreviewLiveTextTooltip(cx) },
-						Variant:   ui.IconButtonGhost,
-						Size:      26,
-						IconSize:  14,
-						Selected:  liveTextOn.Get,
-						OnPress: func() {
-							next := !liveTextOn.GetUntracked()
-							liveTextOn.Set(next)
-							if !next {
-								selectedOverlayText.Set("")
+					return ui.Tooltip{
+						Placement: core.PlaceBottom,
+						TextFunc:  func() string { return locales.PreviewLiveTextTooltip(cx) },
+						Trigger: core.Dynamic(func(cx *core.Scope) core.Node {
+							variant := ui.ButtonOutline
+							if liveTextOn.Get() {
+								variant = ui.ButtonPrimary
 							}
-						},
+							return ui.Button{
+								TestID:   "preview-live-text-toggle",
+								Icon:     lucide.ScanText,
+								TextFunc: func() string { return locales.PreviewLiveText(cx) },
+								Variant:  variant,
+								Size:     ui.SizeSmall,
+								OnPress: func() {
+									next := !liveTextOn.GetUntracked()
+									liveTextOn.Set(next)
+									if !next {
+										selectedOverlayText.Set("")
+									}
+								},
+							}
+						}),
 					}
 				},
 			},
@@ -939,37 +959,88 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 				blockNodes := make([]core.Node, 0, len(blocks))
 				for i, blk := range blocks {
 					b := blk
-					blockNodes = append(blockNodes, core.Text{
-						TestID:     fmt.Sprintf("preview-ocr-block-%d", i),
-						Content:    b.Text,
-						Selectable: core.SelectableOn,
+					blockNodes = append(blockNodes, core.View{
+						TestID: fmt.Sprintf("preview-ocr-box-%d", i),
+						Style: core.Style{
+							Position:       core.Absolute,
+							CornerRadius:   3,
+							Borders:        core.Edges{Top: 1, Right: 1, Bottom: 1, Left: 1},
+							Padding:        core.Symmetric(0, 3),
+							JustifyContent: core.JustifyCenter,
+							Overflow:       core.Hidden,
+							PointerEvents:  core.PointerEventsOn,
+							Cursor:         core.CursorText,
+						},
 						StyleFunc: func() core.Style {
 							fitW, fitH := stageSize()
-							left := b.X * fitW
-							top := b.Y * fitH
-							w := b.Width * fitW
-							h := b.Height * fitH
-							fs := h * 0.82
-							if fs < 8 {
-								fs = 8
+							const (
+								padX = 3.0
+								padY = 2.0
+							)
+							left := b.X*fitW - padX
+							if left < 0 {
+								left = 0
 							}
-							if fs > 96 {
-								fs = 96
+							top := b.Y*fitH - padY
+							if top < 0 {
+								top = 0
+							}
+							right := (b.X+b.Width)*fitW + padX
+							if right > fitW {
+								right = fitW
+							}
+							bottom := (b.Y+b.Height)*fitH + padY
+							if bottom > fitH {
+								bottom = fitH
+							}
+							w := right - left
+							if w < 12 {
+								w = 12
+							}
+							h := bottom - top
+							if h < 14 {
+								h = 14
 							}
 							return core.Style{
-								Position:       core.Absolute,
-								Left:           core.Pt(core.Points(left)),
-								Top:            core.Pt(core.Points(top)),
-								Width:          core.Pt(core.Points(w)),
-								Height:         core.Pt(core.Points(h)),
-								FontSize:       core.Points(fs),
-								LineHeight:     core.Points(h),
-								Color:          core.RGBA(0x000000, 0),
-								SelectionColor: colors.Accent().Faded(0.35),
-								Cursor:         core.CursorText,
-								PointerEvents:  core.PointerEventsOn,
-								Overflow:       core.Hidden,
+								Left:        core.Pt(core.Points(left)),
+								Top:         core.Pt(core.Points(top)),
+								Width:       core.Pt(core.Points(w)),
+								Height:      core.Pt(core.Points(h)),
+								Background:  colors.Surface().Faded(0.92),
+								BorderColor: colors.Accent().Faded(0.50),
 							}
+						},
+						Children: []core.Node{
+							core.Text{
+								TestID:               fmt.Sprintf("preview-ocr-block-%d", i),
+								Content:              b.Text,
+								Selectable:           core.SelectableOn,
+								MaxLines:             1,
+								AdjustsFontSizeToFit: true,
+								MinimumFontScale:     0.45,
+								StyleFunc: func() core.Style {
+									_, fitH := stageSize()
+									rawH := b.Height * fitH
+									fs := rawH * 0.72
+									if fs < 9 {
+										fs = 9
+									}
+									if fs > 72 {
+										fs = 72
+									}
+									lh := rawH
+									if lh < 12 {
+										lh = 12
+									}
+									return core.Style{
+										FontSize:       core.Points(fs),
+										LineHeight:     core.Points(lh),
+										Color:          colors.Text(),
+										SelectionColor: colors.Accent().Faded(0.38),
+										Cursor:         core.CursorText,
+									}
+								},
+							},
 						},
 					})
 				}

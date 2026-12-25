@@ -1046,34 +1046,62 @@ func TestPreviewLiveTextOverlayAlignsZoomPanPersistsAndCopiesSelection(t *testin
 		}
 	}
 
-	// 1. Capture image, wait for structured OCR completion.
+	// 1. Capture image, wait for structured OCR completion; overlay stays OFF by default until toggled ON.
 	t.Run("capture and recognize structured OCR", func(t *testing.T) {
 		app := nsgotest.StartApp(t, makeApp(ocr), desktopEnv(core.OSWindows))
 		simulateImageCopy(app, makeSizedPNG(t, 200, 100))
 		_, preview := openPreviewForLatestClip(t, app)
-		waitForSurfaceCondition(t, app, "live text overlay appears", func() bool {
+		waitForSurfaceCondition(t, app, "live text toggle button appears", func() bool {
+			return preview.Exists("id:preview-live-text-toggle")
+		})
+		if preview.Exists("id:preview-ocr-overlay") {
+			t.Fatal("expected preview-ocr-overlay hidden by default when opening Preview Panel")
+		}
+		preview.Press("id:preview-live-text-toggle")
+		app.Settle()
+		waitForSurfaceCondition(t, app, "live text overlay appears after toggle", func() bool {
 			return preview.Exists("id:preview-ocr-overlay") &&
+				preview.Exists("id:preview-ocr-box-0") &&
 				preview.Exists("id:preview-ocr-block-0") &&
 				preview.Exists("id:preview-ocr-block-1")
 		})
 	})
 
-	// 2. Restart app on same dataDir with nil OCR adapter -> persisted OCRBlocks must still render!
+	// 2. Restart app on same dataDir with nil OCR adapter -> persisted OCRBlocks render once toggled ON.
 	t.Run("persists across restart, scales with zoom/pan, copies selection, toggles", func(t *testing.T) {
 		app2 := nsgotest.StartApp(t, makeApp(nil), desktopEnv(core.OSWindows))
 		panel2, preview2 := openPreviewForLatestClip(t, app2)
-		if !preview2.Exists("id:preview-ocr-overlay") || !preview2.Exists("id:preview-ocr-block-0") || !preview2.Exists("id:preview-ocr-block-1") {
-			t.Fatal("expected persisted Live Text overlay blocks after restart")
+		if !preview2.Exists("id:preview-live-text-toggle") {
+			t.Fatal("expected preview-live-text-toggle visible for persisted OCRBlocks")
+		}
+		if preview2.Exists("id:preview-ocr-overlay") {
+			t.Fatal("expected preview-ocr-overlay OFF by default after restart")
 		}
 
-		// 3. Block bounds scale proportionally with zoom (100% -> 200%) and overlay pan matches image pan.
-		b0Before := preview2.Find("id:preview-ocr-block-0").Frame
+		preview2.Press("id:preview-live-text-toggle")
+		app2.Settle()
+		if !preview2.Exists("id:preview-ocr-overlay") || !preview2.Exists("id:preview-ocr-box-0") || !preview2.Exists("id:preview-ocr-block-0") || !preview2.Exists("id:preview-ocr-block-1") {
+			t.Fatal("expected persisted Live Text overlay blocks after toggling ON")
+		}
+
+		// Translucent backdrop and crisp foreground color must be set.
+		boxView := preview2.Find("id:preview-ocr-box-0")
+		if boxView.Style.Background == 0 {
+			t.Fatal("expected preview-ocr-box-0 to have a non-zero translucent Background")
+		}
+		blockView := preview2.Find("id:preview-ocr-block-0")
+		if blockView.TextStyle.Color == 0 {
+			t.Fatal("expected preview-ocr-block-0 to have a non-zero readable foreground Color")
+		}
+
+		// 3. Box bounds scale proportionally with zoom (100% -> 200%) and overlay pan matches image pan.
+		b0Before := boxView.Frame
 		preview2.Press("id:preview-zoom-in")
 		preview2.Press("id:preview-zoom-in")
 		app2.Settle()
-		b0After := preview2.Find("id:preview-ocr-block-0").Frame
+		b0After := preview2.Find("id:preview-ocr-box-0").Frame
 		if b0After.Size.Width <= b0Before.Size.Width*1.8 || b0After.Origin.X <= b0Before.Origin.X*1.8 {
-			t.Fatalf("expected block-0 to scale ~2x on 100%%->200%% zoom: before=%+v after=%+v", b0Before, b0After)
+			t.Fatalf("expected box-0 to scale ~2x on 100%%->200%% zoom: before=%+v after=%+v", b0Before, b0After)
 		}
 
 		preview2.Pan("id:preview-image-viewport", core.Point{X: 10, Y: 10}, core.Point{X: 45, Y: 30})
@@ -1115,6 +1143,16 @@ func TestPreviewLiveTextOverlayAlignsZoomPanPersistsAndCopiesSelection(t *testin
 		app2.Settle()
 		if !preview2.Exists("id:preview-ocr-overlay") {
 			t.Fatal("expected preview-ocr-overlay restored after toggling Live Text on")
+		}
+
+		// 6. Closing and reopening Preview Panel resets Live Text back to OFF.
+		preview2.Key("escape")
+		app2.Settle()
+		panel2.Key("space")
+		app2.Settle()
+		preview2 = app2.Surface("id:preview-panel")
+		if preview2.Exists("id:preview-ocr-overlay") {
+			t.Fatal("expected closing and reopening Preview Panel to reset Live Text OFF")
 		}
 	})
 }
