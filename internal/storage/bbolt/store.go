@@ -96,9 +96,17 @@ func (r clipRecord) toClip() clip.Clip {
 // Store implements clip.Store backed by a bbolt database file in dataDir.
 type Store struct {
 	dataDir string
+	matcher clip.Matcher
 	mu      sync.Mutex
 	mediaMu sync.Mutex
 	db      *bolt.DB
+}
+
+// SetMatcher replaces the clip.Matcher used by List. Passing nil restores clip.DefaultMatcher.
+func (s *Store) SetMatcher(m clip.Matcher) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.matcher = m
 }
 
 // Open initializes a bbolt-backed Store rooted at dataDir.
@@ -278,7 +286,6 @@ func (s *Store) List(ctx context.Context, filter clip.Filter) ([]clip.Clip, erro
 	if err != nil {
 		return nil, err
 	}
-	q := strings.ToLower(strings.TrimSpace(filter.Query))
 	var out []clip.Clip
 	err = db.View(func(tx *bolt.Tx) error {
 		return tx.Bucket(bucketClips).ForEach(func(_, v []byte) error {
@@ -290,9 +297,6 @@ func (s *Store) List(ctx context.Context, filter clip.Filter) ([]clip.Clip, erro
 			if filter.Kind != "" && c.Kind != filter.Kind {
 				return nil
 			}
-			if q != "" && !matchesQuery(c, q) {
-				return nil
-			}
 			out = append(out, c)
 			return nil
 		})
@@ -300,13 +304,13 @@ func (s *Store) List(ctx context.Context, filter clip.Filter) ([]clip.Clip, erro
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Pinned != out[j].Pinned {
-			return out[i].Pinned
-		}
-		return clipUpdatedDesc(out[i].UpdatedAt, out[i].ID, out[j].UpdatedAt, out[j].ID)
-	})
-	return out, nil
+	s.mu.Lock()
+	matcher := s.matcher
+	s.mu.Unlock()
+	if matcher == nil {
+		matcher = clip.DefaultMatcher
+	}
+	return matcher.FilterAndSort(out, filter.Query), nil
 }
 
 func (s *Store) removeAndGC(
@@ -571,32 +575,4 @@ func (s *Store) Close() error {
 	err := s.db.Close()
 	s.db = nil
 	return err
-}
-
-func kindSearchKeywords(k clip.Kind) string {
-	switch k {
-	case clip.KindText:
-		return "text txt 文本 纯文本"
-	case clip.KindLink:
-		return "link url http https 链接 网址"
-	case clip.KindImage:
-		return "image img png jpg jpeg webp screenshot 图片 截图 图像"
-	case clip.KindVideo:
-		return "video mp4 mov webm 视频 录屏"
-	case clip.KindAudio:
-		return "audio mp3 wav m4a flac 音频 录音 音乐"
-	case clip.KindFile:
-		return "file pdf doc zip 文件 文档"
-	default:
-		return string(k)
-	}
-}
-
-func matchesQuery(c clip.Clip, q string) bool {
-	return strings.Contains(strings.ToLower(c.Text), q) ||
-		strings.Contains(strings.ToLower(c.URL), q) ||
-		strings.Contains(strings.ToLower(c.FileName), q) ||
-		strings.Contains(strings.ToLower(c.Source), q) ||
-		strings.Contains(strings.ToLower(c.OCRText), q) ||
-		strings.Contains(kindSearchKeywords(c.Kind), q)
 }

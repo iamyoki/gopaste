@@ -415,3 +415,92 @@ func TestStoreSearchMatchesFieldsAndBilingualKindKeywords(t *testing.T) {
 		})
 	}
 }
+
+func TestStoreListUsesFuzzyRankingAndKeepsPinnedFirst(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	base := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+
+	store, err := Open(dataDir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	fixtures := []clip.Clip{
+		{ID: "loose", Kind: clip.KindText, Hash: "h-loose", Text: "a sample body string in a long paragraph", CreatedAt: base.Add(2 * time.Minute), UpdatedAt: base.Add(2 * time.Minute)},
+		{ID: "camel", Kind: clip.KindText, Hash: "h-camel", Text: "SidebarShell", CreatedAt: base, UpdatedAt: base},
+		{ID: "pinned", Kind: clip.KindText, Hash: "h-pinned", Text: "s_b_s helper", Pinned: true, CreatedAt: base.Add(-time.Hour), UpdatedAt: base.Add(-time.Hour)},
+		{ID: "noise", Kind: clip.KindText, Hash: "h-noise", Text: "completely unrelated", CreatedAt: base.Add(3 * time.Minute), UpdatedAt: base.Add(3 * time.Minute)},
+	}
+	for _, c := range fixtures {
+		if err := store.Save(ctx, c); err != nil {
+			t.Fatalf("Save(%s): %v", c.ID, err)
+		}
+	}
+
+	got, err := store.List(ctx, clip.Filter{Query: "sbs"})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	wantIDs := []string{"pinned", "camel", "loose"}
+	if len(got) != len(wantIDs) {
+		t.Fatalf("got %d clips (%+v), want %v", len(got), got, wantIDs)
+	}
+	for i, want := range wantIDs {
+		if got[i].ID != want {
+			t.Fatalf("got[%d].ID = %q, want %q", i, got[i].ID, want)
+		}
+	}
+}
+
+type stubMatcher struct {
+	called bool
+	query  string
+}
+
+func (m *stubMatcher) FilterAndSort(clips []clip.Clip, query string) []clip.Clip {
+	m.called = true
+	m.query = query
+	if len(clips) == 0 {
+		return nil
+	}
+	return clips[:1]
+}
+
+func TestStoreSetMatcherReplacesDefaultSearchEngine(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	base := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	if err := store.Save(ctx, clip.Clip{ID: "a", Kind: clip.KindText, Hash: "ha", Text: "alpha", CreatedAt: base, UpdatedAt: base}); err != nil {
+		t.Fatalf("Save(a): %v", err)
+	}
+	if err := store.Save(ctx, clip.Clip{ID: "b", Kind: clip.KindText, Hash: "hb", Text: "beta", CreatedAt: base.Add(time.Minute), UpdatedAt: base.Add(time.Minute)}); err != nil {
+		t.Fatalf("Save(b): %v", err)
+	}
+
+	stub := &stubMatcher{}
+	store.SetMatcher(stub)
+	got, err := store.List(ctx, clip.Filter{Query: "anything"})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if !stub.called || stub.query != "anything" || len(got) != 1 {
+		t.Fatalf("expected custom matcher invoked with query 'anything' returning 1 clip, called=%v query=%q len=%d", stub.called, stub.query, len(got))
+	}
+
+	// Passing nil restores clip.DefaultMatcher.
+	store.SetMatcher(nil)
+	got, err = store.List(ctx, clip.Filter{Query: "beta"})
+	if err != nil {
+		t.Fatalf("List after restore: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != "b" {
+		t.Fatalf("expected restored DefaultMatcher to return [b], got %+v", got)
+	}
+}
