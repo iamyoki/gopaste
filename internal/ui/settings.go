@@ -2,12 +2,12 @@ package ui
 
 import (
 	"context"
-	"strconv"
-	"strings"
 	"sync"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"gopaste/internal/domain/clip"
@@ -127,18 +127,20 @@ type hotKeyRegistration struct {
 }
 
 type settingsState struct {
-	prefs         *core.Signal[clip.Settings]
-	activeHotKey  *core.Signal[string]
-	hotkeyDraft   *core.Signal[string]
-	hotkeyError   *core.Signal[string]
-	hotkeyStatus  *core.Signal[string]
-	maxItemsDraft *core.Signal[string]
-	maxDaysDraft  *core.Signal[string]
-	retError      *core.Signal[string]
-	retStatus     *core.Signal[string]
-	hotKeyReg     *core.Signal[*hotKeyRegistration]
-	window        *desktop.Window
-	hotKeyScope   *core.Scope
+	prefs            *core.Signal[clip.Settings]
+	activeHotKey     *core.Signal[string]
+	hotkeyDraft      *core.Signal[string]
+	hotkeyRecording  *core.Signal[bool]
+	hotkeyError      *core.Signal[string]
+	hotkeyStatus     *core.Signal[string]
+	maxItemsDraft    *core.Signal[int]
+	maxDaysDraft     *core.Signal[int]
+	clearConfirmOpen *core.Signal[bool]
+	retError         *core.Signal[string]
+	retStatus        *core.Signal[string]
+	hotKeyReg        *core.Signal[*hotKeyRegistration]
+	window           *desktop.Window
+	hotKeyScope      *core.Scope
 }
 
 func (a *App) loadInitialSettings(cx *core.Scope) (clip.Settings, bool) {
@@ -160,16 +162,18 @@ func (a *App) loadInitialSettings(cx *core.Scope) (clip.Settings, bool) {
 
 func (a *App) initSettingsWithPrefs(cx *core.Scope, prefs clip.Settings, found bool) {
 	st := &settingsState{
-		prefs:         core.NewSignal(cx, prefs),
-		activeHotKey:  core.NewSignal(cx, prefs.HotKey),
-		hotkeyDraft:   core.NewSignal(cx, prefs.HotKey),
-		hotkeyError:   core.NewSignal(cx, ""),
-		hotkeyStatus:  core.NewSignal(cx, ""),
-		maxItemsDraft: core.NewSignal(cx, strconv.Itoa(prefs.MaxItems)),
-		maxDaysDraft:  core.NewSignal(cx, strconv.Itoa(prefs.MaxDays)),
-		retError:      core.NewSignal(cx, ""),
-		retStatus:     core.NewSignal(cx, ""),
-		hotKeyReg:     core.NewSignalFunc[*hotKeyRegistration](cx, nil, nil),
+		prefs:            core.NewSignal(cx, prefs),
+		activeHotKey:     core.NewSignal(cx, prefs.HotKey),
+		hotkeyDraft:      core.NewSignal(cx, prefs.HotKey),
+		hotkeyRecording:  core.NewSignal(cx, false),
+		hotkeyError:      core.NewSignal(cx, ""),
+		hotkeyStatus:     core.NewSignal(cx, ""),
+		maxItemsDraft:    core.NewSignal(cx, prefs.MaxItems),
+		maxDaysDraft:     core.NewSignal(cx, prefs.MaxDays),
+		clearConfirmOpen: core.NewSignal(cx, false),
+		retError:         core.NewSignal(cx, ""),
+		retStatus:        core.NewSignal(cx, ""),
+		hotKeyReg:        core.NewSignalFunc[*hotKeyRegistration](cx, nil, nil),
 	}
 	a.settings = st
 
@@ -275,8 +279,10 @@ func (a *App) OpenSettings() {
 
 	cur := st.prefs.GetUntracked()
 	st.hotkeyDraft.Set(st.activeHotKey.GetUntracked())
-	st.maxItemsDraft.Set(strconv.Itoa(cur.MaxItems))
-	st.maxDaysDraft.Set(strconv.Itoa(cur.MaxDays))
+	st.hotkeyRecording.Set(false)
+	st.maxItemsDraft.Set(cur.MaxItems)
+	st.maxDaysDraft.Set(cur.MaxDays)
+	st.clearConfirmOpen.Set(false)
 
 	win := desktop.OpenWindow(a.root, desktop.WindowOptions{
 		Title:  locales.SettingsTitle(a.root),
@@ -324,14 +330,12 @@ func (a *App) resetHotKey(cx *core.Scope) {
 	a.applyHotKey(cx, defaultKey)
 }
 
-func (a *App) saveRetention(cx *core.Scope) {
+func (a *App) applyRetentionValues(cx *core.Scope, maxItems, maxDays int) {
 	if a.settings == nil {
 		return
 	}
 	st := a.settings
-	maxItems, errItems := strconv.Atoi(strings.TrimSpace(st.maxItemsDraft.GetUntracked()))
-	maxDays, errDays := strconv.Atoi(strings.TrimSpace(st.maxDaysDraft.GetUntracked()))
-	if errItems != nil || errDays != nil || maxItems <= 0 || maxDays <= 0 {
+	if maxItems < 0 || maxDays < 0 {
 		st.retError.Set(locales.SettingsRetentionInvalid(cx))
 		st.retStatus.Set("")
 		return
@@ -340,6 +344,7 @@ func (a *App) saveRetention(cx *core.Scope) {
 	cur := st.prefs.GetUntracked()
 	cur.MaxItems = maxItems
 	cur.MaxDays = maxDays
+	cur.RetentionConfigured = true
 	if err := cur.Validate(); err != nil {
 		st.retError.Set(locales.SettingsRetentionInvalid(cx))
 		st.retStatus.Set("")
@@ -361,10 +366,19 @@ func (a *App) saveRetention(cx *core.Scope) {
 		return
 	}
 	st.prefs.Set(cur)
-	st.maxItemsDraft.Set(strconv.Itoa(maxItems))
-	st.maxDaysDraft.Set(strconv.Itoa(maxDays))
+	st.maxItemsDraft.Set(maxItems)
+	st.maxDaysDraft.Set(maxDays)
 	st.retError.Set("")
 	st.retStatus.Set(locales.SettingsRetentionSaved(cx))
+}
+
+func isModifierOnlyKey(key string) bool {
+	switch key {
+	case "shift", "ctrl", "control", "alt", "option", "meta", "cmd", "command", "super", "win":
+		return true
+	default:
+		return false
+	}
 }
 
 func (a *App) setLaunchAtLogin(cx *core.Scope, on bool) {
@@ -426,6 +440,104 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	st := a.settings
 
+	var recorderRef core.Ref
+	recorder := core.View{
+		TestID:    "settings-hotkey-recorder",
+		Ref:       &recorderRef,
+		Role:      core.RoleButton,
+		Focusable: func() bool { return true },
+		LabelFunc: func() string { return locales.SettingsHotkeyLabel(cx) },
+		OnPress: func(core.PressEvent) {
+			next := !st.hotkeyRecording.GetUntracked()
+			st.hotkeyRecording.Set(next)
+			if next {
+				st.hotkeyError.Set("")
+				st.hotkeyStatus.Set("")
+				recorderRef.Focus()
+			}
+		},
+		OnBlur: func() {
+			if st.hotkeyRecording.GetUntracked() {
+				st.hotkeyRecording.Set(false)
+			}
+		},
+		OnKeyDown: func(ev core.KeyEvent) bool {
+			if !st.hotkeyRecording.GetUntracked() {
+				return false
+			}
+			if ev.Key == "escape" {
+				st.hotkeyRecording.Set(false)
+				return true
+			}
+			if isModifierOnlyKey(ev.Key) {
+				return true
+			}
+			combo := ev.Shortcut()
+			if combo == "" {
+				return true
+			}
+			st.hotkeyRecording.Set(false)
+			st.hotkeyDraft.Set(combo)
+			a.applyHotKey(cx, combo)
+			return true
+		},
+		Style: core.Style{
+			MinWidth:       core.Pt(160),
+			Height:         core.Pt(30),
+			Padding:        core.Symmetric(0, 10),
+			CornerRadius:   ui.RadiusControl,
+			BorderCurve:    core.BorderCurveContinuous,
+			BorderWidth:    1,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			Cursor:         core.CursorPointer,
+		},
+		StyleFunc: func() core.Style {
+			border := colors.FieldBorder()
+			if st.hotkeyRecording.Get() {
+				border = colors.Accent()
+			}
+			return core.Style{
+				Background:   colors.Field(),
+				BorderColor:  border,
+				FocusVisible: ui.FocusRing(cx, 0),
+			}
+		},
+		Children: []core.Node{
+			core.Text{
+				TestID: "settings-hotkey-recorder-text",
+				ContentFunc: func() string {
+					if st.hotkeyRecording.Get() {
+						return locales.SettingsHotkeyRecording(cx)
+					}
+					return a.activeHotKeyLabel(cx)
+				},
+				Style: core.Style{FontSize: 12.5, FontWeight: ui.Medium},
+				StyleFunc: func() core.Style {
+					if st.hotkeyRecording.Get() {
+						return core.Style{Color: colors.Accent()}
+					}
+					return core.Style{Color: colors.Text()}
+				},
+			},
+		},
+	}
+
+	maxItemOptions := []ui.Option[int]{
+		{Value: 0, LabelFunc: func() string { return locales.SettingsUnlimited(cx) }, TestID: "max-items-0"},
+		{Value: 50, Label: "50", TestID: "max-items-50"},
+		{Value: 200, Label: "200", TestID: "max-items-200"},
+		{Value: 500, Label: "500", TestID: "max-items-500"},
+		{Value: 1000, Label: "1000", TestID: "max-items-1000"},
+	}
+	maxDayOptions := []ui.Option[int]{
+		{Value: 0, LabelFunc: func() string { return locales.SettingsUnlimited(cx) }, TestID: "max-days-0"},
+		{Value: 1, LabelFunc: func() string { return locales.SettingsDaysOption(cx, "1") }, TestID: "max-days-1"},
+		{Value: 7, LabelFunc: func() string { return locales.SettingsDaysOption(cx, "7") }, TestID: "max-days-7"},
+		{Value: 30, LabelFunc: func() string { return locales.SettingsDaysOption(cx, "30") }, TestID: "max-days-30"},
+		{Value: 60, LabelFunc: func() string { return locales.SettingsDaysOption(cx, "60") }, TestID: "max-days-60"},
+	}
+
 	children := []core.Node{
 		core.Text{
 			ContentFunc: func() string { return locales.SettingsTitle(cx) },
@@ -433,41 +545,24 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 			Style:       ui.TypeHeading,
 		},
 		ui.FormSection{
-			TitleFunc:  func() string { return locales.SettingsSectionShortcut(cx) },
-			FooterFunc: func() string { return locales.SettingsSectionShortcutFooter(cx) },
+			TitleFunc: func() string { return locales.SettingsSectionShortcut(cx) },
 			Children: []core.Node{
 				ui.FormRow{
-					TitleFunc:  func() string { return locales.SettingsHotkeyLabel(cx) },
-					DetailFunc: func() string { return locales.SettingsHotkeyCurrent(cx, a.activeHotKeyLabel(cx)) },
-					Control: ui.Field{
-						TestID:          "settings-hotkey-input",
-						Value:           st.hotkeyDraft.Get,
-						PlaceholderFunc: func() string { return locales.SettingsHotkeyPlaceholder(cx) },
-						Style:           core.Style{Width: core.Pt(190), Padding: core.Symmetric(6, 8)},
-						OnChange:        st.hotkeyDraft.Set,
-					},
-				},
-				core.View{
-					Style: core.Style{
-						Direction:      core.Row,
-						JustifyContent: core.JustifyEnd,
-						Gap:            8,
-						Padding:        core.Symmetric(10, 12),
-					},
-					Children: []core.Node{
-						ui.Button{
-							TestID:   "settings-hotkey-reset",
-							TextFunc: func() string { return locales.SettingsHotkeyReset(cx) },
-							Variant:  ui.ButtonGhost,
-							Size:     ui.SizeSmall,
-							OnPress:  func() { a.resetHotKey(cx) },
-						},
-						ui.Button{
-							TestID:   "settings-hotkey-apply",
-							TextFunc: func() string { return locales.SettingsHotkeyApply(cx) },
-							Variant:  ui.ButtonPrimary,
-							Size:     ui.SizeSmall,
-							OnPress:  func() { a.applyHotKey(cx, st.hotkeyDraft.GetUntracked()) },
+					TitleFunc: func() string { return locales.SettingsHotkeyLabel(cx) },
+					Control: core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+						Children: []core.Node{
+							recorder,
+							ui.Button{
+								TestID:   "settings-hotkey-reset",
+								TextFunc: func() string { return locales.SettingsHotkeyReset(cx) },
+								Variant:  ui.ButtonGhost,
+								Size:     ui.SizeSmall,
+								OnPress: func() {
+									st.hotkeyRecording.Set(false)
+									a.resetHotKey(cx)
+								},
+							},
 						},
 					},
 				},
@@ -496,40 +591,29 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 			},
 		},
 		ui.FormSection{
-			TitleFunc:  func() string { return locales.SettingsSectionRetention(cx) },
-			FooterFunc: func() string { return locales.SettingsSectionRetentionFooter(cx) },
+			TitleFunc: func() string { return locales.SettingsSectionRetention(cx) },
 			Children: []core.Node{
 				ui.FormRow{
 					TitleFunc: func() string { return locales.SettingsMaxItemsLabel(cx) },
-					Control: ui.Field{
-						TestID:   "settings-max-items",
-						Value:    st.maxItemsDraft.Get,
-						Style:    core.Style{Width: core.Pt(110), Padding: core.Symmetric(6, 8)},
-						OnChange: st.maxItemsDraft.Set,
+					Control: ui.Select[int]{
+						TestID:  "settings-max-items",
+						Options: maxItemOptions,
+						Value:   st.maxItemsDraft.Get,
+						Style:   core.Style{Width: core.Pt(130)},
+						OnChange: func(v int) {
+							a.applyRetentionValues(cx, v, st.maxDaysDraft.GetUntracked())
+						},
 					},
 				},
 				ui.FormRow{
 					TitleFunc: func() string { return locales.SettingsMaxDaysLabel(cx) },
-					Control: ui.Field{
-						TestID:   "settings-max-days",
-						Value:    st.maxDaysDraft.Get,
-						Style:    core.Style{Width: core.Pt(110), Padding: core.Symmetric(6, 8)},
-						OnChange: st.maxDaysDraft.Set,
-					},
-				},
-				core.View{
-					Style: core.Style{
-						Direction:      core.Row,
-						JustifyContent: core.JustifyEnd,
-						Padding:        core.Symmetric(10, 12),
-					},
-					Children: []core.Node{
-						ui.Button{
-							TestID:   "settings-retention-save",
-							TextFunc: func() string { return locales.SettingsRetentionSave(cx) },
-							Variant:  ui.ButtonPrimary,
-							Size:     ui.SizeSmall,
-							OnPress:  func() { a.saveRetention(cx) },
+					Control: ui.Select[int]{
+						TestID:  "settings-max-days",
+						Options: maxDayOptions,
+						Value:   st.maxDaysDraft.Get,
+						Style:   core.Style{Width: core.Pt(130)},
+						OnChange: func(v int) {
+							a.applyRetentionValues(cx, st.maxItemsDraft.GetUntracked(), v)
 						},
 					},
 				},
@@ -561,8 +645,7 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 			TitleFunc: func() string { return locales.SettingsSectionSystem(cx) },
 			Children: []core.Node{
 				ui.FormRow{
-					TitleFunc:  func() string { return locales.SettingsLaunchAtLoginLabel(cx) },
-					DetailFunc: func() string { return locales.SettingsLaunchAtLoginDetail(cx) },
+					TitleFunc: func() string { return locales.SettingsLaunchAtLoginLabel(cx) },
 					Control: ui.Switch{
 						TestID:    "settings-launch-at-login",
 						LabelFunc: func() string { return locales.SettingsLaunchAtLoginLabel(cx) },
@@ -580,6 +663,23 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 		}
 	}
 
+	children = append(children, ui.FormSection{
+		TitleFunc: func() string { return locales.SettingsSectionDanger(cx) },
+		Children: []core.Node{
+			ui.FormRow{
+				TitleFunc: func() string { return locales.SettingsClearAllButton(cx) },
+				Control: ui.Button{
+					TestID:   "settings-clear-history-btn",
+					TextFunc: func() string { return locales.SettingsClearAllButton(cx) },
+					Icon:     lucide.Eraser,
+					Variant:  ui.ButtonDanger,
+					Size:     ui.SizeSmall,
+					OnPress:  func() { st.clearConfirmOpen.Set(true) },
+				},
+			},
+		},
+	})
+
 	return core.View{
 		TestID: "settings-window",
 		Style:  core.Style{FlexGrow: 1},
@@ -596,6 +696,28 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 					core.View{
 						Style:    core.Style{Padding: core.All(16), Gap: 12},
 						Children: children,
+					},
+				},
+			},
+			ui.AlertDialog{
+				TestID:          "settings-clear-confirm-dialog",
+				Open:            st.clearConfirmOpen.Get,
+				OnOpenChange:    func(open bool, _ base.Reason) { st.clearConfirmOpen.Set(open) },
+				TitleFunc:       func() string { return locales.SettingsClearConfirmTitle(cx) },
+				DescriptionFunc: func() string { return locales.SettingsClearConfirmDesc(cx) },
+				Actions: []ui.AlertAction{
+					{
+						TestID:   "clear-cancel-btn",
+						TextFunc: func() string { return locales.Cancel(cx) },
+						Variant:  ui.ButtonOutline,
+						Role:     core.AlertCancel,
+					},
+					{
+						TestID:   "clear-confirm-btn",
+						TextFunc: func() string { return locales.ConfirmClear(cx) },
+						Variant:  ui.ButtonDanger,
+						Role:     core.AlertDestructive,
+						OnPress:  a.clearAllClips,
 					},
 				},
 			},

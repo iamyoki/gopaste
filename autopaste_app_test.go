@@ -267,3 +267,104 @@ func TestAutoPasteNonAccessibilityErrorShowsBanner(t *testing.T) {
 		t.Fatal("expected paste error banner hidden after dismiss")
 	}
 }
+
+func assertAncestorWindowDragOff(t *testing.T, v *nsgotest.View, name string) {
+	t.Helper()
+	for cur := v; cur != nil; cur = cur.Parent {
+		if cur.Props.WindowDrag == core.WindowDragOff {
+			return
+		}
+		if cur.Props.WindowDrag == core.WindowDragOn {
+			t.Fatalf("%s resolved WindowDragOn before WindowDragOff", name)
+		}
+	}
+	t.Fatalf("%s has no ancestor with WindowDragOff", name)
+}
+
+func TestApplyPromotesClipDoubleClickAndDetailSelectable(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	paster := &fakePaster{}
+	app := nsgotest.StartApp(t, appWithPaster(t.TempDir(), paster), desktopEnv(core.OSWindows))
+
+	simulateCopy(app, "older-text")
+	app.Advance(5 * time.Minute)
+	simulateCopy(app, "https://example.com/link")
+	app.Advance(2 * time.Second)
+	simulateImageCopy(app, makeTestPNG(t, 12, 34, 56))
+
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+
+	// Image clip renders detail-ocr under WindowDragOff.
+	if !panel.Exists("id:detail-ocr") {
+		t.Fatal("expected detail-ocr card for image clip")
+	}
+	assertAncestorWindowDragOff(t, panel.Find("id:detail-ocr"), "detail-ocr")
+
+	// Link clip renders selectable detail-link-text under WindowDragOff.
+	panel.Press("id:clip-row-1")
+	if !panel.Exists("id:detail-link-text") {
+		t.Fatal("expected detail-link-text for link clip")
+	}
+	linkView := panel.Find("id:detail-link-text")
+	if linkView.Props.Selectable != core.SelectableOn {
+		t.Fatalf("detail-link-text Selectable = %v, want SelectableOn", linkView.Props.Selectable)
+	}
+	assertAncestorWindowDragOff(t, linkView, "detail-link-text")
+
+	// Text clip renders selectable detail-body-text under WindowDragOff.
+	panel.Press("id:clip-row-2")
+	if !panel.Exists("id:detail-body-text") {
+		t.Fatal("expected detail-body-text for text clip")
+	}
+	bodyView := panel.Find("id:detail-body-text")
+	if bodyView.Props.Selectable != core.SelectableOn {
+		t.Fatalf("detail-body-text Selectable = %v, want SelectableOn", bodyView.Props.Selectable)
+	}
+	assertAncestorWindowDragOff(t, bodyView, "detail-body-text")
+
+	// Older text clip initially shows "5 min ago".
+	if !panel.Exists("text:5 min ago") {
+		t.Fatal("expected older-text timestamp to show '5 min ago' before Apply")
+	}
+
+	// Primary button is labeled "Apply", not "Paste".
+	if !panel.Exists("id:paste-btn >> text:Apply") {
+		t.Fatal("expected paste-btn label to contain 'Apply'")
+	}
+	if panel.Exists("id:paste-btn >> text:Paste") {
+		t.Fatal("did not expect paste-btn label to contain 'Paste'")
+	}
+
+	// Pressing Apply promotes older-text to clip-row-0 and refreshes its timestamp.
+	panel.Press("id:paste-btn")
+	if app.Clipboard != "older-text" {
+		t.Fatalf("after Apply clipboard = %q, want older-text", app.Clipboard)
+	}
+	app.Advance(60 * time.Millisecond)
+	app.WaitUntil(time.Second, func() bool { return paster.calls.Load() == 1 })
+
+	app.HotKey("alt+v")
+	panel = app.Surface("id:main-panel")
+	if !panel.Exists("id:clip-row-0 >> text:older-text") {
+		t.Fatal("expected Apply to promote older-text to clip-row-0")
+	}
+	if !panel.Exists("text:Just now") {
+		t.Fatal("expected promoted older-text timestamp refreshed to 'Just now'")
+	}
+
+	// Double-clicking a row in the left list applies it immediately and promotes it to clip-row-0.
+	panel.DoublePress("id:clip-row-2")
+	if app.Clipboard != "https://example.com/link" {
+		t.Fatalf("after double-click clipboard = %q, want https://example.com/link", app.Clipboard)
+	}
+	app.Advance(60 * time.Millisecond)
+	app.WaitUntil(time.Second, func() bool { return paster.calls.Load() == 2 })
+
+	app.HotKey("alt+v")
+	panel = app.Surface("id:main-panel")
+	if !panel.Exists("id:clip-row-0 >> text:https://example.com/link") {
+		t.Fatal("expected double-click Apply to promote link clip to clip-row-0")
+	}
+}

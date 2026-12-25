@@ -65,6 +65,7 @@ var Parameters = map[string][]string{
 	"SettingsHotkeySaved":       {"shortcut"},
 	"SettingsHotkeyTaken":       {"shortcut"},
 	"SettingsHotkeyUnsupported": {"shortcut"},
+	"SettingsDaysOption":        {"days"},
 	"PasteErrorPrefix":          {"error_"},
 	"SyncStatusWaiting":         {"code"},
 	"SyncStatusConnected":       {"user"},
@@ -89,6 +90,7 @@ type Translation struct {
 	SettingsHotkeySaved       func(shortcut string) string
 	SettingsHotkeyTaken       func(shortcut string) string
 	SettingsHotkeyUnsupported func(shortcut string) string
+	SettingsDaysOption        func(days string) string
 	PasteErrorPrefix          func(error_ string) string
 	SyncStatusWaiting         func(code string) string
 	SyncStatusConnected       func(user string) string
@@ -159,6 +161,7 @@ const (
 	textSettingsSectionShortcutFooter
 	textSettingsHotkeyLabel
 	textSettingsHotkeyPlaceholder
+	textSettingsHotkeyRecording
 	textSettingsHotkeyApply
 	textSettingsHotkeyReset
 	textSettingsHotkeyInvalid
@@ -166,12 +169,17 @@ const (
 	textSettingsSectionRetentionFooter
 	textSettingsMaxItemsLabel
 	textSettingsMaxDaysLabel
+	textSettingsUnlimited
 	textSettingsRetentionSave
 	textSettingsRetentionSaved
 	textSettingsRetentionInvalid
 	textSettingsSectionSystem
 	textSettingsLaunchAtLoginLabel
 	textSettingsLaunchAtLoginDetail
+	textSettingsSectionDanger
+	textSettingsClearAllButton
+	textSettingsClearConfirmTitle
+	textSettingsClearConfirmDesc
 	textAccessibilityDeniedBanner
 	textAccessibilityOpenSettings
 	textAccessibilityDismiss
@@ -228,6 +236,7 @@ const (
 	textToggleSidebar
 	textResizeSidebar
 	textRestoreSize
+	textRestoreSizeTooltip
 	textClearSearch
 	textPin
 	textUnpin
@@ -309,6 +318,7 @@ var keyOfText = [numTexts]string{
 	"settingsSectionShortcutFooter",
 	"settingsHotkeyLabel",
 	"settingsHotkeyPlaceholder",
+	"settingsHotkeyRecording",
 	"settingsHotkeyApply",
 	"settingsHotkeyReset",
 	"settingsHotkeyInvalid",
@@ -316,12 +326,17 @@ var keyOfText = [numTexts]string{
 	"settingsSectionRetentionFooter",
 	"settingsMaxItemsLabel",
 	"settingsMaxDaysLabel",
+	"settingsUnlimited",
 	"settingsRetentionSave",
 	"settingsRetentionSaved",
 	"settingsRetentionInvalid",
 	"settingsSectionSystem",
 	"settingsLaunchAtLoginLabel",
 	"settingsLaunchAtLoginDetail",
+	"settingsSectionDanger",
+	"settingsClearAllButton",
+	"settingsClearConfirmTitle",
+	"settingsClearConfirmDesc",
 	"accessibilityDeniedBanner",
 	"accessibilityOpenSettings",
 	"accessibilityDismiss",
@@ -378,6 +393,7 @@ var keyOfText = [numTexts]string{
 	"toggleSidebar",
 	"resizeSidebar",
 	"restoreSize",
+	"restoreSizeTooltip",
 	"clearSearch",
 	"pin",
 	"unpin",
@@ -404,31 +420,33 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteAlways on topClear UnpinnedClearSyncSettingsQuitSearch clips or kinds...AllTextLinksColorsImagesVideosAudioFilesOpenReveal in FolderSave AsCopy something to see it here.No matching clipsPreviewClose previewOpen LinkCopy LinkZoom inZoom outReset zoomPlayPauseAudio playback is unavailable on this platform.Unable to play this audio file.Quick LookNameSizeFormatDurationPathMinimizeMaximizeRestoreOCR TextRecognizing text…No text recognized yet.Re-recognizeSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.Accessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismissGitHub SyncSyncs Text, Link, and Image Clips (up to 10 MiB each) as a compacted single-commit Sync Snapshot in a private repository. Tokens and passphrases stay in the OS keychain.StatusDisconnectedSyncing…RepositoryRepository namegopaste-syncRepository name may only contain letters, numbers, dots, hyphens, and underscores.Connect GitHubDisconnectSync NowConnect GitHub in Settings to enable syncSync now · Synced · Syncing… · Sync failedEncrypt Sync SnapshotOptional client-side AES-256-GCM encryption (off by default for private repos).Encryption passphraseEnter passphraseSavePassphrase saved to keychain.A passphrase is saved in the keychain.Enter an encryption passphrase or turn off encryption before syncing.Turn off encryption?Your remote Sync Snapshot will be rewritten as plaintext snapshot.json and the saved passphrase will be removed from the keychain.Turn Off EncryptionFailed to decrypt the remote Sync Snapshot. Re-enter your passphrase, or overwrite the remote snapshot with your local Clip History.Re-enter PassphraseReset Remote with Local DataOverwrite remote snapshot?This replaces the unreadable remote Sync Snapshot with your current local Clip History (encrypted with the passphrase field if non-empty, otherwise plaintext).Overwrite RemoteEncryption enabled and remote snapshot rewritten.Encryption turned off, passphrase cleared, and remote snapshot rewritten as plaintext.Remote snapshot overwritten with local Clip History.Sync Snapshot up to date.Sync is in progress. Please try again in a moment.Sync repository must be private to protect Clip History.Could not decrypt Sync Snapshot. Check your encryption passphrase.GitHub authorization was denied.Device code expired. Try connecting again.GitHub OAuth Client ID is not configured (set GOPASTE_GITHUB_CLIENT_ID or build with ldflags).Upload Source FileSource file uploaded to private repository.File exceeds the 25 MiB manual upload limit.Connect GitHub in Settings before uploading source files.1 clipMoreToggle sidebarResize sidebarRestore SizeClear searchPinUnpinDeleteCopyPasteCopy textClear unpinned clips?Only unpinned clips will be removed. Pinned clips will be kept.CancelClearKindSourceTimeFileTextLinkColorImageVideoAudioFileJust now",
+var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteAlways on topClear UnpinnedClearSyncSettingsQuitSearch clips or kinds...AllTextLinksColorsImagesVideosAudioFilesOpenReveal in FolderSave AsCopy something to see it here.No matching clipsPreviewClose previewOpen LinkCopy LinkZoom inZoom outReset zoomPlayPauseAudio playback is unavailable on this platform.Unable to play this audio file.Quick LookNameSizeFormatDurationPathMinimizeMaximizeRestoreOCR TextRecognizing text…No text recognized yet.Re-recognizeSettingsGlobal ShortcutToggle shortcutPress shortcut...Press shortcut...ApplyReset DefaultPress a shortcut with at least one modifier key.RetentionMax itemsMax daysUnlimitedSaveSaved.Invalid retention policy.SystemLaunch at loginDanger ZoneClear All HistoryClear all history?Permanently deletes all Clips, including pinned ones. This cannot be undone.Accessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismissGitHub SyncStatusDisconnectedSyncing…RepositoryRepository namegopaste-syncRepository name may only contain letters, numbers, dots, hyphens, and underscores.Connect GitHubDisconnectSync NowConnect GitHub in Settings to enable syncSync now · Synced · Syncing… · Sync failedEnable EncryptionOptional; stores encrypted data in your repositoryEncryption passphraseEnter passphraseSavePassphrase saved.Passphrase is set.Enter a passphrase or disable encryption.Turn off encryption?Remote data will be stored as plaintext and the saved passphrase cleared.Turn OffCould not decrypt remote data. Re-enter your passphrase or reset remote with local data.Re-enter PassphraseReset with Local DataOverwrite remote data?Replaces remote data with your local history (encrypted if passphrase is entered).OverwriteEncryption enabled and synced.Encryption turned off and synced.Remote reset with local data.Synced.Sync is in progress. Please try again.Sync repository must be private.Could not decrypt. Check your passphrase.GitHub authorization was denied.Device code expired. Try connecting again.GitHub OAuth Client ID is not configured.Upload Source FileSource file uploaded to private repository.File exceeds the 30 MiB manual upload limit.Connect GitHub in Settings before uploading source files.1 clipMoreToggle sidebarResize sidebarRestoreRestore size and positionClear searchPinUnpinDeleteCopyApplyCopy textClear unpinned clips?Only unpinned clips will be removed. Pinned clips will be kept.CancelClearKindSourceTimeFileTextLinkColorImageVideoAudioFileJust now",
 	[]uint16{
 		7, 17, 12, 13, 14, 5, 4, 8, 4, 24, 3, 4, 5, 6, 6, 6,
 		5, 5, 4, 16, 7, 30, 17, 7, 13, 9, 9, 7, 8, 10, 4, 5,
 		47, 31, 10, 4, 4, 6, 8, 4, 8, 8, 7, 8, 19, 23, 12, 8,
-		15, 91, 15, 26, 5, 13, 52, 22, 74, 9, 8, 4, 35, 54, 6, 15,
-		51, 72, 13, 7, 11, 169, 6, 12, 10, 10, 15, 12, 82, 14, 10, 8,
-		41, 8, 10, 14, 15, 21, 79, 21, 16, 4, 29, 38, 69, 20, 130, 19,
-		132, 19, 28, 26, 159, 16, 49, 86, 52, 25, 50, 56, 66, 32, 42, 94,
-		18, 43, 44, 57, 6, 4, 14, 14, 12, 12, 3, 5, 6, 4, 5, 9,
-		21, 63, 6, 5, 4, 6, 4, 4, 4, 4, 5, 5, 5, 5, 4, 8,
+		15, 0, 15, 17, 17, 5, 13, 48, 9, 0, 9, 8, 9, 4, 6, 25,
+		6, 15, 0, 11, 17, 18, 76, 72, 13, 7, 11, 0, 6, 12, 10, 10,
+		15, 12, 82, 14, 10, 8, 41, 8, 10, 14, 15, 17, 50, 21, 16, 4,
+		17, 18, 41, 20, 73, 8, 88, 19, 21, 22, 82, 9, 30, 33, 29, 7,
+		38, 32, 41, 32, 42, 41, 18, 43, 44, 57, 6, 4, 14, 14, 7, 25,
+		12, 3, 5, 6, 4, 5, 9, 21, 63, 6, 5, 4, 6, 4, 4, 4,
+		4, 5, 5, 5, 5, 4, 8,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste置于顶层清空未置顶清空同步设置退出搜索内容或类别全部文本链接颜色图片视频音频文件打开在文件管理器中显示另存为复制任意内容，这里会自动捕获。没有匹配的 Clip预览关闭预览打开链接复制链接放大缩小重置缩放播放暂停当前平台不支持音频播放。无法播放该音频文件。快速预览文件名大小格式时长路径最小化最大化还原OCR Text正在识别文字…暂未识别到文字。重新识别设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，Pinned Clip 不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭GitHub 同步将有效的 Text、Link 与 Image（单图 ≤ 10 MiB）以单提交 Sync Snapshot 形式同步至个人私有仓库，凭证与口令仅保存在系统钥匙串中。状态未连接正在同步…仓库私有仓库名gopaste-sync仓库名仅支持字母、数字、点、连字符与下划线。连接 GitHub断开连接立即同步请先在设置中连接 GitHub 以启用同步立即同步 · 已同步 · 同步中… · 同步失败加密 Sync Snapshot可选客户端 AES-256-GCM 加密（私有仓库默认关闭）。加密口令输入加密口令保存加密口令已保存到系统钥匙串。系统钥匙串中已保存加密口令。请先设置加密口令，或关闭加密开关后再同步。确认解除加密？确认后远端 Sync Snapshot 将被强推覆写为明文 snapshot.json，并清除系统钥匙串中的加密口令。确认解除无法解密远端 Sync Snapshot。请重新输入口令，或用当前本地 Clip History 覆盖重置远端快照。重新输入口令用本地数据覆写重置确认覆写远端快照？这将丢弃无法解密的远端 Sync Snapshot，并用当前本地 Clip History 强推覆盖远端（口令框非空则使用新口令加密，为空则使用明文）。确认覆写已开启加密并强推重写远端快照。已解除加密、清除口令并重写为明文快照。已用本地 Clip History 覆盖重置远端快照。Sync Snapshot 已同步。正在同步中，请稍后再试。同步仓库必须为私有仓库，以防泄露 Clip History。无法解密 Sync Snapshot，请检查加密口令。GitHub 授权已取消。验证码已过期，请重新连接。尚未配置 GitHub OAuth Client ID（请设置 GOPASTE_GITHUB_CLIENT_ID 或在构建时注入）。手动上传源文件源文件已上传至私有仓库。文件超过 25 MiB 上限，已拒绝上传。请先在设置中连接 GitHub 账号后再上传源文件。共 1 条更多切换侧边栏调整侧边栏宽度还原尺寸清除搜索置顶取消置顶删除复制粘贴复制文字清空未置顶的 Clip？将仅移除未置顶的 Clip，Pinned Clip 会保留。取消清空类别来源时间规格文本链接颜色图片视频音频文件刚刚",
+var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste置于顶层清空未置顶清空同步设置退出搜索内容或类别全部文本链接颜色图片视频音频文件打开在文件管理器中显示另存为复制任意内容，这里会自动捕获。没有匹配的 Clip预览关闭预览打开链接复制链接放大缩小重置缩放播放暂停当前平台不支持音频播放。无法播放该音频文件。快速预览文件名大小格式时长路径最小化最大化还原OCR Text正在识别文字…暂未识别到文字。重新识别设置全局快捷键呼出快捷键请按下快捷键…请按下快捷键…应用恢复默认请按下包含修饰键的快捷键组合。留存策略最大条数保留天数不限保存已保存。留存策略参数无效。系统开机自启危险操作清空所有记录确认清空所有记录？将永久删除全部 Clip（包括已置顶），此操作无法撤销。未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭GitHub 同步状态未连接正在同步…仓库私有仓库名gopaste-sync仓库名仅支持字母、数字、点、连字符与下划线。连接 GitHub断开连接立即同步请先在设置中连接 GitHub 以启用同步立即同步 · 已同步 · 同步中… · 同步失败启用加密可选，开启后非明文存储在仓库加密口令输入加密口令保存口令已保存。已设置加密口令。请先设置加密口令，或关闭加密开关。确认关闭加密？远端数据将转为明文存储，并清除已保存的口令。确认关闭无法解密远端数据，请重新输入口令或用本地数据覆盖重置。重新输入口令用本地数据重置确认覆盖远端数据？将用当前本地数据覆盖远端（口令框非空则加密存储）。确认覆盖已开启加密并同步。已关闭加密并同步。已用本地数据重置远端。已同步。正在同步中，请稍后再试。同步仓库必须为私有仓库。无法解密，请检查加密口令。GitHub 授权已取消。验证码已过期，请重新连接。尚未配置 GitHub OAuth Client ID。手动上传源文件源文件已上传至私有仓库。文件超过 30 MiB 上限，已拒绝上传。请先在设置中连接 GitHub 账号后再上传源文件。共 1 条更多切换侧边栏调整侧边栏宽度还原还原尺寸和位置清除搜索置顶取消置顶删除复制应用复制文字清空未置顶的 Clip？将仅移除未置顶的 Clip，Pinned Clip 会保留。取消清空类别来源时间规格文本链接颜色图片视频音频文件刚刚",
 	[]uint16{
 		7, 17, 14, 12, 15, 6, 6, 6, 6, 21, 6, 6, 6, 6, 6, 6,
 		6, 6, 6, 27, 9, 45, 20, 6, 12, 12, 12, 6, 6, 12, 6, 6,
 		36, 30, 12, 9, 6, 6, 6, 6, 9, 9, 6, 8, 21, 24, 12, 6,
-		15, 102, 15, 29, 6, 12, 71, 12, 74, 12, 12, 6, 33, 48, 6, 12,
-		51, 80, 12, 6, 13, 168, 6, 9, 15, 6, 15, 12, 66, 13, 12, 12,
-		47, 12, 13, 16, 16, 20, 67, 12, 18, 6, 42, 42, 63, 21, 119, 12,
-		118, 18, 27, 27, 172, 12, 45, 57, 53, 26, 36, 64, 53, 25, 39, 100,
-		21, 36, 47, 62, 9, 6, 15, 21, 12, 12, 6, 12, 6, 6, 6, 12,
-		26, 56, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
+		15, 0, 15, 21, 21, 6, 12, 45, 12, 0, 12, 12, 6, 6, 12, 27,
+		6, 12, 0, 12, 18, 27, 74, 80, 12, 6, 13, 0, 6, 9, 15, 6,
+		15, 12, 66, 13, 12, 12, 47, 12, 13, 16, 16, 12, 42, 12, 18, 6,
+		18, 24, 51, 21, 66, 12, 81, 18, 21, 27, 75, 12, 27, 27, 33, 12,
+		36, 36, 39, 25, 39, 38, 21, 36, 47, 62, 9, 6, 15, 21, 6, 21,
+		12, 6, 12, 6, 6, 6, 12, 26, 56, 6, 6, 6, 6, 6, 6, 6,
+		6, 6, 6, 6, 6, 6, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -507,6 +525,7 @@ func init() {
 		i18n.MessageSpec{Key: "settingsHotkeySaved", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsHotkeyTaken", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsHotkeyUnsupported", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsDaysOption", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pasteErrorPrefix", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "syncStatusWaiting", Params: []i18n.Param{{Name: "code", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "syncStatusConnected", Params: []i18n.Param{{Name: "user", Kind: i18n.ParamString}}},
@@ -567,6 +586,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SettingsHotkeyUnsupported != nil {
 		s.SettingsHotkeyUnsupported = t.SettingsHotkeyUnsupported
+	}
+	if t.SettingsDaysOption != nil {
+		s.SettingsDaysOption = t.SettingsDaysOption
 	}
 	if t.PasteErrorPrefix != nil {
 		s.PasteErrorPrefix = t.PasteErrorPrefix
@@ -1041,7 +1063,7 @@ func SettingsSectionShortcut(cx *core.Scope) string { return textFor(cx, textSet
 // SettingsSectionShortcut is the package's SettingsSectionShortcut in the language of msgs.
 func (msgs Messages) SettingsSectionShortcut() string { return msgs.text(textSettingsSectionShortcut) }
 
-// SettingsSectionShortcutFooter says "Toggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut."
+// SettingsSectionShortcutFooter says ""
 // in the language the app shows under cx.
 func SettingsSectionShortcutFooter(cx *core.Scope) string {
 	return textFor(cx, textSettingsSectionShortcutFooter)
@@ -1059,7 +1081,7 @@ func SettingsHotkeyLabel(cx *core.Scope) string { return textFor(cx, textSetting
 // SettingsHotkeyLabel is the package's SettingsHotkeyLabel in the language of msgs.
 func (msgs Messages) SettingsHotkeyLabel() string { return msgs.text(textSettingsHotkeyLabel) }
 
-// SettingsHotkeyPlaceholder says "e.g. alt+v or ctrl+shift+k"
+// SettingsHotkeyPlaceholder says "Press shortcut..."
 // in the language the app shows under cx.
 func SettingsHotkeyPlaceholder(cx *core.Scope) string {
 	return textFor(cx, textSettingsHotkeyPlaceholder)
@@ -1069,6 +1091,13 @@ func SettingsHotkeyPlaceholder(cx *core.Scope) string {
 func (msgs Messages) SettingsHotkeyPlaceholder() string {
 	return msgs.text(textSettingsHotkeyPlaceholder)
 }
+
+// SettingsHotkeyRecording says "Press shortcut..."
+// in the language the app shows under cx.
+func SettingsHotkeyRecording(cx *core.Scope) string { return textFor(cx, textSettingsHotkeyRecording) }
+
+// SettingsHotkeyRecording is the package's SettingsHotkeyRecording in the language of msgs.
+func (msgs Messages) SettingsHotkeyRecording() string { return msgs.text(textSettingsHotkeyRecording) }
 
 // SettingsHotkeyApply says "Apply"
 // in the language the app shows under cx.
@@ -1124,12 +1153,12 @@ func (msgs Messages) SettingsHotkeyCurrent(shortcut string) string {
 		case "", "en":
 			return "Active: " + msgs.arg(shortcut)
 		case "zh-Hans":
-			return "当前生效：" + shortcut
+			return "当前：" + shortcut
 		}
 	}
 }
 
-// SettingsHotkeySaved says "Shortcut updated to {shortcut}"
+// SettingsHotkeySaved says "Updated to {shortcut}"
 // in the language the app shows under cx.
 func SettingsHotkeySaved(cx *core.Scope, shortcut string) string {
 	return For(cx).SettingsHotkeySaved(shortcut)
@@ -1167,21 +1196,21 @@ func (msgs Messages) SettingsHotkeySaved(shortcut string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "Shortcut updated to " + msgs.arg(shortcut)
+			return "Updated to " + msgs.arg(shortcut)
 		case "zh-Hans":
 			return "已切换为 " + shortcut
 		}
 	}
 }
 
-// SettingsHotkeyInvalid says "Enter a valid shortcut (e.g. alt+v or ctrl+shift+k)."
+// SettingsHotkeyInvalid says "Press a shortcut with at least one modifier key."
 // in the language the app shows under cx.
 func SettingsHotkeyInvalid(cx *core.Scope) string { return textFor(cx, textSettingsHotkeyInvalid) }
 
 // SettingsHotkeyInvalid is the package's SettingsHotkeyInvalid in the language of msgs.
 func (msgs Messages) SettingsHotkeyInvalid() string { return msgs.text(textSettingsHotkeyInvalid) }
 
-// SettingsHotkeyTaken says "{shortcut} is already in use by another app. Keeping previous shortcut."
+// SettingsHotkeyTaken says "{shortcut} is already in use. Keeping previous shortcut."
 // in the language the app shows under cx.
 func SettingsHotkeyTaken(cx *core.Scope, shortcut string) string {
 	return For(cx).SettingsHotkeyTaken(shortcut)
@@ -1219,9 +1248,9 @@ func (msgs Messages) SettingsHotkeyTaken(shortcut string) string {
 		}
 		switch lang {
 		case "", "en":
-			return msgs.arg(shortcut) + " is already in use by another app. Keeping previous shortcut."
+			return msgs.arg(shortcut) + " is already in use. Keeping previous shortcut."
 		case "zh-Hans":
-			return shortcut + " 已被系统或其他应用占用，已保留原快捷键。"
+			return shortcut + " 已被其他应用占用，已保留原快捷键。"
 		}
 	}
 }
@@ -1271,7 +1300,7 @@ func (msgs Messages) SettingsHotkeyUnsupported(shortcut string) string {
 	}
 }
 
-// SettingsSectionRetention says "Clip History Retention"
+// SettingsSectionRetention says "Retention"
 // in the language the app shows under cx.
 func SettingsSectionRetention(cx *core.Scope) string {
 	return textFor(cx, textSettingsSectionRetention)
@@ -1282,7 +1311,7 @@ func (msgs Messages) SettingsSectionRetention() string {
 	return msgs.text(textSettingsSectionRetention)
 }
 
-// SettingsSectionRetentionFooter says "Changes apply immediately to unpinned Clips. Pinned Clips are always kept."
+// SettingsSectionRetentionFooter says ""
 // in the language the app shows under cx.
 func SettingsSectionRetentionFooter(cx *core.Scope) string {
 	return textFor(cx, textSettingsSectionRetentionFooter)
@@ -1307,6 +1336,56 @@ func SettingsMaxDaysLabel(cx *core.Scope) string { return textFor(cx, textSettin
 // SettingsMaxDaysLabel is the package's SettingsMaxDaysLabel in the language of msgs.
 func (msgs Messages) SettingsMaxDaysLabel() string { return msgs.text(textSettingsMaxDaysLabel) }
 
+// SettingsUnlimited says "Unlimited"
+// in the language the app shows under cx.
+func SettingsUnlimited(cx *core.Scope) string { return textFor(cx, textSettingsUnlimited) }
+
+// SettingsUnlimited is the package's SettingsUnlimited in the language of msgs.
+func (msgs Messages) SettingsUnlimited() string { return msgs.text(textSettingsUnlimited) }
+
+// SettingsDaysOption says "{days} days"
+// in the language the app shows under cx.
+func SettingsDaysOption(cx *core.Scope, days string) string { return For(cx).SettingsDaysOption(days) }
+
+// SettingsDaysOption is the package's SettingsDaysOption in the language of msgs.
+func (msgs Messages) SettingsDaysOption(days string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsDaysOption(days))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsDaysOption", days); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsDaysOption; f != nil {
+					return f(days)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsDaysOption", days); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsDaysOption; f != nil {
+					return f(days)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(days) + " days"
+		case "zh-Hans":
+			return days + " 天"
+		}
+	}
+}
+
 // SettingsRetentionSave says "Save"
 // in the language the app shows under cx.
 func SettingsRetentionSave(cx *core.Scope) string { return textFor(cx, textSettingsRetentionSave) }
@@ -1314,14 +1393,14 @@ func SettingsRetentionSave(cx *core.Scope) string { return textFor(cx, textSetti
 // SettingsRetentionSave is the package's SettingsRetentionSave in the language of msgs.
 func (msgs Messages) SettingsRetentionSave() string { return msgs.text(textSettingsRetentionSave) }
 
-// SettingsRetentionSaved says "Retention policy saved and applied."
+// SettingsRetentionSaved says "Saved."
 // in the language the app shows under cx.
 func SettingsRetentionSaved(cx *core.Scope) string { return textFor(cx, textSettingsRetentionSaved) }
 
 // SettingsRetentionSaved is the package's SettingsRetentionSaved in the language of msgs.
 func (msgs Messages) SettingsRetentionSaved() string { return msgs.text(textSettingsRetentionSaved) }
 
-// SettingsRetentionInvalid says "Max items and max days must be positive whole numbers."
+// SettingsRetentionInvalid says "Invalid retention policy."
 // in the language the app shows under cx.
 func SettingsRetentionInvalid(cx *core.Scope) string {
 	return textFor(cx, textSettingsRetentionInvalid)
@@ -1350,7 +1429,7 @@ func (msgs Messages) SettingsLaunchAtLoginLabel() string {
 	return msgs.text(textSettingsLaunchAtLoginLabel)
 }
 
-// SettingsLaunchAtLoginDetail says "Start GoPaste quietly in the tray when you sign in."
+// SettingsLaunchAtLoginDetail says ""
 // in the language the app shows under cx.
 func SettingsLaunchAtLoginDetail(cx *core.Scope) string {
 	return textFor(cx, textSettingsLaunchAtLoginDetail)
@@ -1359,6 +1438,42 @@ func SettingsLaunchAtLoginDetail(cx *core.Scope) string {
 // SettingsLaunchAtLoginDetail is the package's SettingsLaunchAtLoginDetail in the language of msgs.
 func (msgs Messages) SettingsLaunchAtLoginDetail() string {
 	return msgs.text(textSettingsLaunchAtLoginDetail)
+}
+
+// SettingsSectionDanger says "Danger Zone"
+// in the language the app shows under cx.
+func SettingsSectionDanger(cx *core.Scope) string { return textFor(cx, textSettingsSectionDanger) }
+
+// SettingsSectionDanger is the package's SettingsSectionDanger in the language of msgs.
+func (msgs Messages) SettingsSectionDanger() string { return msgs.text(textSettingsSectionDanger) }
+
+// SettingsClearAllButton says "Clear All History"
+// in the language the app shows under cx.
+func SettingsClearAllButton(cx *core.Scope) string { return textFor(cx, textSettingsClearAllButton) }
+
+// SettingsClearAllButton is the package's SettingsClearAllButton in the language of msgs.
+func (msgs Messages) SettingsClearAllButton() string { return msgs.text(textSettingsClearAllButton) }
+
+// SettingsClearConfirmTitle says "Clear all history?"
+// in the language the app shows under cx.
+func SettingsClearConfirmTitle(cx *core.Scope) string {
+	return textFor(cx, textSettingsClearConfirmTitle)
+}
+
+// SettingsClearConfirmTitle is the package's SettingsClearConfirmTitle in the language of msgs.
+func (msgs Messages) SettingsClearConfirmTitle() string {
+	return msgs.text(textSettingsClearConfirmTitle)
+}
+
+// SettingsClearConfirmDesc says "Permanently deletes all Clips, including pinned ones. This cannot be undone."
+// in the language the app shows under cx.
+func SettingsClearConfirmDesc(cx *core.Scope) string {
+	return textFor(cx, textSettingsClearConfirmDesc)
+}
+
+// SettingsClearConfirmDesc is the package's SettingsClearConfirmDesc in the language of msgs.
+func (msgs Messages) SettingsClearConfirmDesc() string {
+	return msgs.text(textSettingsClearConfirmDesc)
 }
 
 // AccessibilityDeniedBanner says "Accessibility permission is required for Auto-Paste. Content was copied."
@@ -1440,7 +1555,7 @@ func SyncSectionTitle(cx *core.Scope) string { return textFor(cx, textSyncSectio
 // SyncSectionTitle is the package's SyncSectionTitle in the language of msgs.
 func (msgs Messages) SyncSectionTitle() string { return msgs.text(textSyncSectionTitle) }
 
-// SyncSectionFooter says "Syncs Text, Link, and Image Clips (up to 10 MiB each) as a compacted single-commit Sync Snapshot in a private repository. Tokens and passphrases stay in the OS keychain."
+// SyncSectionFooter says ""
 // in the language the app shows under cx.
 func SyncSectionFooter(cx *core.Scope) string { return textFor(cx, textSyncSectionFooter) }
 
@@ -1644,14 +1759,14 @@ func SyncFooterFailed(cx *core.Scope) string { return textFor(cx, textSyncFooter
 // SyncFooterFailed is the package's SyncFooterFailed in the language of msgs.
 func (msgs Messages) SyncFooterFailed() string { return msgs.text(textSyncFooterFailed) }
 
-// SyncEncryptionLabel says "Encrypt Sync Snapshot"
+// SyncEncryptionLabel says "Enable Encryption"
 // in the language the app shows under cx.
 func SyncEncryptionLabel(cx *core.Scope) string { return textFor(cx, textSyncEncryptionLabel) }
 
 // SyncEncryptionLabel is the package's SyncEncryptionLabel in the language of msgs.
 func (msgs Messages) SyncEncryptionLabel() string { return msgs.text(textSyncEncryptionLabel) }
 
-// SyncEncryptionDetail says "Optional client-side AES-256-GCM encryption (off by default for private repos)."
+// SyncEncryptionDetail says "Optional; stores encrypted data in your repository"
 // in the language the app shows under cx.
 func SyncEncryptionDetail(cx *core.Scope) string { return textFor(cx, textSyncEncryptionDetail) }
 
@@ -1683,14 +1798,14 @@ func SyncPassphraseSave(cx *core.Scope) string { return textFor(cx, textSyncPass
 // SyncPassphraseSave is the package's SyncPassphraseSave in the language of msgs.
 func (msgs Messages) SyncPassphraseSave() string { return msgs.text(textSyncPassphraseSave) }
 
-// SyncPassphraseSaved says "Passphrase saved to keychain."
+// SyncPassphraseSaved says "Passphrase saved."
 // in the language the app shows under cx.
 func SyncPassphraseSaved(cx *core.Scope) string { return textFor(cx, textSyncPassphraseSaved) }
 
 // SyncPassphraseSaved is the package's SyncPassphraseSaved in the language of msgs.
 func (msgs Messages) SyncPassphraseSaved() string { return msgs.text(textSyncPassphraseSaved) }
 
-// SyncPassphraseConfigured says "A passphrase is saved in the keychain."
+// SyncPassphraseConfigured says "Passphrase is set."
 // in the language the app shows under cx.
 func SyncPassphraseConfigured(cx *core.Scope) string {
 	return textFor(cx, textSyncPassphraseConfigured)
@@ -1701,7 +1816,7 @@ func (msgs Messages) SyncPassphraseConfigured() string {
 	return msgs.text(textSyncPassphraseConfigured)
 }
 
-// SyncPassphraseRequired says "Enter an encryption passphrase or turn off encryption before syncing."
+// SyncPassphraseRequired says "Enter a passphrase or disable encryption."
 // in the language the app shows under cx.
 func SyncPassphraseRequired(cx *core.Scope) string { return textFor(cx, textSyncPassphraseRequired) }
 
@@ -1715,14 +1830,14 @@ func SyncDecryptConfirmTitle(cx *core.Scope) string { return textFor(cx, textSyn
 // SyncDecryptConfirmTitle is the package's SyncDecryptConfirmTitle in the language of msgs.
 func (msgs Messages) SyncDecryptConfirmTitle() string { return msgs.text(textSyncDecryptConfirmTitle) }
 
-// SyncDecryptConfirmDesc says "Your remote Sync Snapshot will be rewritten as plaintext snapshot.json and the saved passphrase will be removed from the keychain."
+// SyncDecryptConfirmDesc says "Remote data will be stored as plaintext and the saved passphrase cleared."
 // in the language the app shows under cx.
 func SyncDecryptConfirmDesc(cx *core.Scope) string { return textFor(cx, textSyncDecryptConfirmDesc) }
 
 // SyncDecryptConfirmDesc is the package's SyncDecryptConfirmDesc in the language of msgs.
 func (msgs Messages) SyncDecryptConfirmDesc() string { return msgs.text(textSyncDecryptConfirmDesc) }
 
-// SyncDecryptConfirmAction says "Turn Off Encryption"
+// SyncDecryptConfirmAction says "Turn Off"
 // in the language the app shows under cx.
 func SyncDecryptConfirmAction(cx *core.Scope) string {
 	return textFor(cx, textSyncDecryptConfirmAction)
@@ -1733,7 +1848,7 @@ func (msgs Messages) SyncDecryptConfirmAction() string {
 	return msgs.text(textSyncDecryptConfirmAction)
 }
 
-// SyncDecryptBannerTitle says "Failed to decrypt the remote Sync Snapshot. Re-enter your passphrase, or overwrite the remote snapshot with your local Clip History."
+// SyncDecryptBannerTitle says "Could not decrypt remote data. Re-enter your passphrase or reset remote with local data."
 // in the language the app shows under cx.
 func SyncDecryptBannerTitle(cx *core.Scope) string { return textFor(cx, textSyncDecryptBannerTitle) }
 
@@ -1751,14 +1866,14 @@ func (msgs Messages) SyncDecryptRetryPassphrase() string {
 	return msgs.text(textSyncDecryptRetryPassphrase)
 }
 
-// SyncDecryptResetRemote says "Reset Remote with Local Data"
+// SyncDecryptResetRemote says "Reset with Local Data"
 // in the language the app shows under cx.
 func SyncDecryptResetRemote(cx *core.Scope) string { return textFor(cx, textSyncDecryptResetRemote) }
 
 // SyncDecryptResetRemote is the package's SyncDecryptResetRemote in the language of msgs.
 func (msgs Messages) SyncDecryptResetRemote() string { return msgs.text(textSyncDecryptResetRemote) }
 
-// SyncResetRemoteConfirmTitle says "Overwrite remote snapshot?"
+// SyncResetRemoteConfirmTitle says "Overwrite remote data?"
 // in the language the app shows under cx.
 func SyncResetRemoteConfirmTitle(cx *core.Scope) string {
 	return textFor(cx, textSyncResetRemoteConfirmTitle)
@@ -1769,7 +1884,7 @@ func (msgs Messages) SyncResetRemoteConfirmTitle() string {
 	return msgs.text(textSyncResetRemoteConfirmTitle)
 }
 
-// SyncResetRemoteConfirmDesc says "This replaces the unreadable remote Sync Snapshot with your current local Clip History (encrypted with the passphrase field if non-empty, otherwise plaintext)."
+// SyncResetRemoteConfirmDesc says "Replaces remote data with your local history (encrypted if passphrase is entered)."
 // in the language the app shows under cx.
 func SyncResetRemoteConfirmDesc(cx *core.Scope) string {
 	return textFor(cx, textSyncResetRemoteConfirmDesc)
@@ -1780,7 +1895,7 @@ func (msgs Messages) SyncResetRemoteConfirmDesc() string {
 	return msgs.text(textSyncResetRemoteConfirmDesc)
 }
 
-// SyncResetRemoteConfirmAction says "Overwrite Remote"
+// SyncResetRemoteConfirmAction says "Overwrite"
 // in the language the app shows under cx.
 func SyncResetRemoteConfirmAction(cx *core.Scope) string {
 	return textFor(cx, textSyncResetRemoteConfirmAction)
@@ -1791,7 +1906,7 @@ func (msgs Messages) SyncResetRemoteConfirmAction() string {
 	return msgs.text(textSyncResetRemoteConfirmAction)
 }
 
-// SyncEncryptionEnabledRewritten says "Encryption enabled and remote snapshot rewritten."
+// SyncEncryptionEnabledRewritten says "Encryption enabled and synced."
 // in the language the app shows under cx.
 func SyncEncryptionEnabledRewritten(cx *core.Scope) string {
 	return textFor(cx, textSyncEncryptionEnabledRewritten)
@@ -1802,7 +1917,7 @@ func (msgs Messages) SyncEncryptionEnabledRewritten() string {
 	return msgs.text(textSyncEncryptionEnabledRewritten)
 }
 
-// SyncEncryptionDisabledRewritten says "Encryption turned off, passphrase cleared, and remote snapshot rewritten as plaintext."
+// SyncEncryptionDisabledRewritten says "Encryption turned off and synced."
 // in the language the app shows under cx.
 func SyncEncryptionDisabledRewritten(cx *core.Scope) string {
 	return textFor(cx, textSyncEncryptionDisabledRewritten)
@@ -1813,14 +1928,14 @@ func (msgs Messages) SyncEncryptionDisabledRewritten() string {
 	return msgs.text(textSyncEncryptionDisabledRewritten)
 }
 
-// SyncRemoteResetDone says "Remote snapshot overwritten with local Clip History."
+// SyncRemoteResetDone says "Remote reset with local data."
 // in the language the app shows under cx.
 func SyncRemoteResetDone(cx *core.Scope) string { return textFor(cx, textSyncRemoteResetDone) }
 
 // SyncRemoteResetDone is the package's SyncRemoteResetDone in the language of msgs.
 func (msgs Messages) SyncRemoteResetDone() string { return msgs.text(textSyncRemoteResetDone) }
 
-// SyncLastSynced says "Sync Snapshot up to date."
+// SyncLastSynced says "Synced."
 // in the language the app shows under cx.
 func SyncLastSynced(cx *core.Scope) string { return textFor(cx, textSyncLastSynced) }
 
@@ -1870,14 +1985,14 @@ func (msgs Messages) SyncErrorPrefix(error_ string) string {
 	}
 }
 
-// SyncBusy says "Sync is in progress. Please try again in a moment."
+// SyncBusy says "Sync is in progress. Please try again."
 // in the language the app shows under cx.
 func SyncBusy(cx *core.Scope) string { return textFor(cx, textSyncBusy) }
 
 // SyncBusy is the package's SyncBusy in the language of msgs.
 func (msgs Messages) SyncBusy() string { return msgs.text(textSyncBusy) }
 
-// SyncErrorRateLimited says "GitHub rate limit reached. Will retry after {seconds}s."
+// SyncErrorRateLimited says "Rate limit reached. Retrying in {seconds}s."
 // in the language the app shows under cx.
 func SyncErrorRateLimited(cx *core.Scope, seconds string) string {
 	return For(cx).SyncErrorRateLimited(seconds)
@@ -1915,21 +2030,21 @@ func (msgs Messages) SyncErrorRateLimited(seconds string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "GitHub rate limit reached. Will retry after " + msgs.arg(seconds) + "s."
+			return "Rate limit reached. Retrying in " + msgs.arg(seconds) + "s."
 		case "zh-Hans":
-			return "触发 GitHub 限频，将在 " + seconds + " 秒后自动退避重试。"
+			return "请求过于频繁，将在 " + seconds + " 秒后重试。"
 		}
 	}
 }
 
-// SyncErrorPublicRepo says "Sync repository must be private to protect Clip History."
+// SyncErrorPublicRepo says "Sync repository must be private."
 // in the language the app shows under cx.
 func SyncErrorPublicRepo(cx *core.Scope) string { return textFor(cx, textSyncErrorPublicRepo) }
 
 // SyncErrorPublicRepo is the package's SyncErrorPublicRepo in the language of msgs.
 func (msgs Messages) SyncErrorPublicRepo() string { return msgs.text(textSyncErrorPublicRepo) }
 
-// SyncErrorDecrypt says "Could not decrypt Sync Snapshot. Check your encryption passphrase."
+// SyncErrorDecrypt says "Could not decrypt. Check your passphrase."
 // in the language the app shows under cx.
 func SyncErrorDecrypt(cx *core.Scope) string { return textFor(cx, textSyncErrorDecrypt) }
 
@@ -1950,7 +2065,7 @@ func SyncErrorExpired(cx *core.Scope) string { return textFor(cx, textSyncErrorE
 // SyncErrorExpired is the package's SyncErrorExpired in the language of msgs.
 func (msgs Messages) SyncErrorExpired() string { return msgs.text(textSyncErrorExpired) }
 
-// SyncErrorNotConfigured says "GitHub OAuth Client ID is not configured (set GOPASTE_GITHUB_CLIENT_ID or build with ldflags)."
+// SyncErrorNotConfigured says "GitHub OAuth Client ID is not configured."
 // in the language the app shows under cx.
 func SyncErrorNotConfigured(cx *core.Scope) string { return textFor(cx, textSyncErrorNotConfigured) }
 
@@ -1971,7 +2086,7 @@ func UploadSucceeded(cx *core.Scope) string { return textFor(cx, textUploadSucce
 // UploadSucceeded is the package's UploadSucceeded in the language of msgs.
 func (msgs Messages) UploadSucceeded() string { return msgs.text(textUploadSucceeded) }
 
-// UploadTooLarge says "File exceeds the 25 MiB manual upload limit."
+// UploadTooLarge says "File exceeds the 30 MiB manual upload limit."
 // in the language the app shows under cx.
 func UploadTooLarge(cx *core.Scope) string { return textFor(cx, textUploadTooLarge) }
 
@@ -2099,12 +2214,19 @@ func ResizeSidebar(cx *core.Scope) string { return textFor(cx, textResizeSidebar
 // ResizeSidebar is the package's ResizeSidebar in the language of msgs.
 func (msgs Messages) ResizeSidebar() string { return msgs.text(textResizeSidebar) }
 
-// RestoreSize says "Restore Size"
+// RestoreSize says "Restore"
 // in the language the app shows under cx.
 func RestoreSize(cx *core.Scope) string { return textFor(cx, textRestoreSize) }
 
 // RestoreSize is the package's RestoreSize in the language of msgs.
 func (msgs Messages) RestoreSize() string { return msgs.text(textRestoreSize) }
+
+// RestoreSizeTooltip says "Restore size and position"
+// in the language the app shows under cx.
+func RestoreSizeTooltip(cx *core.Scope) string { return textFor(cx, textRestoreSizeTooltip) }
+
+// RestoreSizeTooltip is the package's RestoreSizeTooltip in the language of msgs.
+func (msgs Messages) RestoreSizeTooltip() string { return msgs.text(textRestoreSizeTooltip) }
 
 // ClearSearch says "Clear search"
 // in the language the app shows under cx.
@@ -2141,7 +2263,7 @@ func Copy(cx *core.Scope) string { return textFor(cx, textCopy) }
 // Copy is the package's Copy in the language of msgs.
 func (msgs Messages) Copy() string { return msgs.text(textCopy) }
 
-// Paste says "Paste"
+// Paste says "Apply"
 // in the language the app shows under cx.
 func Paste(cx *core.Scope) string { return textFor(cx, textPaste) }
 

@@ -62,9 +62,11 @@ func appWithAdapters(dataDir string, paster clip.Paster, ocr clip.OCR) func(*cor
 		cx.Cleanup(func() { _ = store.Close() })
 
 		initialPolicy := clip.DefaultRetentionPolicy()
+		policySet := false
 		if saved, ok, err := store.LoadSettings(context.Background()); err == nil && ok {
 			if saved.Validate() == nil {
 				initialPolicy = saved.RetentionPolicy()
+				policySet = saved.RetentionConfigured
 			}
 		}
 
@@ -80,6 +82,7 @@ func appWithAdapters(dataDir string, paster clip.Paster, ocr clip.OCR) func(*cor
 			Paster:    paster,
 			Syncer:    syncer,
 			Policy:    initialPolicy,
+			PolicySet: policySet,
 			Now:       cx.WallTime,
 		})
 

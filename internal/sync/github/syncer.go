@@ -26,7 +26,7 @@ const (
 	// DefaultMaxAutoImageBytes caps images included in automatic background sync.
 	DefaultMaxAutoImageBytes int64 = 10 << 20
 	// DefaultMaxManualUploadBytes caps Video/Audio/File Clips uploaded manually.
-	DefaultMaxManualUploadBytes int64 = 25 << 20
+	DefaultMaxManualUploadBytes int64 = 30 << 20
 
 	// DefaultOAuthBaseURL is GitHub's OAuth host.
 	DefaultOAuthBaseURL = "https://github.com"

@@ -753,7 +753,7 @@ func TestFooterSyncButtonAndStatusStates(t *testing.T) {
 		panel.Hover("id:footer-sync-error-info")
 		app.Advance(600 * time.Millisecond)
 		waitForCondition(t, app, 2*time.Second, func() bool {
-			return panel.Exists("text:rate limit")
+			return panel.Exists("text:Rate limit")
 		}, "tooltip displaying exact sync error")
 	})
 }
@@ -948,7 +948,7 @@ func TestManualUploadRejectsFileOver25MiB(t *testing.T) {
 	if !preview.Exists("id:upload-error") {
 		t.Fatal("expected clear rejection message for >25 MiB file")
 	}
-	if msg := preview.Find("id:upload-error").Text; !strings.Contains(msg, "25 MiB") {
+	if msg := preview.Find("id:upload-error").Text; !strings.Contains(msg, "30 MiB") {
 		t.Fatalf("unexpected upload rejection message: %q", msg)
 	}
 	if got := gh.uploadCalls.Load(); got != 0 {
@@ -1028,8 +1028,8 @@ func TestSyncUnconfiguredClientIDShowsClearError(t *testing.T) {
 	waitForCondition(t, app, 2*time.Second, func() bool {
 		return win.Exists("id:settings-sync-error")
 	}, "unconfigured ClientID error")
-	if msg := win.Find("id:settings-sync-error").Text; !strings.Contains(msg, "GOPASTE_GITHUB_CLIENT_ID") {
-		t.Fatalf("expected clear error mentioning GOPASTE_GITHUB_CLIENT_ID, got %q", msg)
+	if msg := win.Find("id:settings-sync-error").Text; !strings.Contains(strings.ToLower(msg), "client id") {
+		t.Fatalf("expected clear error mentioning Client ID, got %q", msg)
 	}
 }
 
@@ -1050,24 +1050,24 @@ func TestSyncRetentionShrinkTriggersSyncAndEncryptionPersistsInBbolt(t *testing.
 			return openSettingsFromTray(t, app).Exists("id:settings-sync-disconnect")
 		}, "connected")
 
-		for _, txt := range []string{"old-1", "old-2", "keep-3"} {
-			simulateCopy(app, txt)
-			app.Advance(time.Second)
+		for i := 1; i <= 52; i++ {
+			simulateCopy(app, "old-"+time.Duration(i).String())
+			app.Advance(time.Millisecond)
 		}
+		simulateCopy(app, "keep-latest")
 
 		win := openSettingsFromTray(t, app)
-		// Shrink retention to MaxItems=1 -> must trigger background sync excluding old-1 and old-2.
-		replaceField(win, "id:settings-max-items", "1")
-		replaceField(win, "id:settings-max-days", "7")
-		win.Press("id:settings-retention-save")
+		// Shrink retention to MaxItems=50 -> must trigger background sync excluding oldest items.
+		win.Press("id:settings-max-items")
+		win.Press("id:max-items-50")
 
-		waitForCondition(t, app, 3*time.Second, func() bool {
+		waitForCondition(t, app, 8*time.Second, func() bool {
 			// Advance the test clock so scheduleSync's debounce and any in-flight retry fire.
 			app.Advance(60 * time.Millisecond)
 			gh.mu.Lock()
 			snapOK := gh.lastSnapPath == "snapshot.json" &&
-				bytes.Contains(gh.lastSnapRaw, []byte("keep-3")) &&
-				!bytes.Contains(gh.lastSnapRaw, []byte("old-1"))
+				bytes.Contains(gh.lastSnapRaw, []byte("keep-latest")) &&
+				!bytes.Contains(gh.lastSnapRaw, []byte(`"old-1ns"`))
 			gh.mu.Unlock()
 			return snapOK && !win.Find("id:settings-sync-now").Props.Disabled
 		}, "compacted snapshot pushed after retention shrink")
@@ -1077,7 +1077,8 @@ func TestSyncRetentionShrinkTriggersSyncAndEncryptionPersistsInBbolt(t *testing.
 		app.Settle()
 		win.Type("id:settings-sync-passphrase", "persist-pass")
 		win.Press("id:settings-sync-passphrase-save")
-		waitForCondition(t, app, 3*time.Second, func() bool {
+		waitForCondition(t, app, 8*time.Second, func() bool {
+			app.Advance(30 * time.Millisecond)
 			gh.mu.Lock()
 			defer gh.mu.Unlock()
 			return gh.lastSnapPath == "snapshot.enc" && win.Exists("id:settings-sync-passphrase-status")

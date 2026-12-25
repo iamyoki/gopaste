@@ -1377,8 +1377,7 @@ func (a *App) syncSettingsSection(cx *core.Scope) core.Node {
 	}
 
 	section := ui.FormSection{
-		TitleFunc:  func() string { return locales.SyncSectionTitle(cx) },
-		FooterFunc: func() string { return locales.SyncSectionFooter(cx) },
+		TitleFunc: func() string { return locales.SyncSectionTitle(cx) },
 		Children: []core.Node{
 			ui.FormRow{
 				TitleFunc:  func() string { return locales.SyncStatusLabel(cx) },

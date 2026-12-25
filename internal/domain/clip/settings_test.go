@@ -138,9 +138,12 @@ func TestServiceUpdatePolicyImmediatelyPrunesUnpinned(t *testing.T) {
 		t.Fatalf("after subsequent capture got %d items, want 3", len(items))
 	}
 
-	// Invalid policy is rejected without changing behavior.
-	if _, err := svc.UpdatePolicy(ctx, RetentionPolicy{MaxItems: 0, MaxAge: 24 * time.Hour}); err == nil {
-		t.Fatal("expected error for invalid retention policy")
+	// Negative policy is rejected; zero means unlimited and must be accepted.
+	if _, err := svc.UpdatePolicy(ctx, RetentionPolicy{MaxItems: -1, MaxAge: 24 * time.Hour}); err == nil {
+		t.Fatal("expected error for negative retention policy")
+	}
+	if _, err := svc.UpdatePolicy(ctx, RetentionPolicy{MaxItems: 0, MaxAge: 0}); err != nil {
+		t.Fatalf("expected unlimited retention policy (0, 0) accepted, got %v", err)
 	}
 }
 

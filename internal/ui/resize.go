@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -77,6 +78,14 @@ func isPanelSizeModified(w, h float32) bool {
 	}
 	return float32(math.Abs(float64(w-DefaultMainPanelWidth))) > panelSizeEpsilon ||
 		float32(math.Abs(float64(h-DefaultMainPanelHeight))) > panelSizeEpsilon
+}
+
+func isPanelPosModified(x, y, defX, defY float32, hasDefault bool) bool {
+	if !hasDefault {
+		return false
+	}
+	return float32(math.Abs(float64(x-defX))) > panelSizeEpsilon ||
+		float32(math.Abs(float64(y-defY))) > panelSizeEpsilon
 }
 
 func computeResizedFrame(
@@ -168,19 +177,27 @@ func activeDisplayArea(cx *core.Scope, frame core.WindowFrame) core.Bounds {
 	return chosen.Frame
 }
 
-func (a *App) initPanelSize(cx *core.Scope, w, h float32) {
+func (a *App) initPanelSize(cx *core.Scope, w, h float32, prefs clip.Settings) {
 	a.panelWidth = core.NewSignal(cx, w)
 	a.panelHeight = core.NewSignal(cx, h)
+	a.panelMoved = core.NewSignal(cx, prefs.PanelMoved)
+	a.panelDefaultPosSet = false
+	a.panelDefaultX = 0
+	a.panelDefaultY = 0
+	a.panelRestoring = false
 }
 
-func (a *App) savePanelSize(w, h float32) {
+func (a *App) savePanelFrame(w, h, x, y float32, moved bool) {
 	if a.settings != nil {
 		cur := a.settings.prefs.GetUntracked()
-		if cur.PanelWidth == w && cur.PanelHeight == h {
+		if cur.PanelWidth == w && cur.PanelHeight == h && cur.PanelX == x && cur.PanelY == y && cur.PanelMoved == moved {
 			return
 		}
 		cur.PanelWidth = w
 		cur.PanelHeight = h
+		cur.PanelX = x
+		cur.PanelY = y
+		cur.PanelMoved = moved
 		a.settings.prefs.Set(cur)
 		a.persistSettingsAsync(cur)
 		return
@@ -191,7 +208,30 @@ func (a *App) savePanelSize(w, h float32) {
 	cur := clip.DefaultSettings(platform.DefaultHotKey(a.root.Env().OS()))
 	cur.PanelWidth = w
 	cur.PanelHeight = h
+	cur.PanelX = x
+	cur.PanelY = y
+	cur.PanelMoved = moved
 	a.persistSettingsAsync(cur)
+}
+
+func (a *App) savePanelSize(w, h float32) {
+	var x, y float32
+	moved := false
+	if a.mainPanel != nil {
+		f := a.mainPanel.Frame()
+		if f.Move {
+			x, y = float32(f.X), float32(f.Y)
+			if a.panelDefaultPosSet {
+				moved = isPanelPosModified(x, y, a.panelDefaultX, a.panelDefaultY, true)
+			} else {
+				moved = a.panelMoved != nil && a.panelMoved.GetUntracked()
+			}
+		}
+	}
+	if a.panelMoved != nil && a.panelMoved.GetUntracked() != moved {
+		a.panelMoved.Set(moved)
+	}
+	a.savePanelFrame(w, h, x, y, moved)
 }
 
 func (a *App) restorePanelSize(cx *core.Scope) {
@@ -204,47 +244,76 @@ func (a *App) restorePanelSize(cx *core.Scope) {
 		cur.Height = core.Points(a.panelHeight.GetUntracked())
 	}
 	next := computeResetFrame(cur, activeDisplayArea(cx, cur))
+	if a.panelDefaultPosSet && cur.Move {
+		next.X = core.Points(a.panelDefaultX)
+		next.Y = core.Points(a.panelDefaultY)
+		next.Move = true
+	} else if next.Move {
+		a.panelDefaultX = float32(next.X)
+		a.panelDefaultY = float32(next.Y)
+		a.panelDefaultPosSet = true
+	}
+	a.panelRestoring = true
 	a.panelWidth.Set(DefaultMainPanelWidth)
 	a.panelHeight.Set(DefaultMainPanelHeight)
+	if a.panelMoved != nil {
+		a.panelMoved.Set(false)
+	}
 	if a.mainPanel != nil {
 		a.mainPanel.SetFrame(next)
 	}
-	a.savePanelSize(0, 0)
+	a.savePanelFrame(0, 0, 0, 0, false)
+	if a.root != nil {
+		a.root.Run(func() {
+			a.root.AfterFunc(120*time.Millisecond, func() {
+				a.panelRestoring = false
+			})
+		})
+	} else {
+		a.panelRestoring = false
+	}
 }
 
 func (a *App) restoreSizeButton(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
 		When: func() bool {
-			return isPanelSizeModified(a.panelWidth.Get(), a.panelHeight.Get())
+			sizeMod := isPanelSizeModified(a.panelWidth.Get(), a.panelHeight.Get())
+			posMod := a.panelMoved != nil && a.panelMoved.Get()
+			return sizeMod || posMod
 		},
 		Then: func(cx *core.Scope) core.Node {
-			return base.Button{
-				TestID:  "restore-size-btn",
-				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-				OnPress: func(core.PressEvent) { a.restorePanelSize(cx) },
-				Style: core.Style{
-					Height:         core.Pt(24),
-					Padding:        core.Symmetric(0, 6),
-					CornerRadius:   6,
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifyCenter,
-					FlexShrink:     core.NoShrink,
-					Color:          colors.Muted(),
-					Hover: &core.Style{
-						Background: colors.Inset(),
-						Color:      colors.Text(),
+			return ui.Tooltip{
+				Placement: core.PlaceTop,
+				TextFunc:  func() string { return locales.RestoreSizeTooltip(cx) },
+				Trigger: base.Button{
+					TestID:    "restore-size-btn",
+					LabelFunc: func() string { return locales.RestoreSizeTooltip(cx) },
+					Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+					OnPress:   func(core.PressEvent) { a.restorePanelSize(cx) },
+					Style: core.Style{
+						Height:         core.Pt(24),
+						Padding:        core.Symmetric(0, 6),
+						CornerRadius:   6,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifyCenter,
+						FlexShrink:     core.NoShrink,
+						Color:          colors.Muted(),
+						Hover: &core.Style{
+							Background: colors.Inset(),
+							Color:      colors.Text(),
+						},
+						Active: &core.Style{
+							Background: colors.Line(),
+							Color:      colors.Text(),
+						},
 					},
-					Active: &core.Style{
-						Background: colors.Line(),
-						Color:      colors.Text(),
-					},
-				},
-				Children: []core.Node{
-					core.Text{
-						ContentFunc: func() string { return locales.RestoreSize(cx) },
-						MaxLines:    1,
-						Style:       ui.TypeCaption,
+					Children: []core.Node{
+						core.Text{
+							ContentFunc: func() string { return locales.RestoreSize(cx) },
+							MaxLines:    1,
+							Style:       ui.TypeCaption,
+						},
 					},
 				},
 			}

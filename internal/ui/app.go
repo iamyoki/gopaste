@@ -107,10 +107,15 @@ type App struct {
 	accessibilityDenied *core.Signal[bool]
 	pasteError          *core.Signal[string]
 
-	searchRef     core.Ref
-	panelFocusRef core.Ref
-	panelWidth    *core.Signal[float32]
-	panelHeight   *core.Signal[float32]
+	searchRef          core.Ref
+	panelFocusRef      core.Ref
+	panelWidth         *core.Signal[float32]
+	panelHeight        *core.Signal[float32]
+	panelMoved         *core.Signal[bool]
+	panelDefaultPosSet bool
+	panelDefaultX      float32
+	panelDefaultY      float32
+	panelRestoring     bool
 
 	mainPanel    *desktop.Window
 	previewPanel *desktop.Window
@@ -158,17 +163,27 @@ func (a *App) Mount(cx *core.Scope) {
 	})
 	prefs, settingsFound := a.loadInitialSettings(cx)
 	initW, initH := initialPanelSize(prefs.PanelWidth, prefs.PanelHeight)
-	a.initPanelSize(cx, initW, initH)
+	a.initPanelSize(cx, initW, initH, prefs)
 	a.initSettingsWithPrefs(cx, prefs, settingsFound)
 	a.initSync(cx)
 
-	a.mainPanel = desktop.OpenPanel(cx, desktop.PanelOptions{
+	panelOpts := desktop.PanelOptions{
 		Width:      core.Points(initW),
 		Height:     core.Points(initH),
 		HideOnBlur: false,
 		Material:   core.WindowMaterialPopover,
 		Key:        "gopaste-main",
-	}, a.mainPanelView)
+	}
+	if prefs.PanelMoved {
+		panelOpts.Frame = core.WindowFrame{
+			X:      core.Points(prefs.PanelX),
+			Y:      core.Points(prefs.PanelY),
+			Width:  core.Points(initW),
+			Height: core.Points(initH),
+			Move:   true,
+		}
+	}
+	a.mainPanel = desktop.OpenPanel(cx, panelOpts, a.mainPanelView)
 
 	previewW, previewH := clip.DefaultPreviewWidth, clip.DefaultPreviewHeight
 	if a.settings != nil {
@@ -401,11 +416,11 @@ func (a *App) deleteClip(id string) {
 	a.scheduleSync()
 }
 
-func (a *App) clearUnpinned() {
+func (a *App) clearAllClips() {
 	if a.svc == nil {
 		return
 	}
-	_, _ = a.svc.Clear(context.Background())
+	_, _ = a.svc.ClearAll(context.Background())
 	a.refresh(false)
 	a.scheduleSync()
 }
@@ -490,7 +505,6 @@ func (a *App) trayMenu(cx *core.Scope) []desktop.MenuItem {
 	return []desktop.MenuItem{
 		{Label: locales.MenuShow(cx), OnSelect: a.toggleMainPanel},
 		{Label: locales.MenuAlwaysOnTop(cx), Checkable: true, Checked: a.alwaysOnTop.Get(), OnSelect: a.toggleAlwaysOnTop},
-		{Label: locales.MenuClear(cx), OnSelect: a.clearUnpinned},
 		{Label: locales.MenuSync(cx), OnSelect: a.SyncNow},
 		{Label: locales.MenuSettings(cx), OnSelect: a.OpenSettings},
 		{Separator: true},
@@ -535,6 +549,36 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 			if mainVis || prevVis {
 				a.hidePanels()
 			}
+		}
+	})
+
+	cx.Effect(func() {
+		f := desktop.Frame(cx)
+		if !f.Move || a.panelRestoring {
+			return
+		}
+		if a.mainPanel != nil && !core.Untracked(cx, a.mainPanel.Visible) {
+			return
+		}
+		fx, fy := float32(f.X), float32(f.Y)
+		fw, fh := float32(f.Width), float32(f.Height)
+		if !a.panelDefaultPosSet {
+			if a.panelMoved != nil && a.panelMoved.GetUntracked() {
+				return
+			}
+			a.panelDefaultX = fx
+			a.panelDefaultY = fy
+			a.panelDefaultPosSet = true
+			return
+		}
+		moved := isPanelPosModified(fx, fy, a.panelDefaultX, a.panelDefaultY, true)
+		if a.panelMoved != nil && a.panelMoved.GetUntracked() != moved {
+			a.panelMoved.Set(moved)
+		}
+		if moved || isPanelSizeModified(fw, fh) {
+			a.savePanelFrame(fw, fh, fx, fy, moved)
+		} else {
+			a.savePanelFrame(0, 0, 0, 0, false)
 		}
 	})
 
@@ -703,13 +747,6 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 									},
 									Children: []core.Node{
 										ui.MenuItem{
-											TestID:   "menu-clear",
-											TextFunc: func() string { return locales.MenuClearShort(cx) },
-											Icon:     lucide.Eraser,
-											Variant:  ui.MenuItemDanger,
-											OnSelect: func() { a.clearConfirmOpen.Set(true) },
-										},
-										ui.MenuItem{
 											TestID:   "menu-settings",
 											TextFunc: func() string { return locales.MenuSettings(cx) },
 											Icon:     lucide.Settings,
@@ -776,28 +813,6 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 				},
 				a.accessibilityBanner(cx),
 			),
-			ui.AlertDialog{
-				TestID:          "clear-confirm-dialog",
-				Open:            a.clearConfirmOpen.Get,
-				OnOpenChange:    func(open bool, _ base.Reason) { a.clearConfirmOpen.Set(open) },
-				TitleFunc:       func() string { return locales.ClearConfirmTitle(cx) },
-				DescriptionFunc: func() string { return locales.ClearConfirmDesc(cx) },
-				Actions: []ui.AlertAction{
-					{
-						TestID:   "clear-cancel-btn",
-						TextFunc: func() string { return locales.Cancel(cx) },
-						Variant:  ui.ButtonOutline,
-						Role:     core.AlertCancel,
-					},
-					{
-						TestID:   "clear-confirm-btn",
-						TextFunc: func() string { return locales.ConfirmClear(cx) },
-						Variant:  ui.ButtonDanger,
-						Role:     core.AlertDestructive,
-						OnPress:  a.clearUnpinned,
-					},
-				},
-			},
 			// Override SidebarShellInset's internal insetControls effect, which resets Hidden: false on mount/slide.
 			core.Func(func(cx *core.Scope) core.Node {
 				cx.Effect(func() {
@@ -1060,9 +1075,12 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 							Label:    preview,
 							Selected: func() bool { return a.selectedID.Get() == id },
 							Desktop:  core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-							OnPress: func(core.PressEvent) {
+							OnPress: func(ev core.PressEvent) {
 								a.selectedID.Set(id)
 								a.blurSearchToPanel()
+								if ev.Clicks >= 2 {
+									a.pasteClip(id)
+								}
 							},
 							Style: core.Style{
 								Group:        "clip-row",
@@ -1131,15 +1149,46 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			if href == "" {
 				href = c.Text
 			}
-			bodyNode = ui.Link{TestID: "detail-link", Text: href, Href: href, Style: ui.TypeBody}
+			bodyNode = hstack(core.Style{Gap: 6, AlignItems: core.AlignStart},
+				core.View{
+					Selectable: true,
+					Desktop:    core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+					Style:      core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+					Children: []core.Node{
+						core.Text{
+							TestID:     "detail-link-text",
+							Content:    href,
+							Selectable: core.SelectableOn,
+							Style:      ui.TypeBody,
+							StyleFunc:  func() core.Style { return core.Style{Color: colors.Accent()} },
+						},
+					},
+				},
+				ui.IconButton{
+					TestID:    "detail-link",
+					Icon:      lucide.ExternalLink,
+					LabelFunc: func() string { return locales.PreviewOpenLink(cx) },
+					Tooltip:   func() string { return locales.PreviewOpenLink(cx) },
+					Variant:   ui.IconButtonGhost,
+					Size:      24,
+					IconSize:  13,
+					OnPress:   func() { cx.OpenURL(href, nil) },
+				},
+			)
 		case clip.KindColor:
 			bodyNode = a.colorDetailNode(cx, c)
 		case clip.KindText:
-			bodyNode = core.Text{
-				TestID:     "detail-body-text",
-				Content:    c.Text,
-				Selectable: core.SelectableOn,
-				Style:      ui.TypeBody,
+			bodyNode = core.View{
+				Selectable: true,
+				Desktop:    core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+				Children: []core.Node{
+					core.Text{
+						TestID:     "detail-body-text",
+						Content:    c.Text,
+						Selectable: core.SelectableOn,
+						Style:      ui.TypeBody,
+					},
+				},
 			}
 		default:
 			mediaChildren := make([]core.Node, 0, 4)
@@ -1179,7 +1228,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				mediaChildren = append(mediaChildren, core.View{
 					TestID:  "detail-media-open-preview",
 					Role:    core.RoleButton,
-					Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+					Desktop: mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(c)),
 					Style:   core.Style{Cursor: core.CursorPointer, CornerRadius: 8, Overflow: core.Hidden},
 					OnPress: func(core.PressEvent) { a.openPreviewPanel() },
 					Children: []core.Node{previewTrigger},
@@ -1194,23 +1243,20 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			}
 			if label != "" {
 				mediaChildren = append(mediaChildren, core.View{
-					Style:     core.Style{Padding: core.All(12), CornerRadius: 8, BorderCurve: core.BorderCurveContinuous},
-					StyleFunc: ui.Filled(colors.Inset),
+					Selectable: true,
+					Desktop:    mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(c)),
+					Style:      core.Style{Padding: core.All(12), CornerRadius: 8, BorderCurve: core.BorderCurveContinuous},
+					StyleFunc:  ui.Filled(colors.Inset),
 					Children: []core.Node{
 						core.Text{Content: label, Selectable: core.SelectableOn, Style: ui.TypeCode},
 					},
 				})
 			}
-			if sizeStr := formatFileSize(c.FileSize); sizeStr != "" {
-				mediaChildren = append(mediaChildren, core.Text{
-					TestID:    "detail-file-size",
-					Content:   sizeStr,
-					Style:     ui.TypeCaption,
-					StyleFunc: ui.Colored(colors.Muted),
+			if openBtn := previewOpenActionNode(cx, c); openBtn != nil {
+				mediaChildren = append(mediaChildren, core.View{
+					Style:    core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter},
+					Children: []core.Node{openBtn},
 				})
-			}
-			if actions := mediaActionsNode(cx, c); actions != nil {
-				mediaChildren = append(mediaChildren, actions)
 			}
 			if upload := a.uploadSourceFileNode(cx, c); upload != nil {
 				mediaChildren = append(mediaChildren, upload)
@@ -1224,6 +1270,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			status:      "detail-ocr-status",
 			copyBtn:     "copy-ocr-btn",
 			rerecognize: "rerecognize-ocr-btn",
+			maxHeight:   core.Pt(180),
 		})
 
 		metaRows := []core.Node{
@@ -1233,8 +1280,12 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			metaRows = append(metaRows, metaRow(cx, locales.MetaSource(cx), c.Source, false))
 		}
 		metaRows = append(metaRows, metaRow(cx, locales.MetaTime(cx), formatRelativeTime(cx, c.UpdatedAt), false))
-		if fileMeta := formatFileMeta(c); fileMeta != "" {
-			metaRows = append(metaRows, metaRow(cx, locales.MetaFile(cx), fileMeta, false))
+		metaSection := vstack(core.Style{Padding: core.Edges{Top: 4}}, metaRows...)
+		if c.Kind == clip.KindImage || isFileLikeKind(c.Kind) {
+			metaSection = vstack(core.Style{Gap: 8, Padding: core.Edges{Top: 4}},
+				metaSection,
+				a.previewMetaCard(cx, c),
+			)
 		}
 
 		footer := core.View{
@@ -1287,24 +1338,8 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 					},
 				},
 				hstack(core.Style{Gap: 8},
-					ui.Button{
-						TestID:   "copy-btn",
-						TextFunc: func() string { return locales.Copy(cx) },
-						Icon:     lucide.Copy,
-						Variant:  ui.ButtonOutline,
-						Size:     ui.SizeSmall,
-						Shortcut: "shift+enter",
-						OnPress:  a.copySelected,
-					},
-					ui.Button{
-						TestID:   "paste-btn",
-						TextFunc: func() string { return locales.Paste(cx) },
-						Icon:     lucide.ClipboardPaste,
-						Variant:  ui.ButtonPrimary,
-						Size:     ui.SizeSmall,
-						Shortcut: "enter",
-						OnPress:  a.pasteSelected,
-					},
+					shortcutActionButton(cx, "copy-btn", lucide.Copy, locales.Copy, false, true, a.copySelected),
+					shortcutActionButton(cx, "paste-btn", lucide.ClipboardPaste, locales.Paste, true, false, a.pasteSelected),
 				),
 			},
 		}
@@ -1320,7 +1355,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 						Children: []core.Node{
 							bodyNode,
 							ocrNode,
-							vstack(core.Style{Padding: core.Edges{Top: 4}}, metaRows...),
+							metaSection,
 						},
 					},
 				},
@@ -1328,6 +1363,113 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			footer,
 		)
 	})
+}
+
+func mergeDragProps(baseProps, dragProps core.DesktopViewProps) core.DesktopViewProps {
+	if dragProps.DragFiles != nil {
+		baseProps.DragFiles = dragProps.DragFiles
+		baseProps.OnDragFilesEnd = dragProps.OnDragFilesEnd
+	}
+	return baseProps
+}
+
+func shortcutKeycap(cx *core.Scope, primary bool, icons ...func() *core.SVG) core.Node {
+	colors := ui.ColorsOf(cx)
+	kids := make([]core.Node, 0, len(icons))
+	for _, iconFn := range icons {
+		kids = append(kids, core.Icon{
+			SVG:   iconFn(),
+			Style: core.Style{Width: core.Pt(11), Height: core.Pt(11)},
+		})
+	}
+	return core.View{
+		Style: core.Style{
+			Direction:    core.Row,
+			AlignItems:   core.AlignCenter,
+			Gap:          1,
+			Padding:      core.Symmetric(1, 4),
+			CornerRadius: 4,
+			BorderWidth:  1,
+		},
+		StyleFunc: func() core.Style {
+			if primary {
+				return core.Style{
+					Background:  core.RGBA(0xffffff, 0.16),
+					BorderColor: core.RGBA(0xffffff, 0.28),
+					Color:       colors.OnAccent(),
+				}
+			}
+			return core.Style{
+				Background:  colors.Inset(),
+				BorderColor: colors.Line(),
+				Color:       colors.Muted(),
+			}
+		},
+		Children: kids,
+	}
+}
+
+func shortcutActionButton(
+	cx *core.Scope,
+	testID string,
+	icon func() *core.SVG,
+	labelFn func(*core.Scope) string,
+	primary bool,
+	withShift bool,
+	onPress func(),
+) core.Node {
+	colors := ui.ColorsOf(cx)
+	capIcons := []func() *core.SVG{lucide.CornerDownLeft}
+	if withShift {
+		capIcons = []func() *core.SVG{lucide.ArrowBigUp, lucide.CornerDownLeft}
+	}
+	return base.Button{
+		TestID:    testID,
+		LabelFunc: func() string { return labelFn(cx) },
+		Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+		OnPress:   func(core.PressEvent) { onPress() },
+		Style: core.Style{
+			Direction:    core.Row,
+			AlignItems:   core.AlignCenter,
+			Gap:          6,
+			Height:       core.Pt(28),
+			Padding:      core.Symmetric(0, 10),
+			CornerRadius: ui.RadiusControl,
+			BorderCurve:  core.BorderCurveContinuous,
+			BorderWidth:  1,
+		},
+		StyleFunc: func() core.Style {
+			if primary {
+				return core.Style{
+					Background:   colors.Accent(),
+					BorderColor:  colors.Accent(),
+					Color:        colors.OnAccent(),
+					Hover:        &core.Style{Background: colors.Accent().Faded(0.88)},
+					Active:       &core.Style{Background: colors.Accent().Faded(0.78)},
+					FocusVisible: ui.FocusRing(cx, 0),
+				}
+			}
+			return core.Style{
+				Background:   core.Transparent,
+				BorderColor:  colors.Line(),
+				Color:        colors.Text(),
+				Hover:        &core.Style{Background: colors.Text().Faded(0.06)},
+				Active:       &core.Style{Background: colors.Text().Faded(0.1)},
+				FocusVisible: ui.FocusRing(cx, 0),
+			}
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVG:   icon(),
+				Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)},
+			},
+			core.Text{
+				ContentFunc: func() string { return labelFn(cx) },
+				Style:       core.Style{FontSize: 12.5, FontWeight: ui.Medium},
+			},
+			shortcutKeycap(cx, primary, capIcons...),
+		},
+	}
 }
 
 func metaRow(cx *core.Scope, key, val string, first bool) core.Node {

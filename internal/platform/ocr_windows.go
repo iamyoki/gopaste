@@ -3,15 +3,23 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	_ "image/gif"
+	_ "image/jpeg"
+	"image/png"
 	"runtime"
 	"syscall"
 	"time"
 	"unicode/utf16"
 	"unsafe"
 
+	xdraw "golang.org/x/image/draw"
+	_ "golang.org/x/image/webp"
 	"golang.org/x/sys/windows"
 
 	"gopaste/internal/domain/clip"
@@ -378,6 +386,81 @@ type windowsOCR struct{}
 // NewOCR returns the Windows offline OCR adapter backed by WinRT OcrEngine.
 func NewOCR() clip.OCR { return windowsOCR{} }
 
+// preprocessForWinRTOCR prepares screenshots for Windows WinRT OcrEngine:
+//   - Dark-mode images (mean luminance < 120) are inverted so dark glyphs sit on
+//     a light background, which dramatically improves WinRT CJK accuracy.
+//   - Small images (max edge < 2000 px) are upscaled 2x with bilinear filtering
+//     so small UI/CJK strokes have enough pixel resolution.
+//
+// Invalid or very large images are returned unchanged.
+func preprocessForWinRTOCR(imageData []byte) []byte {
+	src, _, err := image.Decode(bytes.NewReader(imageData))
+	if err != nil {
+		return imageData
+	}
+	bounds := src.Bounds()
+	w, h := bounds.Dx(), bounds.Dy()
+	if w <= 0 || h <= 0 || w*h > 12_000_000 {
+		return imageData
+	}
+
+	stepX := 1
+	stepY := 1
+	if w > 256 {
+		stepX = w / 256
+	}
+	if h > 256 {
+		stepY = h / 256
+	}
+	var sumLuma float64
+	var samples int
+	for y := bounds.Min.Y; y < bounds.Max.Y; y += stepY {
+		for x := bounds.Min.X; x < bounds.Max.X; x += stepX {
+			r, g, b, a := src.At(x, y).RGBA()
+			if a == 0 {
+				sumLuma += 255
+			} else {
+				rf := float64(r) / 257.0
+				gf := float64(g) / 257.0
+				bf := float64(b) / 257.0
+				sumLuma += 0.299*rf + 0.587*gf + 0.114*bf
+			}
+			samples++
+		}
+	}
+	invert := samples > 0 && (sumLuma/float64(samples)) < 120.0
+	upscale := max(w, h) < 2000
+	if !invert && !upscale {
+		return imageData
+	}
+
+	dstW, dstH := w, h
+	if upscale {
+		dstW, dstH = w*2, h*2
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+	if upscale {
+		// NearestNeighbor preserves crisp glyph strokes on screenshots and bitmap fonts.
+		xdraw.NearestNeighbor.Scale(dst, dst.Bounds(), src, bounds, xdraw.Over, nil)
+	} else {
+		xdraw.Draw(dst, dst.Bounds(), src, bounds.Min, xdraw.Src)
+	}
+	if invert {
+		for y := 0; y < dstH; y++ {
+			row := dst.Pix[y*dst.Stride : y*dst.Stride+dstW*4]
+			for i := 0; i < len(row); i += 4 {
+				c := color.RGBA{R: 255 - row[i], G: 255 - row[i+1], B: 255 - row[i+2], A: 255}
+				row[i], row[i+1], row[i+2], row[i+3] = c.R, c.G, c.B, c.A
+			}
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, dst); err != nil {
+		return imageData
+	}
+	return buf.Bytes()
+}
+
 func (windowsOCR) Recognize(ctx context.Context, imageData []byte) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -385,6 +468,7 @@ func (windowsOCR) Recognize(ctx context.Context, imageData []byte) (string, erro
 	if len(imageData) == 0 {
 		return "", errors.New("platform: empty image data")
 	}
+	imageData = preprocessForWinRTOCR(imageData)
 
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

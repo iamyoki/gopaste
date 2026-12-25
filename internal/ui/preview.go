@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"path/filepath"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/audio"
@@ -220,11 +219,18 @@ func clampZoom(pct int) int {
 
 func clampPanOffset(x, y core.Points, zoomPct int) (core.Points, core.Points) {
 	if zoomPct <= imageZoomDefault {
-		return 0, 0
+		const basePan core.Points = 200
+		return clampPt(x, -basePan, basePan), clampPt(y, -basePan, basePan)
 	}
 	scale := float64(zoomPct) / 100.0
 	maxX := core.Points(previewImageBaseW * (scale - 1.0) / 2.0)
 	maxY := core.Points(previewImageBaseH * (scale - 1.0) / 2.0)
+	if maxX < 200 {
+		maxX = 200
+	}
+	if maxY < 200 {
+		maxY = 200
+	}
 	return clampPt(x, -maxX, maxX), clampPt(y, -maxY, maxY)
 }
 
@@ -289,7 +295,7 @@ func (p *previewState) zoomByWheel(deltaY float64) {
 		mag = 40
 	}
 	step := int(math.Round(mag))
-	if deltaY > 0 {
+	if deltaY < 0 {
 		step = -step
 	}
 	p.setZoom(p.zoomPct.GetUntracked() + step)
@@ -823,52 +829,50 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 		},
 	}
 
-	imgPath := clipFilePath(c)
-	dragProps := core.DesktopViewProps{}
-	if imgPath != "" && filepath.IsAbs(imgPath) {
-		dragProps = core.DesktopViewProps{
-			DragFiles: func() []string {
-				if clampZoom(a.preview.zoomPct.GetUntracked()) > imageZoomDefault {
-					return nil
-				}
-				if a.media != nil && a.media.isPathMissingUntracked(imgPath) {
-					return nil
-				}
-				return []string{imgPath}
-			},
-			OnDragFilesEnd: func(core.DragOperation) {},
-		}
-	}
+	panning := core.NewSignal(cx, false)
 
 	viewport := core.View{
 		TestID:        "preview-image-viewport",
+		Desktop:       core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 		Style:         ui.FillRest.Merge(core.Style{CornerRadius: 8, Overflow: core.Hidden, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(8), MinHeight: core.Pt(180)}),
-		StyleFunc:     func() core.Style { return core.Style{Background: colors.Inset()} },
+		StyleFunc: func() core.Style {
+			cur := core.CursorGrab
+			if panning.Get() {
+				cur = core.CursorGrabbing
+			}
+			return core.Style{
+				Background: colors.Inset(),
+				Cursor:     cur,
+			}
+		},
 		PanActivation: core.PanActivation{ActiveOffsetX: 1, ActiveOffsetY: 1},
 		OnWheel: func(ev core.WheelEvent) {
 			a.preview.zoomByWheel(float64(ev.Delta.Y))
 		},
-		OnPan: a.preview.handlePan,
+		OnPan: func(ev core.PanEvent) {
+			switch ev.Phase {
+			case core.GestureBegan:
+				panning.Set(true)
+			case core.GestureEnded, core.GestureCancelled:
+				panning.Set(false)
+			}
+			a.preview.handlePan(ev)
+		},
 		Children: []core.Node{
-			core.View{
-				Desktop: dragProps,
-				Children: []core.Node{
-					core.Image{
-						TestID:     "preview-image",
-						Source:     core.ImageSource{URI: c.MediaPath},
-						ResizeMode: core.Contain,
-						StyleFunc: func() core.Style {
-							scale := float32(a.preview.zoomPercent()) / 100.0
-							return core.Style{
-								Width:  core.Pt(core.Points(previewImageBaseW * scale)),
-								Height: core.Pt(core.Points(previewImageBaseH * scale)),
-								Transform: core.Transform{
-									TranslateX: a.preview.panX.Get(),
-									TranslateY: a.preview.panY.Get(),
-								},
-							}
+			core.Image{
+				TestID:     "preview-image",
+				Source:     core.ImageSource{URI: c.MediaPath},
+				ResizeMode: core.Contain,
+				StyleFunc: func() core.Style {
+					scale := float32(a.preview.zoomPercent()) / 100.0
+					return core.Style{
+						Width:  core.Pt(core.Points(previewImageBaseW * scale)),
+						Height: core.Pt(core.Points(previewImageBaseH * scale)),
+						Transform: core.Transform{
+							TranslateX: a.preview.panX.Get(),
+							TranslateY: a.preview.panY.Get(),
 						},
-					},
+					}
 				},
 			},
 		},
@@ -878,7 +882,6 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 	if ocrCard := a.previewOCRCard(cx, c); ocrCard != nil {
 		children = append(children, ocrCard)
 	}
-	children = append(children, a.previewMetaCard(cx, c))
 	return core.View{
 		Style:    ui.FillRest.Merge(core.Style{Gap: 10}),
 		Children: children,
@@ -920,7 +923,6 @@ func (a *App) previewVideoNode(cx *core.Scope, c clip.Clip) core.Node {
 				},
 			},
 		},
-		a.previewMetaCard(cx, c),
 	}
 	if openBtn := previewOpenActionNode(cx, c); openBtn != nil {
 		children = append(children, core.View{
@@ -1009,7 +1011,7 @@ func (a *App) previewAudioNode(cx *core.Scope, c clip.Clip) core.Node {
 		},
 	}
 
-	children := []core.Node{playerCard, a.previewMetaCard(cx, c)}
+	children := []core.Node{playerCard}
 	if openBtn := previewOpenActionNode(cx, c); openBtn != nil {
 		children = append(children, core.View{
 			Style:    core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter},
@@ -1043,11 +1045,35 @@ func (a *App) quickLookFile(cx *core.Scope, path string) bool {
 }
 
 func (a *App) previewFileNode(cx *core.Scope, c clip.Clip) core.Node {
+	colors := ui.ColorsOf(cx)
+	fileLabel := c.FileName
+	if fileLabel == "" {
+		fileLabel = c.FilePath
+	}
 	children := []core.Node{
 		core.View{
-			TestID:   "preview-file-card",
-			Desktop:  a.media.dragFilesProps(c),
-			Children: []core.Node{a.previewMetaCard(cx, c)},
+			TestID:  "preview-file-card",
+			Desktop: a.media.dragFilesProps(c),
+			Style: core.Style{
+				Padding:      core.All(24),
+				CornerRadius: 10,
+				AlignItems:   core.AlignCenter,
+				Gap:          10,
+			},
+			StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} },
+			Children: []core.Node{
+				core.Icon{
+					SVG:       lucide.File(),
+					Style:     core.Style{Width: core.Pt(40), Height: core.Pt(40)},
+					StyleFunc: ui.Colored(colors.Muted),
+				},
+				core.Text{
+					TestID:     "preview-file-name",
+					Content:    fileLabel,
+					Selectable: core.SelectableOn,
+					Style:      ui.TypeBody,
+				},
+			},
 		},
 	}
 	actionRowChildren := make([]core.Node, 0, 2)

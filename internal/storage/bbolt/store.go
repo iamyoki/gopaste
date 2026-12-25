@@ -445,6 +445,27 @@ func (s *Store) ClearUnpinnedAt(ctx context.Context, deletedAt time.Time) (int, 
 	})
 }
 
+// ClearAll removes every Clip (including Pinned Clips).
+func (s *Store) ClearAll(ctx context.Context) (int, error) {
+	return s.ClearAllAt(ctx, time.Now().UTC())
+}
+
+// ClearAllAt removes every Clip (including Pinned Clips) and records deletion tombstones at deletedAt.
+func (s *Store) ClearAllAt(ctx context.Context, deletedAt time.Time) (int, error) {
+	return s.removeAndGC(ctx, deletedAt, func(clips *bolt.Bucket) ([]keyPair, error) {
+		var toDelete []keyPair
+		err := clips.ForEach(func(k, v []byte) error {
+			var rec clipRecord
+			if err := json.Unmarshal(v, &rec); err != nil {
+				return fmt.Errorf("bbolt: unmarshal clip: %w", err)
+			}
+			toDelete = append(toDelete, newKeyPair(k, rec.Hash))
+			return nil
+		})
+		return toDelete, err
+	})
+}
+
 func (s *Store) Prune(ctx context.Context, policy clip.RetentionPolicy, now time.Time) (int, error) {
 	return s.removeAndGC(ctx, now.UTC(), func(clips *bolt.Bucket) ([]keyPair, error) {
 		var unpinned []clipRecord

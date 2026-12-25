@@ -51,6 +51,11 @@ func (a *App) pasteClip(id string) {
 	if _, err := a.svc.Select(context.Background(), id, clip.SelectCopyOnly); err != nil {
 		return
 	}
+	// Promote the applied Clip to the top and refresh its UpdatedAt timestamp.
+	if _, err := a.svc.Touch(context.Background(), id); err == nil {
+		a.refresh(false)
+		a.scheduleSync()
+	}
 	// Always yield focus to the previously foreground app before synthesizing paste.
 	a.hidePanels()
 	if a.paster == nil || a.root == nil {

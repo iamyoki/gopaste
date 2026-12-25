@@ -286,29 +286,32 @@ func TestPreviewPanelVideoAndAudioPlayback(t *testing.T) {
 		t.Fatalf("write audio: %v", err)
 	}
 
-	t.Run("video renders native core.Video with controls, metadata, and actions", func(t *testing.T) {
+	t.Run("video renders native core.Video with controls and open action (no metadata card)", func(t *testing.T) {
 		app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
 		simulateFilesCopy(app, []string{videoPath})
 
-		_, preview := openPreviewForLatestClip(t, app)
+		panel, preview := openPreviewForLatestClip(t, app)
 		if !preview.Exists("id:preview-video") {
 			t.Fatal("expected preview-video element for video clip")
 		}
-		if got := preview.Find("id:preview-file-name").Text; got != "clip.mp4" {
-			t.Fatalf("preview-file-name = %q, want clip.mp4", got)
+		if preview.Exists("id:preview-meta-card") {
+			t.Fatal("expected no metadata card in preview panel")
 		}
-		if got := preview.Find("id:preview-file-size").Text; got != "2.0 KB" {
-			t.Fatalf("preview-file-size = %q, want 2.0 KB", got)
+		if got := panel.Find("id:preview-file-name").Text; got != "clip.mp4" {
+			t.Fatalf("detail preview-file-name = %q, want clip.mp4", got)
 		}
-		if got := preview.Find("id:preview-file-path").Text; got != videoPath {
-			t.Fatalf("preview-file-path = %q, want %q", got, videoPath)
+		if got := panel.Find("id:preview-file-size").Text; got != "2.0 KB" {
+			t.Fatalf("detail preview-file-size = %q, want 2.0 KB", got)
 		}
-		if !preview.Exists("id:action-open-file") || !preview.Exists("id:action-reveal-file") {
-			t.Fatal("expected open and reveal buttons for video clip")
+		if got := panel.Find("id:preview-file-path").Text; got != videoPath {
+			t.Fatalf("detail preview-file-path = %q, want %q", got, videoPath)
+		}
+		if !panel.Exists("id:action-open-file") || !panel.Exists("id:action-reveal-file") {
+			t.Fatal("expected open and reveal buttons in detail pane for video clip")
 		}
 	})
 
-	t.Run("audio renders play/pause, time, metadata, and closes player on hide", func(t *testing.T) {
+	t.Run("audio renders play/pause, time, and closes player on hide", func(t *testing.T) {
 		audioEnv := nsgotest.Environment(core.Environment{
 			OS:     core.OSWindows,
 			Idiom:  core.IdiomDesktop,
@@ -321,21 +324,21 @@ func TestPreviewPanelVideoAndAudioPlayback(t *testing.T) {
 		}
 		simulateFilesCopy(app, []string{audioPath})
 
-		_, preview := openPreviewForLatestClip(t, app)
+		panel, preview := openPreviewForLatestClip(t, app)
 		if !preview.Exists("id:preview-audio-toggle") {
 			t.Fatal("expected preview-audio-toggle button for audio clip")
 		}
 		if !preview.Exists("id:preview-audio-time") {
 			t.Fatal("expected preview-audio-time readout for audio clip")
 		}
-		if got := preview.Find("id:preview-file-name").Text; got != "memo.mp3" {
-			t.Fatalf("preview-file-name = %q, want memo.mp3", got)
+		if got := panel.Find("id:preview-file-name").Text; got != "memo.mp3" {
+			t.Fatalf("detail preview-file-name = %q, want memo.mp3", got)
 		}
-		if got := preview.Find("id:preview-file-size").Text; got != "1.5 KB" {
-			t.Fatalf("preview-file-size = %q, want 1.5 KB", got)
+		if got := panel.Find("id:preview-file-size").Text; got != "1.5 KB" {
+			t.Fatalf("detail preview-file-size = %q, want 1.5 KB", got)
 		}
-		if !preview.Exists("id:action-open-file") || !preview.Exists("id:action-reveal-file") {
-			t.Fatal("expected open and reveal buttons for audio clip")
+		if !panel.Exists("id:action-open-file") || !panel.Exists("id:action-reveal-file") {
+			t.Fatal("expected open and reveal buttons in detail pane for audio clip")
 		}
 
 		// Start playback -> player created and playing.
@@ -404,18 +407,21 @@ func TestPreviewPanelFileMetadataOpenRevealAndQuickLook(t *testing.T) {
 		app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
 		simulateFilesCopy(app, []string{filePath})
 
-		_, preview := openPreviewForLatestClip(t, app)
+		panel, preview := openPreviewForLatestClip(t, app)
 		if got := preview.Find("id:preview-file-name").Text; got != "architecture.pdf" {
 			t.Fatalf("preview-file-name = %q, want architecture.pdf", got)
 		}
-		if got := preview.Find("id:preview-file-size").Text; got != "3.0 KB" {
-			t.Fatalf("preview-file-size = %q, want 3.0 KB", got)
+		if preview.Exists("id:preview-meta-card") {
+			t.Fatal("expected no metadata card in preview panel")
 		}
-		if got := preview.Find("id:preview-file-path").Text; got != filePath {
-			t.Fatalf("preview-file-path = %q, want %q", got, filePath)
+		if got := panel.Find("id:preview-file-size").Text; got != "3.0 KB" {
+			t.Fatalf("detail preview-file-size = %q, want 3.0 KB", got)
 		}
-		if !preview.Exists("id:action-open-file") || !preview.Exists("id:action-reveal-file") {
-			t.Fatal("expected open and reveal controls for file clip")
+		if got := panel.Find("id:preview-file-path").Text; got != filePath {
+			t.Fatalf("detail preview-file-path = %q, want %q", got, filePath)
+		}
+		if !panel.Exists("id:action-open-file") || !panel.Exists("id:action-reveal-file") {
+			t.Fatal("expected open and reveal controls in detail pane for file clip")
 		}
 		if preview.Exists("id:action-quick-look") {
 			t.Fatal("expected action-quick-look hidden when CanQuickLook is false")
@@ -474,7 +480,7 @@ func TestPreviewPanelFileMetadataOpenRevealAndQuickLook(t *testing.T) {
 		if len(app.OpenedFiles) != 1 || app.OpenedFiles[0].Path != filePath {
 			t.Fatalf("OpenedFiles = %+v, want path %s", app.OpenedFiles, filePath)
 		}
-		preview.Press("id:action-reveal-file")
+		panel.Press("id:action-reveal-file")
 		if len(app.RevealedFiles) != 1 || app.RevealedFiles[0] != filePath {
 			t.Fatalf("RevealedFiles = %+v, want [%s]", app.RevealedFiles, filePath)
 		}
@@ -761,20 +767,20 @@ func TestPreviewImageWheelZoomPanAndReset(t *testing.T) {
 	if !preview.Exists("id:preview-image-viewport") {
 		t.Fatal("expected preview-image-viewport for wheel zoom and drag pan")
 	}
-	// Wheel up (negative Delta.Y) zooms in; wheel down zooms out; clamped to 50%..400%.
-	preview.Wheel("id:preview-image-viewport", core.Point{Y: -33}, core.Modifiers{})
+	// Wheel up (positive Delta.Y) zooms in; wheel down (negative Delta.Y) zooms out; clamped to 50%..400%.
+	preview.Wheel("id:preview-image-viewport", core.Point{Y: 33}, core.Modifiers{})
 	zoomedIn := preview.Find("id:preview-zoom-level").Text
 	if zoomedIn == "100%" || zoomedIn == "50%" {
 		t.Fatalf("expected wheel up to zoom in above 100%%, got %q", zoomedIn)
 	}
 	for range 30 {
-		preview.Wheel("id:preview-image-viewport", core.Point{Y: -33}, core.Modifiers{})
+		preview.Wheel("id:preview-image-viewport", core.Point{Y: 33}, core.Modifiers{})
 	}
 	if got := preview.Find("id:preview-zoom-level").Text; got != "400%" {
 		t.Fatalf("expected zoom clamped at 400%%, got %q", got)
 	}
 	for range 40 {
-		preview.Wheel("id:preview-image-viewport", core.Point{Y: 33}, core.Modifiers{})
+		preview.Wheel("id:preview-image-viewport", core.Point{Y: -33}, core.Modifiers{})
 	}
 	if got := preview.Find("id:preview-zoom-level").Text; got != "50%" {
 		t.Fatalf("expected zoom clamped at 50%%, got %q", got)
@@ -791,8 +797,8 @@ func TestPreviewImageWheelZoomPanAndReset(t *testing.T) {
 	}
 	preview.Pan("id:preview-image-viewport", core.Point{X: 0, Y: 0}, core.Point{X: 5000, Y: 5000})
 	imgView = preview.Find("id:preview-image")
-	if imgView.Style.Transform.TranslateX > 180 || imgView.Style.Transform.TranslateY > 110 {
-		t.Fatalf("expected pan clamped within zoomed bounds (<=180, <=110), got (%v, %v)",
+	if imgView.Style.Transform.TranslateX > 200 || imgView.Style.Transform.TranslateY > 200 {
+		t.Fatalf("expected pan clamped within zoomed bounds (<=200, <=200), got (%v, %v)",
 			imgView.Style.Transform.TranslateX, imgView.Style.Transform.TranslateY)
 	}
 
@@ -838,38 +844,41 @@ func TestPreviewEnrichedMetadataSaveFileRevealAndDragFiles(t *testing.T) {
 
 		img := makeTestPNG(t, 10, 200, 30)
 		simulateImageCopy(app, img)
-		_, preview := openPreviewForLatestClip(t, app)
-
-		waitForSurfaceCondition(t, app, "image format includes PNG and 2×2", func() bool {
-			return preview.Exists("id:preview-file-format") &&
-				strings.Contains(preview.Find("id:preview-file-format").Text, "PNG") &&
-				strings.Contains(preview.Find("id:preview-file-format").Text, "2×2")
-		})
-		waitForSurfaceCondition(t, app, "image size populated", func() bool {
-			return preview.Exists("id:preview-file-size") && preview.Find("id:preview-file-size").Text != ""
-		})
-		if !preview.Exists("id:preview-file-path") || !preview.Exists("id:action-reveal-file") || !preview.Exists("id:action-save-file") {
-			t.Fatal("expected path, reveal button, and save-as button for image preview")
+		panel, preview := openPreviewForLatestClip(t, app)
+		if preview.Exists("id:preview-meta-card") {
+			t.Fatal("expected metadata card removed from preview panel")
 		}
-		imgPath := preview.Find("id:preview-file-path").Text
+
+		waitForSurfaceCondition(t, app, "detail image format includes PNG and 2×2", func() bool {
+			return panel.Exists("id:preview-file-format") &&
+				strings.Contains(panel.Find("id:preview-file-format").Text, "PNG") &&
+				strings.Contains(panel.Find("id:preview-file-format").Text, "2×2")
+		})
+		waitForSurfaceCondition(t, app, "detail image size populated", func() bool {
+			return panel.Exists("id:preview-file-size") && panel.Find("id:preview-file-size").Text != ""
+		})
+		if !panel.Exists("id:preview-file-path") || !panel.Exists("id:action-reveal-file") || !panel.Exists("id:action-save-file") {
+			t.Fatal("expected path, reveal button, and save-as button in detail pane for image")
+		}
+		imgPath := panel.Find("id:preview-file-path").Text
 
 		// Save As invokes cx.SaveFile with source Path and suggested Name.
-		preview.Press("id:action-save-file")
+		panel.Press("id:action-save-file")
 		app.Settle()
 		if len(app.Saves) != 1 || app.Saves[0].Path != imgPath {
 			t.Fatalf("Saves = %+v, want Path=%q", app.Saves, imgPath)
 		}
 
 		// Reveal invokes desktop.RevealFile.
-		preview.Press("id:action-reveal-file")
+		panel.Press("id:action-reveal-file")
 		if len(app.RevealedFiles) != 1 || app.RevealedFiles[0] != imgPath {
 			t.Fatalf("RevealedFiles = %+v, want [%q]", app.RevealedFiles, imgPath)
 		}
 
-		// DragFilesOut on image at 100% zoom carries MediaPath.
-		dragged := preview.DragFilesOut("id:preview-image", core.DragCopied)
+		// DragFilesOut on main detail image carries MediaPath.
+		dragged := panel.DragFilesOut("id:detail-media-open-preview", core.DragCopied)
 		if len(dragged) != 1 || dragged[0] != imgPath {
-			t.Fatalf("DragFilesOut(preview-image) = %v, want [%q]", dragged, imgPath)
+			t.Fatalf("DragFilesOut(detail-media-open-preview) = %v, want [%q]", dragged, imgPath)
 		}
 	})
 
@@ -900,14 +909,14 @@ func TestPreviewEnrichedMetadataSaveFileRevealAndDragFiles(t *testing.T) {
 			t.Fatalf("expected preview opened from audio detail click, got %q", got)
 		}
 
-		if got := preview.Find("id:preview-file-format").Text; got != "MP3" {
+		if got := panel.Find("id:preview-file-format").Text; got != "MP3" {
 			t.Fatalf("audio format = %q, want MP3", got)
 		}
 		// Duration metadata preloads automatically before pressing Play.
 		waitForSurfaceCondition(t, app, "audio duration metadata 1:35 preloaded before Play", func() bool {
-			return preview.Exists("id:preview-file-duration") && preview.Find("id:preview-file-duration").Text == "1:35"
+			return preview.Exists("id:preview-audio-time") && strings.HasSuffix(preview.Find("id:preview-audio-time").Text, "/ 1:35")
 		})
-		preview.Press("id:action-save-file")
+		panel.Press("id:action-save-file")
 		app.Settle()
 		if len(app.Saves) != 1 || app.Saves[0].Path != audioPath || app.Saves[0].Name != "podcast.mp3" {
 			t.Fatalf("audio Saves = %+v, want Path=%q Name=podcast.mp3", app.Saves, audioPath)
@@ -931,7 +940,7 @@ func TestPreviewEnrichedMetadataSaveFileRevealAndDragFiles(t *testing.T) {
 		}
 		panel.Press("id:detail-media-open-preview")
 		preview := app.Surface("id:preview-panel")
-		if got := preview.Find("id:preview-file-format").Text; got != "MP4" {
+		if got := panel.Find("id:preview-file-format").Text; got != "MP4" {
 			t.Fatalf("video format = %q, want MP4", got)
 		}
 		draggedVid := preview.DragFilesOut("id:preview-video", core.DragCopied)
@@ -943,10 +952,10 @@ func TestPreviewEnrichedMetadataSaveFileRevealAndDragFiles(t *testing.T) {
 		preview.Key("escape")
 		simulateFilesCopy(app, []string{filePath})
 		panel.Key("space")
-		if got := preview.Find("id:preview-file-format").Text; got != "PDF" {
+		if got := panel.Find("id:preview-file-format").Text; got != "PDF" {
 			t.Fatalf("file format = %q, want PDF", got)
 		}
-		preview.Press("id:action-save-file")
+		panel.Press("id:action-save-file")
 		app.Settle()
 		if len(app.Saves) != 1 || app.Saves[0].Path != filePath || app.Saves[0].Name != "spec.pdf" {
 			t.Fatalf("file Saves = %+v, want Path=%q Name=spec.pdf", app.Saves, filePath)
@@ -964,11 +973,11 @@ func TestPreviewEnrichedMetadataSaveFileRevealAndDragFiles(t *testing.T) {
 		}
 		app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
 		simulateFilesCopy(app, []string{emptyPath})
-		_, preview := openPreviewForLatestClip(t, app)
+		panel, _ := openPreviewForLatestClip(t, app)
 		waitForSurfaceCondition(t, app, "empty file size 0 B and save button", func() bool {
-			return preview.Exists("id:preview-file-size") &&
-				preview.Find("id:preview-file-size").Text == "0 B" &&
-				preview.Exists("id:action-save-file")
+			return panel.Exists("id:preview-file-size") &&
+				panel.Find("id:preview-file-size").Text == "0 B" &&
+				panel.Exists("id:action-save-file")
 		})
 	})
 }

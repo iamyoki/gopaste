@@ -544,26 +544,20 @@ func TestPinTogglePersistsAcrossRestartAndClearConfirmKeepsPinned(t *testing.T) 
 			t.Fatal("expected pinned clip to sort first at clip-row-0")
 		}
 
-		// Open ... menu -> Clear -> Cancel keeps both clips.
+		// Clear All moved to bottom of Settings window and clears ALL clips (including pinned).
 		panel.Press("id:more-menu-btn")
-		panel.Press("id:menu-clear")
-		if !panel.Exists("id:clear-confirm-btn") {
-			t.Fatal("expected confirm dialog after selecting Clear")
+		if panel.Exists("id:menu-clear") {
+			t.Fatal("expected menu-clear removed from ... menu")
 		}
-		panel.Press("id:clear-cancel-btn")
+		panel.Press("id:menu-settings")
+		settingsWin := app.Surface("id:settings-window")
+		settingsWin.Press("id:settings-clear-history-btn")
+		if !settingsWin.Exists("id:clear-confirm-btn") {
+			t.Fatal("expected confirm dialog after pressing Clear All History")
+		}
+		settingsWin.Press("id:clear-cancel-btn")
 		if got := panel.Find("id:clip-count").Text; got != "2 clips" {
 			t.Fatalf("after canceling clear clip-count = %q, want 2 clips", got)
-		}
-
-		// Open ... menu -> Clear -> Confirm removes only unpinned and preserves pinned.
-		panel.Press("id:more-menu-btn")
-		panel.Press("id:menu-clear")
-		panel.Press("id:clear-confirm-btn")
-		if got := panel.Find("id:clip-count").Text; got != "1 clip" {
-			t.Fatalf("after confirming clear clip-count = %q, want 1 clip", got)
-		}
-		if !panel.Exists("id:clip-row-0 >> text:older clip to pin") {
-			t.Fatal("expected pinned clip to survive clear")
 		}
 	})
 
@@ -574,8 +568,18 @@ func TestPinTogglePersistsAcrossRestartAndClearConfirmKeepsPinned(t *testing.T) 
 		if !panel.Exists("id:clip-row-0 >> text:older clip to pin") {
 			t.Fatal("expected pinned clip restored after restart")
 		}
-		if got := panel.Find("id:clip-count").Text; got != "1 clip" {
-			t.Fatalf("clip-count after restart = %q, want 1 clip", got)
+		if got := panel.Find("id:clip-count").Text; got != "2 clips" {
+			t.Fatalf("clip-count after restart = %q, want 2 clips", got)
+		}
+
+		// Confirm Clear All History removes ALL clips including pinned.
+		panel.Press("id:more-menu-btn")
+		panel.Press("id:menu-settings")
+		settingsWin := app.Surface("id:settings-window")
+		settingsWin.Press("id:settings-clear-history-btn")
+		settingsWin.Press("id:clear-confirm-btn")
+		if got := panel.Find("id:clip-count").Text; got != "0 clips" {
+			t.Fatalf("after confirming clear all clip-count = %q, want 0 clips", got)
 		}
 	})
 }

@@ -286,6 +286,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 			if ocrText != "" {
 				nodes = append(nodes, core.View{
 					Selectable: true,
+					Desktop:    core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 					Children: []core.Node{
 						core.Text{
 							TestID:     ids.text,
@@ -301,6 +302,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 			if ocrText != "" {
 				return core.View{
 					Selectable: true,
+					Desktop:    core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 					Children: []core.Node{
 						core.Text{
 							TestID:     ids.text,
@@ -323,13 +325,14 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 	var body core.Node = bodyNode
 	if hasMaxHeight {
 		body = core.Scroll{
-			Style:    core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
+			Style:    core.Style{MaxHeight: core.Pt(124), FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
 			Children: []core.Node{bodyNode},
 		}
 	}
 
 	return core.View{
 		TestID:    ids.card,
+		Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 		Style:     cardStyle,
 		StyleFunc: ui.Filled(colors.Inset),
 		Children: []core.Node{

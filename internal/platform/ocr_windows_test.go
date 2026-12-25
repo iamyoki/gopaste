@@ -165,3 +165,38 @@ func TestWindowsOCRLiveSmoke(t *testing.T) {
 	}
 	t.Logf("WinRT OCR recognized: %q", text)
 }
+
+func TestPreprocessForWinRTOCR(t *testing.T) {
+	t.Run("invalid bytes pass through unchanged", func(t *testing.T) {
+		raw := []byte("not-an-image")
+		got := preprocessForWinRTOCR(raw)
+		if !bytes.Equal(got, raw) {
+			t.Fatalf("expected invalid bytes unchanged")
+		}
+	})
+
+	t.Run("dark small PNG is inverted and upscaled 2x", func(t *testing.T) {
+		src := image.NewRGBA(image.Rect(0, 0, 10, 8))
+		for y := 0; y < 8; y++ {
+			for x := 0; x < 10; x++ {
+				src.SetRGBA(x, y, color.RGBA{R: 20, G: 20, B: 20, A: 255})
+			}
+		}
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, src); err != nil {
+			t.Fatalf("encode: %v", err)
+		}
+		out := preprocessForWinRTOCR(buf.Bytes())
+		decoded, err := png.Decode(bytes.NewReader(out))
+		if err != nil {
+			t.Fatalf("decode preprocessed PNG: %v", err)
+		}
+		if decoded.Bounds().Dx() != 20 || decoded.Bounds().Dy() != 16 {
+			t.Fatalf("size = %dx%d, want 20x16", decoded.Bounds().Dx(), decoded.Bounds().Dy())
+		}
+		r, g, b, _ := decoded.At(0, 0).RGBA()
+		if r>>8 != 235 || g>>8 != 235 || b>>8 != 235 {
+			t.Fatalf("pixel RGB = (%d,%d,%d), want (235,235,235)", r>>8, g>>8, b>>8)
+		}
+	})
+}

@@ -150,9 +150,12 @@ func TestImageCaptureDedupThumbnailWriteBackAndGC(t *testing.T) {
 		t.Fatalf("expected imgA to stay at clip-row-0 (no self-write echo)")
 	}
 
-	// Clear unpinned via tray menu removes both orphan media files.
+	// Clear all via Settings danger dialog removes both orphan media files.
 	app.ClickTray("index:0", core.MouseButtonRight)
-	app.ChoosePopup("Clear Unpinned")
+	app.ChoosePopup("Settings")
+	settingsWin := app.Surface("id:settings-window")
+	settingsWin.Press("id:settings-clear-history-btn")
+	settingsWin.Press("id:clear-confirm-btn")
 	app.Advance(100 * time.Millisecond)
 	if remaining := listMediaFiles(t, dataDir); len(remaining) != 0 {
 		t.Fatalf("expected orphan media files GC'd after clear, got %v", remaining)
@@ -221,19 +224,24 @@ func TestVideoAudioFileCaptureWriteBackAndOpenReveal(t *testing.T) {
 	}
 	panel.Press("id:clip-row-0")
 
-	// Open preview panel to exercise Open and Reveal actions for report.pdf.
-	panel.Key("space")
-	preview := app.Surface("id:preview-panel")
-	if !preview.Exists("id:action-open-file") || !preview.Exists("id:action-reveal-file") {
-		t.Fatal("expected open and reveal controls in preview panel for file clip")
-	}
-	preview.Press("id:action-open-file")
+	// Exercise Open and Reveal actions from the main detail pane for report.pdf.
+	panel.Press("id:action-open-file")
 	if len(app.OpenedFiles) != 1 || app.OpenedFiles[0].Path != filePath || app.OpenedFiles[0].Name != "report.pdf" {
 		t.Fatalf("unexpected OpenedFiles: %+v", app.OpenedFiles)
 	}
-	preview.Press("id:action-reveal-file")
+	panel.Press("id:action-reveal-file")
 	if len(app.RevealedFiles) != 1 || app.RevealedFiles[0] != filePath {
 		t.Fatalf("unexpected RevealedFiles: %+v", app.RevealedFiles)
+	}
+
+	// Open preview panel to confirm Open action stays available without metadata clutter.
+	panel.Key("space")
+	preview := app.Surface("id:preview-panel")
+	if !preview.Exists("id:action-open-file") {
+		t.Fatal("expected open control in preview panel for file clip")
+	}
+	if preview.Exists("id:preview-meta-card") {
+		t.Fatal("expected metadata card removed from preview panel")
 	}
 
 	// Write-back via Shift+Enter writes report.pdf back to ClipboardFiles.

@@ -42,8 +42,8 @@ func TestSettingsWindowSingleInstanceFromTrayAndMainPanel(t *testing.T) {
 	app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
 
 	win := openSettingsFromTray(t, app)
-	if !win.Exists("id:settings-hotkey-input") {
-		t.Fatal("expected settings window to render hotkey input")
+	if !win.Exists("id:settings-hotkey-recorder") {
+		t.Fatal("expected settings window to render hotkey recorder")
 	}
 	if got := countSettingsSurfaces(app); got != 1 {
 		t.Fatalf("expected 1 settings window surface after first open, got %d", got)
@@ -85,10 +85,10 @@ func TestSettingsHotKeyRebindConflictAndPersistence(t *testing.T) {
 		}
 		app.HotKey("alt+v")
 
-		// Attempt to rebind to a taken shortcut.
+		// Attempt to rebind to a taken shortcut via the recorder.
 		win := openSettingsFromTray(t, app)
-		replaceField(win, "id:settings-hotkey-input", "alt+x")
-		win.Press("id:settings-hotkey-apply")
+		win.Press("id:settings-hotkey-recorder")
+		win.Key("alt+x")
 		app.Settle()
 
 		if !win.Exists("id:settings-hotkey-error") {
@@ -107,9 +107,17 @@ func TestSettingsHotKeyRebindConflictAndPersistence(t *testing.T) {
 		}
 		app.HotKey("alt+v")
 
-		// Rebind to a free shortcut.
-		replaceField(win, "id:settings-hotkey-input", "Ctrl+Shift+K")
-		win.Press("id:settings-hotkey-apply")
+		// Escape cancels recording without changing active shortcut.
+		win.Press("id:settings-hotkey-recorder")
+		win.Key("escape")
+		app.Settle()
+		if strings.Contains(win.Find("id:settings-hotkey-recorder-text").Text, "Press") {
+			t.Fatal("expected escape to cancel shortcut recording")
+		}
+
+		// Rebind to a free shortcut via recorder.
+		win.Press("id:settings-hotkey-recorder")
+		win.Key("ctrl+shift+k")
 		app.Settle()
 
 		if win.Exists("id:settings-hotkey-error") {
@@ -151,76 +159,53 @@ func TestSettingsRetentionUpdateImmediatelyPrunesAndPersists(t *testing.T) {
 
 	dataDir := t.TempDir()
 
-	t.Run("update immediately prunes and rejects invalid input", func(t *testing.T) {
+	t.Run("select options prune immediately and support unlimited", func(t *testing.T) {
 		app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
 
-		for _, txt := range []string{"clip-1", "clip-2", "clip-3", "clip-4", "clip-5"} {
-			simulateCopy(app, txt)
-			app.Advance(time.Second)
+		for i := 1; i <= 55; i++ {
+			simulateCopy(app, "clip-"+string(rune('A'+(i%26)))+"-"+time.Duration(i).String())
+			app.Advance(time.Millisecond)
 		}
 
 		win := openSettingsFromTray(t, app)
 
-		// Invalid input should show an error and not alter history.
-		replaceField(win, "id:settings-max-items", "0")
-		replaceField(win, "id:settings-max-days", "7")
-		win.Press("id:settings-retention-save")
+		// Choose Max items = 50 -> immediately prunes to 50.
+		win.Press("id:settings-max-items")
+		win.Press("id:max-items-50")
 		app.Settle()
-		if !win.Exists("id:settings-retention-error") {
-			t.Fatal("expected error for non-positive max items")
-		}
 
-		app.HotKey("alt+v")
-		panel := app.Surface("id:main-panel")
-		if !panel.Exists("id:clip-row-4") {
-			t.Fatal("expected all 5 clips preserved after invalid retention save")
-		}
-
-		// Valid retention save prunes immediately.
-		replaceField(win, "id:settings-max-items", "2")
-		replaceField(win, "id:settings-max-days", "7")
-		win.Press("id:settings-retention-save")
+		// Choose Max days = 7 -> saves immediately.
+		win.Press("id:settings-max-days")
+		win.Press("id:max-days-7")
 		app.Settle()
 
 		if win.Exists("id:settings-retention-error") {
 			t.Fatalf("unexpected retention error: %q", win.Find("id:settings-retention-error").Text)
 		}
-		if !panel.Exists("id:clip-row-0 >> text:clip-5") {
-			t.Fatal("expected clip-5 at clip-row-0 after prune")
-		}
-		if !panel.Exists("id:clip-row-1 >> text:clip-4") {
-			t.Fatal("expected clip-4 at clip-row-1 after prune")
-		}
-		if panel.Exists("id:clip-row-2") {
-			t.Fatal("expected clip-row-2 pruned immediately after saving MaxItems=2")
+		app.HotKey("alt+v")
+		panel := app.Surface("id:main-panel")
+		if got := panel.Find("id:clip-count").Text; got != "50 clips" {
+			t.Fatalf("expected 50 clips after selecting max-items-50, got %q", got)
 		}
 	})
 
-	t.Run("retention limit persists across restart", func(t *testing.T) {
+	t.Run("retention limit persists across restart and unlimited keeps all", func(t *testing.T) {
 		app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
 
-		// Advance the fresh test clock past timestamps written by the prior subtest.
-		app.Advance(10 * time.Second)
-		simulateCopy(app, "clip-6")
-		app.HotKey("alt+v")
-		panel := app.Surface("id:main-panel")
-
-		if !panel.Exists("id:clip-row-0 >> text:clip-6") {
-			t.Fatal("expected clip-6 at clip-row-0")
-		}
-		if !panel.Exists("id:clip-row-1 >> text:clip-5") {
-			t.Fatal("expected clip-5 at clip-row-1")
-		}
-		if panel.Exists("id:clip-row-2") {
-			t.Fatal("expected persisted MaxItems=2 enforced after restart")
-		}
-
 		win := openSettingsFromTray(t, app)
-		if got := win.Find("id:settings-max-items").Text; got != "2" {
-			t.Fatalf("restored settings-max-items = %q, want 2", got)
+		if !win.Exists("id:settings-max-items >> text:50") {
+			t.Fatal("expected restored settings-max-items showing 50")
 		}
-		if got := win.Find("id:settings-max-days").Text; got != "7" {
-			t.Fatalf("restored settings-max-days = %q, want 7", got)
+		if !win.Exists("id:settings-max-days >> text:7 days") {
+			t.Fatal("expected restored settings-max-days showing 7 days")
+		}
+
+		// Choose Unlimited (0) -> must not error or prune.
+		win.Press("id:settings-max-items")
+		win.Press("id:max-items-0")
+		app.Settle()
+		if win.Exists("id:settings-retention-error") {
+			t.Fatalf("expected no error for Unlimited retention, got %q", win.Find("id:settings-retention-error").Text)
 		}
 	})
 }
@@ -278,15 +263,14 @@ func TestOpenSettingsPreservesUnsavedDrafts(t *testing.T) {
 
 	app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
 	win := openSettingsFromTray(t, app)
-	replaceField(win, "id:settings-hotkey-input", "ctrl+shift+p")
-	replaceField(win, "id:settings-max-items", "77")
-
-	// Reopening the already-open Settings window must NOT overwrite unsaved drafts.
-	win2 := openSettingsFromTray(t, app)
-	if got := win2.Find("id:settings-hotkey-input").Text; got != "ctrl+shift+p" {
-		t.Fatalf("hotkey draft overwritten on reopen: got %q, want ctrl+shift+p", got)
+	win.Press("id:settings-hotkey-recorder")
+	if !strings.Contains(win.Find("id:settings-hotkey-recorder-text").Text, "Press") {
+		t.Fatal("expected recorder in recording state")
 	}
-	if got := win2.Find("id:settings-max-items").Text; got != "77" {
-		t.Fatalf("max-items draft overwritten on reopen: got %q, want 77", got)
+
+	// Reopening the already-open Settings window must NOT overwrite active recording state.
+	win2 := openSettingsFromTray(t, app)
+	if !strings.Contains(win2.Find("id:settings-hotkey-recorder-text").Text, "Press") {
+		t.Fatal("expected reopening Settings to preserve active recording state")
 	}
 }

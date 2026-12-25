@@ -21,6 +21,7 @@ type ServiceOptions struct {
 	OCR       OCR
 	Syncer    Syncer
 	Policy    RetentionPolicy
+	PolicySet bool
 	Now       func() time.Time
 }
 
@@ -40,11 +41,13 @@ type Service struct {
 // NewService constructs a Service with sensible defaults for Policy and Now.
 func NewService(opts ServiceOptions) *Service {
 	policy := opts.Policy
-	if policy.MaxItems <= 0 {
-		policy.MaxItems = DefaultRetentionPolicy().MaxItems
-	}
-	if policy.MaxAge <= 0 {
-		policy.MaxAge = DefaultRetentionPolicy().MaxAge
+	if !opts.PolicySet {
+		if policy.MaxItems <= 0 {
+			policy.MaxItems = DefaultRetentionPolicy().MaxItems
+		}
+		if policy.MaxAge <= 0 {
+			policy.MaxAge = DefaultRetentionPolicy().MaxAge
+		}
 	}
 	nowFn := opts.Now
 	if nowFn == nil {
@@ -206,12 +209,12 @@ func (s *Service) currentPolicy() RetentionPolicy {
 }
 
 // UpdatePolicy replaces the active rolling retention policy and immediately
-// prunes excess non-pinned Clips.
+// prunes excess non-pinned Clips. Zero MaxItems or MaxAge means unlimited.
 func (s *Service) UpdatePolicy(ctx context.Context, policy RetentionPolicy) (int, error) {
 	if s.store == nil {
 		return 0, errors.New("clip: store is nil")
 	}
-	if policy.MaxItems <= 0 || policy.MaxAge <= 0 {
+	if policy.MaxItems < 0 || policy.MaxAge < 0 {
 		return 0, ErrInvalidRetention
 	}
 	s.mu.Lock()
@@ -247,6 +250,10 @@ type timedDeleter interface {
 
 type timedClearer interface {
 	ClearUnpinnedAt(ctx context.Context, deletedAt time.Time) (int, error)
+}
+
+type timedClearAller interface {
+	ClearAllAt(ctx context.Context, deletedAt time.Time) (int, error)
 }
 
 // Delete removes a single Clip by ID and records a deletion tombstone when
@@ -303,6 +310,54 @@ func (s *Service) Clear(ctx context.Context) (int, error) {
 		}
 	}
 	return removed, nil
+}
+
+// ClearAll deletes ALL Clips (including Pinned Clips) and records deletion tombstones.
+func (s *Service) ClearAll(ctx context.Context) (int, error) {
+	if s.store == nil {
+		return 0, errors.New("clip: store is nil")
+	}
+	now := s.now().UTC()
+	if ca, ok := s.store.(timedClearAller); ok {
+		return ca.ClearAllAt(ctx, now)
+	}
+	list, err := s.store.List(ctx, Filter{})
+	if err != nil {
+		return 0, err
+	}
+	batch := make(map[string]time.Time, len(list))
+	removed := 0
+	for _, c := range list {
+		if err := s.store.Delete(ctx, c.ID); err != nil {
+			return removed, err
+		}
+		if c.Hash != "" {
+			batch[c.Hash] = now
+		}
+		removed++
+	}
+	if len(batch) > 0 {
+		if ts, ok := s.store.(TombstoneStore); ok {
+			_ = ts.PutTombstones(ctx, batch)
+		}
+	}
+	return removed, nil
+}
+
+// Touch promotes an existing Clip by refreshing its UpdatedAt timestamp.
+func (s *Service) Touch(ctx context.Context, id string) (Clip, error) {
+	if s.store == nil {
+		return Clip{}, errors.New("clip: store is nil")
+	}
+	c, err := s.store.Get(ctx, id)
+	if err != nil {
+		return Clip{}, err
+	}
+	c.UpdatedAt = s.now()
+	if err := s.store.Save(ctx, c); err != nil {
+		return Clip{}, err
+	}
+	return c, nil
 }
 
 // UpdateOCR stores normalized OCRText for an existing Clip.

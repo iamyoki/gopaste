@@ -29,7 +29,7 @@ var (
 	// ErrInvalidHotKey indicates a global shortcut string is empty or malformed.
 	ErrInvalidHotKey = errors.New("clip: invalid global shortcut")
 	// ErrInvalidRetention indicates retention limits are not positive integers.
-	ErrInvalidRetention = errors.New("clip: retention limits must be positive")
+	ErrInvalidRetention = errors.New("clip: retention limits must be non-negative")
 	// ErrInvalidSyncRepoName indicates a custom GitHub sync repository name is invalid.
 	ErrInvalidSyncRepoName = errors.New("clip: invalid sync repository name")
 )
@@ -39,16 +39,20 @@ var (
 // and PreviewWidth/PreviewHeight store Preview Panel size in integer points (0 = default).
 // Existing JSON keys are preserved for backwards compatibility.
 type Settings struct {
-	HotKey            string  `json:"hot_key"`
-	MaxItems          int     `json:"max_items"`
-	MaxDays           int     `json:"max_days"`
-	LaunchAtLogin     bool    `json:"launch_at_login"`
-	EncryptionEnabled *bool   `json:"encryption_enabled,omitempty"`
-	SyncRepoName      string  `json:"sync_repo_name,omitempty"`
-	PanelWidth        float32 `json:"panel_width,omitempty"`
-	PanelHeight       float32 `json:"panel_height,omitempty"`
-	PreviewWidth      int     `json:"preview_width,omitempty"`
-	PreviewHeight     int     `json:"preview_height,omitempty"`
+	HotKey              string  `json:"hot_key"`
+	MaxItems            int     `json:"max_items"`
+	MaxDays             int     `json:"max_days"`
+	RetentionConfigured bool    `json:"retention_configured,omitempty"`
+	LaunchAtLogin       bool    `json:"launch_at_login"`
+	EncryptionEnabled   *bool   `json:"encryption_enabled,omitempty"`
+	SyncRepoName        string  `json:"sync_repo_name,omitempty"`
+	PanelWidth          float32 `json:"panel_width,omitempty"`
+	PanelHeight         float32 `json:"panel_height,omitempty"`
+	PanelX              float32 `json:"panel_x,omitempty"`
+	PanelY              float32 `json:"panel_y,omitempty"`
+	PanelMoved          bool    `json:"panel_moved,omitempty"`
+	PreviewWidth        int     `json:"preview_width,omitempty"`
+	PreviewHeight       int     `json:"preview_height,omitempty"`
 }
 
 // PreviewSize returns the remembered Preview Panel size clamped to minimum
@@ -125,12 +129,13 @@ type SettingsStore interface {
 func DefaultSettings(defaultHotKey string) Settings {
 	encOn := false
 	return Settings{
-		HotKey:            NormalizeHotKey(defaultHotKey),
-		MaxItems:          DefaultMaxItems,
-		MaxDays:           DefaultMaxDays,
-		LaunchAtLogin:     false,
-		EncryptionEnabled: &encOn,
-		SyncRepoName:      DefaultSyncRepoName,
+		HotKey:              NormalizeHotKey(defaultHotKey),
+		MaxItems:            DefaultMaxItems,
+		MaxDays:             DefaultMaxDays,
+		RetentionConfigured: true,
+		LaunchAtLogin:       false,
+		EncryptionEnabled:   &encOn,
+		SyncRepoName:        DefaultSyncRepoName,
 	}
 }
 
@@ -219,7 +224,10 @@ func (s Settings) Validate() error {
 	if !isValidHotKey(hk) {
 		return ErrInvalidHotKey
 	}
-	if s.MaxItems <= 0 || s.MaxDays <= 0 {
+	if s.MaxItems < 0 || s.MaxDays < 0 {
+		return ErrInvalidRetention
+	}
+	if !s.RetentionConfigured && (s.MaxItems == 0 || s.MaxDays == 0) {
 		return ErrInvalidRetention
 	}
 	if _, err := ValidateSyncRepoName(s.SyncRepoName); err != nil {
