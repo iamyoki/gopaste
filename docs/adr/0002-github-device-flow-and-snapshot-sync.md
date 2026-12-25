@@ -1,14 +1,20 @@
 # GitHub Device Flow Auth and Single-Commit Snapshot Sync
 
-GoPaste authenticates GitHub sync using OAuth Device Flow (storing tokens in `cx.Secrets()`) and syncs via the GitHub REST / Git Data API as a periodically compacted single-commit **Sync Snapshot** with optional client-side AES-256-GCM encryption. We chose this over browser-callback OAuth (which requires hosting a backend/Worker to protect `client_secret`) and over shelling out to local `git` (which requires a local `git` install and retains deleted image blobs forever in `.git` history).
+GoPaste authenticates GitHub sync using a public GitHub OAuth App with Device Flow (embedded public `ClientID`, non-expiring user token stored in `cx.Secrets()`, optional user-specified private repo name auto-created on connect) and syncs via the GitHub REST / Git Data API as a periodically compacted single-commit **Sync Snapshot** with opt-in client-side AES-256-GCM encryption (default off). We chose this over browser-callback OAuth (which requires hosting a backend/Worker to protect `client_secret`), over GitHub Apps (which add a separate web install step and 8-hour `refresh_token` rotation complexity), and over shelling out to local `git` (which requires a local `git` install and retains deleted image blobs forever in `.git` history).
 
 ## Considered Options
 
+- **GitHub App (Device Flow + fine-grained `repository_creation:write`)**: Deferred because it forces users through an extra browser install step and requires single-use `refresh_token` rotation for 8-hour tokens, hurting zero-friction personal onboarding.
 - **Browser redirect OAuth (`cx.AuthSession` + GitHub App + Cloudflare Worker)**: Rejected to avoid hosting any backend proxy and to avoid user distrust from granting permissions to a third-party hosted GitHub App.
 - **Manual Personal Access Token (PAT) entry**: Rejected as too technical for ordinary users.
 - **Local `git commit && git push`**: Rejected because it requires `git` on the user's machine and never reclaims storage when rolling retention deletes expired screenshots.
 
 ## Consequences
 
-- Zero backend infrastructure is required; the user only pastes an auto-copied 8-character code once in the browser.
-- Automatic background sync covers `Text`, `Link`, and `Image` Clips up to a per-image size cap; `Video` and `File` Clips stay local path references by default while exposing an explicit manual upload seam with pre-upload size validation.
+- Zero backend infrastructure is required; the user pastes an auto-copied 8-character code once in the browser and optionally names the private sync repo to create.
+- Because the target repository is private, client-side AES-256-GCM encryption is **off by default** and opt-in in Settings with three explicit transitions:
+  - **Plaintext → Encrypted**: saving a passphrase force-compacts the remote branch to `snapshot.enc` (and encrypted `media/*`), dropping prior plaintext blobs with an orphan single commit.
+  - **Encrypted → Plaintext**: requires user confirmation, force-compacts back to `snapshot.json`, and clears the keychain passphrase.
+  - **Forgotten passphrase**: decryption failure offers either re-entering the passphrase or a confirmed reset overwriting the remote snapshot from local **Clip History**.
+- Automatic background sync enforces a 10 s debounce, a 60 s minimum interval, and `403`/`429` `Retry-After` backoff to stay well inside GitHub secondary rate limits; manual sync bypasses the 60 s throttle with a 3 s cooldown.
+- Automatic background sync covers `Text`, `Link`, `Color`, and `Image` **Clips** up to a per-image size cap; `Video`, `Audio`, and `File` **Clips** stay local path references by default while exposing an explicit manual upload seam with pre-upload size validation.

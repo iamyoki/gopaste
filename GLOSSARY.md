@@ -17,7 +17,7 @@ GoPaste 在本地维护的、受留存上限约束的 **Clip** 集合。
 _Avoid_: 剪切板、历史列表、剪贴板仓库
 
 **Clip Kind**:
-根据捕获内容或格式为 **Clip** 标注的类别，包括 `Text`、`Link`、`Image`、`Video`、`Audio` 与 `File`。
+根据捕获内容或格式为 **Clip** 标注的类别，包括 `Text`、`Link`、`Color`、`Image`、`Video`、`Audio` 与 `File`。
 _Avoid_: 类型、分类、格式、type、category
 
 **Pinned Clip**:
@@ -33,7 +33,7 @@ _Avoid_: 隐私条目、密码记录、secret
 _Avoid_: 直接粘贴、一键粘贴、快速粘贴
 
 **Preview Panel**:
-按下空格键唤出、用于查看 **Clip** 完整内容与 **OCR Text** 的独立预览浮窗。
+通过空格键或点击媒体内容唤出、用于查看 **Clip** 完整内容与 **OCR Text** 的独立预览浮窗。
 _Avoid_: Quick Look 窗口、详情页、预览弹窗
 
 **OCR Text**:
