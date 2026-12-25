@@ -27,3 +27,11 @@ build:
   open: false
   # GoPaste targets macOS and Windows desktops.
   targets: [macos_arm64, windows_x64]
+
+windows:
+  # Also release the standalone portable executable alongside the setup installer.
+  portable: true
+
+release:
+  github: iamyoki/gopaste
+  tag_prefix: v

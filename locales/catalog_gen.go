@@ -66,6 +66,7 @@ var Parameters = map[string][]string{
 	"SettingsHotkeyTaken":       {"shortcut"},
 	"SettingsHotkeyUnsupported": {"shortcut"},
 	"SettingsDaysOption":        {"days"},
+	"SettingsVersionFooter":     {"version"},
 	"PasteErrorPrefix":          {"error_"},
 	"SyncStatusWaiting":         {"code"},
 	"SyncStatusConnected":       {"user"},
@@ -91,6 +92,7 @@ type Translation struct {
 	SettingsHotkeyTaken       func(shortcut string) string
 	SettingsHotkeyUnsupported func(shortcut string) string
 	SettingsDaysOption        func(days string) string
+	SettingsVersionFooter     func(version string) string
 	PasteErrorPrefix          func(error_ string) string
 	SyncStatusWaiting         func(code string) string
 	SyncStatusConnected       func(user string) string
@@ -532,6 +534,7 @@ func init() {
 		i18n.MessageSpec{Key: "settingsHotkeyTaken", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsHotkeyUnsupported", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsDaysOption", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsVersionFooter", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pasteErrorPrefix", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "syncStatusWaiting", Params: []i18n.Param{{Name: "code", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "syncStatusConnected", Params: []i18n.Param{{Name: "user", Kind: i18n.ParamString}}},
@@ -595,6 +598,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SettingsDaysOption != nil {
 		s.SettingsDaysOption = t.SettingsDaysOption
+	}
+	if t.SettingsVersionFooter != nil {
+		s.SettingsVersionFooter = t.SettingsVersionFooter
 	}
 	if t.PasteErrorPrefix != nil {
 		s.PasteErrorPrefix = t.PasteErrorPrefix
@@ -1501,6 +1507,51 @@ func SettingsClearConfirmDesc(cx *core.Scope) string {
 // SettingsClearConfirmDesc is the package's SettingsClearConfirmDesc in the language of msgs.
 func (msgs Messages) SettingsClearConfirmDesc() string {
 	return msgs.text(textSettingsClearConfirmDesc)
+}
+
+// SettingsVersionFooter says "GoPaste {version}"
+// in the language the app shows under cx.
+func SettingsVersionFooter(cx *core.Scope, version string) string {
+	return For(cx).SettingsVersionFooter(version)
+}
+
+// SettingsVersionFooter is the package's SettingsVersionFooter in the language of msgs.
+func (msgs Messages) SettingsVersionFooter(version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsVersionFooter(version))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsVersionFooter", version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsVersionFooter; f != nil {
+					return f(version)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsVersionFooter", version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsVersionFooter; f != nil {
+					return f(version)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "GoPaste " + msgs.arg(version)
+		case "zh-Hans":
+			return "GoPaste " + version
+		}
+	}
 }
 
 // AccessibilityDeniedBanner says "Accessibility permission is required for Auto-Paste. Content was copied."

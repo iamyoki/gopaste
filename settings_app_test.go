@@ -274,3 +274,58 @@ func TestOpenSettingsPreservesUnsavedDrafts(t *testing.T) {
 		t.Fatal("expected reopening Settings to preserve active recording state")
 	}
 }
+
+func TestSettingsFooterDisplaysAppVersion(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	cases := []struct {
+		name string
+		info core.AppInfo
+		want string
+	}{
+		{
+			name: "release build",
+			info: core.AppInfo{Version: "0.1.0", Development: false},
+			want: "GoPaste v0.1.0",
+		},
+		{
+			name: "dev build with version",
+			info: core.AppInfo{Version: "0.1.0", Development: true},
+			want: "GoPaste v0.1.0 (dev)",
+		},
+		{
+			name: "empty version fallback",
+			info: core.AppInfo{Version: "", Development: true},
+			want: "GoPaste dev",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dataDir := t.TempDir()
+			makeApp := func(cx *core.Scope) {
+				store, err := bbolt.Open(dataDir)
+				if err != nil {
+					panic(err)
+				}
+				cx.Cleanup(func() { _ = store.Close() })
+				cb := ui.NewClipboard(cx)
+				svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Now: cx.WallTime})
+				ui.NewApp(svc,
+					ui.WithClipboard(cb),
+					ui.WithSettingsStore(store),
+					ui.WithAppInfo(tc.info),
+				).Mount(cx)
+			}
+
+			app := nsgotest.StartApp(t, makeApp, desktopEnv(core.OSWindows))
+			win := openSettingsFromTray(t, app)
+			if !win.Exists("id:settings-app-version") {
+				t.Fatal("expected settings footer version label")
+			}
+			if got := win.Find("id:settings-app-version").Text; got != tc.want {
+				t.Fatalf("expected version footer %q, got %q", tc.want, got)
+			}
+		})
+	}
+}

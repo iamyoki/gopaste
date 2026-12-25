@@ -66,9 +66,17 @@ func WithOnSettings(fn func()) AppOption {
 	}
 }
 
+// WithAppInfo overrides the app identity shown in the UI (defaults to core.App()).
+func WithAppInfo(info core.AppInfo) AppOption {
+	return func(a *App) {
+		a.appInfo = info
+	}
+}
+
 // App holds GoPaste's UI state and desktop surfaces.
 type App struct {
 	svc              *clip.Service
+	appInfo          core.AppInfo
 	clipboard        *ScopeClipboard
 	paster           clip.Paster
 	ocrAdapter       clip.OCR
@@ -130,7 +138,7 @@ type App struct {
 
 // NewApp constructs the UI shell bound to svc.
 func NewApp(svc *clip.Service, opts ...AppOption) *App {
-	a := &App{svc: svc}
+	a := &App{svc: svc, appInfo: core.App()}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(a)

@@ -1,0 +1,165 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate tag & extract notes
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Validate version and extract CHANGELOG notes
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          PREV_TAG="$(git tag --sort=-v:refname 'v*.*.*' | grep -vxF "${GITHUB_REF_NAME}" | head -n 1 || true)"
+          echo "Previous tag: ${PREV_TAG:-<none>}"
+          go run ./cmd/releasecheck \
+            -tag "${GITHUB_REF_NAME}" \
+            -nsgo nsgo.yaml \
+            -changelog CHANGELOG.md \
+            -notes-out release-notes.md \
+            -prev-tag "${PREV_TAG}" \
+            -repo "${{ github.repository }}" \
+            -github-output "${GITHUB_OUTPUT}"
+          echo "----- Extracted release notes -----"
+          cat release-notes.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+
+  build:
+    name: Build (${{ matrix.target }})
+    needs: validate
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: macos_arm64
+          - os: windows-latest
+            target: windows_x64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: nsgo-dev/setup-nsgo@v1
+        with:
+          version: go.mod
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: .
+
+      - name: Check target
+        run: nsgo check -target ${{ matrix.target }}
+
+      - name: Run test suite
+        run: go test -count=1 ./...
+
+      - name: Build release package
+        run: nsgo build -release -target ${{ matrix.target }} -release-notes release-notes.md
+
+      - name: Stage macOS release artifacts
+        if: matrix.target == 'macos_arm64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-staging
+          cp dist/releases/*.dmg release-staging/
+          cp dist/releases/*.dmg.sha256 release-staging/
+          if [ -f dist/releases/install.sh ]; then
+            cp dist/releases/install.sh release-staging/
+          fi
+          ls -la release-staging/
+
+      - name: Stage Windows release artifacts
+        if: matrix.target == 'windows_x64'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path release-staging | Out-Null
+          $setup = Get-Item "dist/releases/*-setup.exe"
+          $setupSha = Get-Item "dist/releases/*-setup.exe.sha256"
+          $portable = Get-Item "dist/releases/*-windows-x64.exe"
+          $portableSha = Get-Item "dist/releases/*-windows-x64.exe.sha256"
+          Copy-Item $setup.FullName, $setupSha.FullName, $portable.FullName, $portableSha.FullName -Destination release-staging/
+          if (Test-Path "dist/releases/install.ps1") {
+            Copy-Item "dist/releases/install.ps1" -Destination release-staging/
+          }
+          Get-ChildItem release-staging/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-${{ matrix.target }}
+          path: release-staging/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [validate, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets-macos_arm64
+          path: release-assets
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets-windows_x64
+          path: release-assets
+
+      - name: List collected artifacts
+        run: ls -la release-assets/
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [ "${PRERELEASE}" = "true" ]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
+          gh release create "${TAG}" release-assets/* \
+            --title "${TAG}" \
+            --notes-file release-notes/release-notes.md \
+            "${EXTRA_ARGS[@]}"

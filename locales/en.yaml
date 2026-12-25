@@ -79,6 +79,7 @@ settingsSectionDanger: Danger Zone
 settingsClearAllButton: Clear All History
 settingsClearConfirmTitle: Clear all history?
 settingsClearConfirmDesc: Permanently deletes all Clips, including pinned ones. This cannot be undone.
+settingsVersionFooter: "GoPaste {version}"
 accessibilityDeniedBanner: Accessibility permission is required for Auto-Paste. Content was copied.
 accessibilityOpenSettings: Open Settings
 accessibilityDismiss: Dismiss

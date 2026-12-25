@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -90,6 +91,20 @@ func (w *settingsWriter) flush() {
 		}
 		_ = store.SaveSettings(context.Background(), *next)
 	}
+}
+
+func formatAppVersion(info core.AppInfo) string {
+	ver := strings.TrimSpace(info.Version)
+	if ver == "" {
+		return "dev"
+	}
+	if !strings.HasPrefix(ver, "v") {
+		ver = "v" + ver
+	}
+	if info.Development {
+		return ver + " (dev)"
+	}
+	return ver
 }
 
 // SettingsSection builds an optional additional FormSection inside the
@@ -676,6 +691,19 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 					Size:     ui.SizeSmall,
 					OnPress:  func() { st.clearConfirmOpen.Set(true) },
 				},
+			},
+		},
+	}, core.View{
+		Style: core.Style{
+			AlignItems: core.AlignCenter,
+			Margin:     core.Edges{Top: 4, Bottom: 4},
+		},
+		Children: []core.Node{
+			core.Text{
+				TestID:      "settings-app-version",
+				ContentFunc: func() string { return locales.SettingsVersionFooter(cx, formatAppVersion(a.appInfo)) },
+				Style:       core.Style{FontSize: 12},
+				StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 			},
 		},
 	})

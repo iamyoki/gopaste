@@ -79,6 +79,7 @@ settingsSectionDanger: 危险操作
 settingsClearAllButton: 清空所有记录
 settingsClearConfirmTitle: 确认清空所有记录？
 settingsClearConfirmDesc: 将永久删除全部 Clip（包括已置顶），此操作无法撤销。
+settingsVersionFooter: "GoPaste {version}"
 accessibilityDeniedBanner: 未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。
 accessibilityOpenSettings: 打开设置
 accessibilityDismiss: 关闭
