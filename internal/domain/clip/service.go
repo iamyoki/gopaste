@@ -305,13 +305,13 @@ func (s *Service) Clear(ctx context.Context) (int, error) {
 	return removed, nil
 }
 
-// UpdateOCR stores recognized OCRText for an existing Clip.
+// UpdateOCR stores normalized OCRText for an existing Clip.
 func (s *Service) UpdateOCR(ctx context.Context, id, text string) (Clip, error) {
 	c, err := s.store.Get(ctx, id)
 	if err != nil {
 		return Clip{}, err
 	}
-	c.OCRText = text
+	c.OCRText = NormalizeOCRText(text)
 	if err := s.store.Save(ctx, c); err != nil {
 		return Clip{}, err
 	}
@@ -377,7 +377,7 @@ func (s *Service) RecognizeOCRWith(ctx context.Context, id string, ocr OCR) (Cli
 	if err != nil {
 		return Clip{}, err
 	}
-	return s.UpdateOCR(ctx, id, strings.TrimSpace(text))
+	return s.UpdateOCR(ctx, id, text)
 }
 
 // SaveMerged persists a synchronized Clip record into local storage, ensuring

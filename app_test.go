@@ -411,7 +411,7 @@ func TestDynamicFilterToolbarBilingualSearchAndAutoReset(t *testing.T) {
 
 	// Bilingual kind keyword search (ZH "图片" -> image, EN "AUDIO" -> audio, OCR text -> image).
 	panel.Type("id:search-input", "图片")
-	if !panel.Exists("id:clip-row-0 >> text:invoice.png") || panel.Exists("id:clip-row-1") {
+	if !panel.Exists("id:clip-row-0 >> text:电子发票 298元") || panel.Exists("id:clip-row-1") {
 		t.Fatalf("ZH kind search '图片' failed, texts=%v", panel.Texts())
 	}
 	panel.Press("id:search-clear")
@@ -421,7 +421,7 @@ func TestDynamicFilterToolbarBilingualSearchAndAutoReset(t *testing.T) {
 	}
 	panel.Press("id:search-clear")
 	panel.Type("id:search-input", "电子发票")
-	if !panel.Exists("id:clip-row-0 >> text:invoice.png") || panel.Exists("id:clip-row-1") {
+	if !panel.Exists("id:clip-row-0 >> text:电子发票 298元") || panel.Exists("id:clip-row-1") {
 		t.Fatalf("OCR text search '电子发票' failed, texts=%v", panel.Texts())
 	}
 	panel.Press("id:search-clear")

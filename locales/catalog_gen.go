@@ -127,6 +127,7 @@ const (
 	textFilterFile
 	textActionOpenFile
 	textActionRevealFile
+	textActionSaveFile
 	textEmptyHistory
 	textNoMatches
 	textPreviewTitle
@@ -143,7 +144,12 @@ const (
 	textPreviewQuickLook
 	textPreviewMetaName
 	textPreviewMetaSize
+	textPreviewMetaFormat
+	textPreviewMetaDuration
 	textPreviewMetaPath
+	textWindowMinimize
+	textWindowMaximize
+	textWindowRestore
 	textPreviewOCRLabel
 	textOcrRecognizing
 	textOcrEmpty
@@ -270,6 +276,7 @@ var keyOfText = [numTexts]string{
 	"filterFile",
 	"actionOpenFile",
 	"actionRevealFile",
+	"actionSaveFile",
 	"emptyHistory",
 	"noMatches",
 	"previewTitle",
@@ -286,7 +293,12 @@ var keyOfText = [numTexts]string{
 	"previewQuickLook",
 	"previewMetaName",
 	"previewMetaSize",
+	"previewMetaFormat",
+	"previewMetaDuration",
 	"previewMetaPath",
+	"windowMinimize",
+	"windowMaximize",
+	"windowRestore",
 	"previewOCRLabel",
 	"ocrRecognizing",
 	"ocrEmpty",
@@ -390,31 +402,31 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteAlways on topClear UnpinnedClearSyncSettingsQuitSearch clips or kinds...AllTextLinksColorsImagesVideosAudioFilesOpenReveal in FolderCopy something to see it here.No matching clipsPreviewClose previewOpen LinkCopy LinkZoom inZoom outReset zoomPlayPauseAudio playback is unavailable on this platform.Unable to play this audio file.Quick LookNameSizePathOCR TextRecognizing text…No text recognized yet.Re-recognizeSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.Accessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismissGitHub SyncSyncs Text, Link, and Image Clips (up to 10 MiB each) as a compacted single-commit Sync Snapshot in a private repository. Tokens and passphrases stay in the OS keychain.StatusDisconnectedSyncing…RepositoryRepository namegopaste-syncRepository name may only contain letters, numbers, dots, hyphens, and underscores.Connect GitHubDisconnectSync NowConnect GitHub in Settings to enable syncSync now · Synced · Syncing… · Sync failedEncrypt Sync SnapshotOptional client-side AES-256-GCM encryption (off by default for private repos).Encryption passphraseEnter passphraseSavePassphrase saved to keychain.A passphrase is saved in the keychain.Enter an encryption passphrase or turn off encryption before syncing.Turn off encryption?Your remote Sync Snapshot will be rewritten as plaintext snapshot.json and the saved passphrase will be removed from the keychain.Turn Off EncryptionFailed to decrypt the remote Sync Snapshot. Re-enter your passphrase, or overwrite the remote snapshot with your local Clip History.Re-enter PassphraseReset Remote with Local DataOverwrite remote snapshot?This replaces the unreadable remote Sync Snapshot with your current local Clip History (encrypted with the passphrase field if non-empty, otherwise plaintext).Overwrite RemoteEncryption enabled and remote snapshot rewritten.Encryption turned off, passphrase cleared, and remote snapshot rewritten as plaintext.Remote snapshot overwritten with local Clip History.Sync Snapshot up to date.Sync repository must be private to protect Clip History.Could not decrypt Sync Snapshot. Check your encryption passphrase.GitHub authorization was denied.Device code expired. Try connecting again.GitHub OAuth Client ID is not configured (set GOPASTE_GITHUB_CLIENT_ID or build with ldflags).Upload Source FileSource file uploaded to private repository.File exceeds the 25 MiB manual upload limit.Connect GitHub in Settings before uploading source files.1 clipMoreToggle sidebarResize sidebarRestore SizeClear searchPinUnpinDeleteCopyPasteCopy textClear unpinned clips?Only unpinned clips will be removed. Pinned clips will be kept.CancelClearKindSourceTimeFileTextLinkColorImageVideoAudioFileJust now",
+var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteAlways on topClear UnpinnedClearSyncSettingsQuitSearch clips or kinds...AllTextLinksColorsImagesVideosAudioFilesOpenReveal in FolderSave AsCopy something to see it here.No matching clipsPreviewClose previewOpen LinkCopy LinkZoom inZoom outReset zoomPlayPauseAudio playback is unavailable on this platform.Unable to play this audio file.Quick LookNameSizeFormatDurationPathMinimizeMaximizeRestoreOCR TextRecognizing text…No text recognized yet.Re-recognizeSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.Accessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismissGitHub SyncSyncs Text, Link, and Image Clips (up to 10 MiB each) as a compacted single-commit Sync Snapshot in a private repository. Tokens and passphrases stay in the OS keychain.StatusDisconnectedSyncing…RepositoryRepository namegopaste-syncRepository name may only contain letters, numbers, dots, hyphens, and underscores.Connect GitHubDisconnectSync NowConnect GitHub in Settings to enable syncSync now · Synced · Syncing… · Sync failedEncrypt Sync SnapshotOptional client-side AES-256-GCM encryption (off by default for private repos).Encryption passphraseEnter passphraseSavePassphrase saved to keychain.A passphrase is saved in the keychain.Enter an encryption passphrase or turn off encryption before syncing.Turn off encryption?Your remote Sync Snapshot will be rewritten as plaintext snapshot.json and the saved passphrase will be removed from the keychain.Turn Off EncryptionFailed to decrypt the remote Sync Snapshot. Re-enter your passphrase, or overwrite the remote snapshot with your local Clip History.Re-enter PassphraseReset Remote with Local DataOverwrite remote snapshot?This replaces the unreadable remote Sync Snapshot with your current local Clip History (encrypted with the passphrase field if non-empty, otherwise plaintext).Overwrite RemoteEncryption enabled and remote snapshot rewritten.Encryption turned off, passphrase cleared, and remote snapshot rewritten as plaintext.Remote snapshot overwritten with local Clip History.Sync Snapshot up to date.Sync repository must be private to protect Clip History.Could not decrypt Sync Snapshot. Check your encryption passphrase.GitHub authorization was denied.Device code expired. Try connecting again.GitHub OAuth Client ID is not configured (set GOPASTE_GITHUB_CLIENT_ID or build with ldflags).Upload Source FileSource file uploaded to private repository.File exceeds the 25 MiB manual upload limit.Connect GitHub in Settings before uploading source files.1 clipMoreToggle sidebarResize sidebarRestore SizeClear searchPinUnpinDeleteCopyPasteCopy textClear unpinned clips?Only unpinned clips will be removed. Pinned clips will be kept.CancelClearKindSourceTimeFileTextLinkColorImageVideoAudioFileJust now",
 	[]uint16{
 		7, 17, 12, 13, 14, 5, 4, 8, 4, 24, 3, 4, 5, 6, 6, 6,
-		5, 5, 4, 16, 30, 17, 7, 13, 9, 9, 7, 8, 10, 4, 5, 47,
-		31, 10, 4, 4, 4, 8, 19, 23, 12, 8, 15, 91, 15, 26, 5, 13,
-		52, 22, 74, 9, 8, 4, 35, 54, 6, 15, 51, 72, 13, 7, 11, 169,
-		6, 12, 10, 10, 15, 12, 82, 14, 10, 8, 41, 8, 10, 14, 15, 21,
-		79, 21, 16, 4, 29, 38, 69, 20, 130, 19, 132, 19, 28, 26, 159, 16,
-		49, 86, 52, 25, 56, 66, 32, 42, 94, 18, 43, 44, 57, 6, 4, 14,
-		14, 12, 12, 3, 5, 6, 4, 5, 9, 21, 63, 6, 5, 4, 6, 4,
-		4, 4, 4, 5, 5, 5, 5, 4, 8,
+		5, 5, 4, 16, 7, 30, 17, 7, 13, 9, 9, 7, 8, 10, 4, 5,
+		47, 31, 10, 4, 4, 6, 8, 4, 8, 8, 7, 8, 19, 23, 12, 8,
+		15, 91, 15, 26, 5, 13, 52, 22, 74, 9, 8, 4, 35, 54, 6, 15,
+		51, 72, 13, 7, 11, 169, 6, 12, 10, 10, 15, 12, 82, 14, 10, 8,
+		41, 8, 10, 14, 15, 21, 79, 21, 16, 4, 29, 38, 69, 20, 130, 19,
+		132, 19, 28, 26, 159, 16, 49, 86, 52, 25, 56, 66, 32, 42, 94, 18,
+		43, 44, 57, 6, 4, 14, 14, 12, 12, 3, 5, 6, 4, 5, 9, 21,
+		63, 6, 5, 4, 6, 4, 4, 4, 4, 5, 5, 5, 5, 4, 8,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste置于顶层清空未置顶清空同步设置退出搜索内容或类别全部文本链接颜色图片视频音频文件打开在文件管理器中显示复制任意内容，这里会自动捕获。没有匹配的 Clip预览关闭预览打开链接复制链接放大缩小重置缩放播放暂停当前平台不支持音频播放。无法播放该音频文件。快速预览文件名大小路径OCR Text正在识别文字…暂未识别到文字。重新识别设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，Pinned Clip 不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭GitHub 同步将有效的 Text、Link 与 Image（单图 ≤ 10 MiB）以单提交 Sync Snapshot 形式同步至个人私有仓库，凭证与口令仅保存在系统钥匙串中。状态未连接正在同步…仓库私有仓库名gopaste-sync仓库名仅支持字母、数字、点、连字符与下划线。连接 GitHub断开连接立即同步请先在设置中连接 GitHub 以启用同步立即同步 · 已同步 · 同步中… · 同步失败加密 Sync Snapshot可选客户端 AES-256-GCM 加密（私有仓库默认关闭）。加密口令输入加密口令保存加密口令已保存到系统钥匙串。系统钥匙串中已保存加密口令。请先设置加密口令，或关闭加密开关后再同步。确认解除加密？确认后远端 Sync Snapshot 将被强推覆写为明文 snapshot.json，并清除系统钥匙串中的加密口令。确认解除无法解密远端 Sync Snapshot。请重新输入口令，或用当前本地 Clip History 覆盖重置远端快照。重新输入口令用本地数据覆写重置确认覆写远端快照？这将丢弃无法解密的远端快照，并用当前本地 Clip History 强推覆盖远端（口令框非空则使用新口令加密，为空则使用明文）。确认覆写已开启加密并强推重写远端快照。已解除加密、清除口令并重写为明文快照。已用本地 Clip History 覆盖重置远端快照。Sync Snapshot 已同步。同步仓库必须为私有仓库，以防泄露 Clip History。无法解密 Sync Snapshot，请检查加密口令。GitHub 授权已取消。验证码已过期，请重新连接。尚未配置 GitHub OAuth Client ID（请设置 GOPASTE_GITHUB_CLIENT_ID 或在构建时注入）。手动上传源文件源文件已上传至私有仓库。文件超过 25 MiB 上限，已拒绝上传。请先在设置中连接 GitHub 账号后再上传源文件。共 1 条更多切换侧边栏调整侧边栏宽度还原尺寸清除搜索置顶取消置顶删除复制粘贴复制文字清空未置顶的 Clip？将仅移除未置顶的 Clip，Pinned Clip 会保留。取消清空类别来源时间规格文本链接颜色图片视频音频文件刚刚",
+var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste置于顶层清空未置顶清空同步设置退出搜索内容或类别全部文本链接颜色图片视频音频文件打开在文件管理器中显示另存为复制任意内容，这里会自动捕获。没有匹配的 Clip预览关闭预览打开链接复制链接放大缩小重置缩放播放暂停当前平台不支持音频播放。无法播放该音频文件。快速预览文件名大小格式时长路径最小化最大化还原OCR Text正在识别文字…暂未识别到文字。重新识别设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，Pinned Clip 不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭GitHub 同步将有效的 Text、Link 与 Image（单图 ≤ 10 MiB）以单提交 Sync Snapshot 形式同步至个人私有仓库，凭证与口令仅保存在系统钥匙串中。状态未连接正在同步…仓库私有仓库名gopaste-sync仓库名仅支持字母、数字、点、连字符与下划线。连接 GitHub断开连接立即同步请先在设置中连接 GitHub 以启用同步立即同步 · 已同步 · 同步中… · 同步失败加密 Sync Snapshot可选客户端 AES-256-GCM 加密（私有仓库默认关闭）。加密口令输入加密口令保存加密口令已保存到系统钥匙串。系统钥匙串中已保存加密口令。请先设置加密口令，或关闭加密开关后再同步。确认解除加密？确认后远端 Sync Snapshot 将被强推覆写为明文 snapshot.json，并清除系统钥匙串中的加密口令。确认解除无法解密远端 Sync Snapshot。请重新输入口令，或用当前本地 Clip History 覆盖重置远端快照。重新输入口令用本地数据覆写重置确认覆写远端快照？这将丢弃无法解密的远端快照，并用当前本地 Clip History 强推覆盖远端（口令框非空则使用新口令加密，为空则使用明文）。确认覆写已开启加密并强推重写远端快照。已解除加密、清除口令并重写为明文快照。已用本地 Clip History 覆盖重置远端快照。Sync Snapshot 已同步。同步仓库必须为私有仓库，以防泄露 Clip History。无法解密 Sync Snapshot，请检查加密口令。GitHub 授权已取消。验证码已过期，请重新连接。尚未配置 GitHub OAuth Client ID（请设置 GOPASTE_GITHUB_CLIENT_ID 或在构建时注入）。手动上传源文件源文件已上传至私有仓库。文件超过 25 MiB 上限，已拒绝上传。请先在设置中连接 GitHub 账号后再上传源文件。共 1 条更多切换侧边栏调整侧边栏宽度还原尺寸清除搜索置顶取消置顶删除复制粘贴复制文字清空未置顶的 Clip？将仅移除未置顶的 Clip，Pinned Clip 会保留。取消清空类别来源时间规格文本链接颜色图片视频音频文件刚刚",
 	[]uint16{
 		7, 17, 14, 12, 15, 6, 6, 6, 6, 21, 6, 6, 6, 6, 6, 6,
-		6, 6, 6, 27, 45, 20, 6, 12, 12, 12, 6, 6, 12, 6, 6, 36,
-		30, 12, 9, 6, 6, 8, 21, 24, 12, 6, 15, 102, 15, 29, 6, 12,
-		71, 12, 74, 12, 12, 6, 33, 48, 6, 12, 51, 80, 12, 6, 13, 168,
-		6, 9, 15, 6, 15, 12, 66, 13, 12, 12, 47, 12, 13, 16, 16, 20,
-		67, 12, 18, 6, 42, 42, 63, 21, 119, 12, 118, 18, 27, 27, 164, 12,
-		45, 57, 53, 26, 64, 53, 25, 39, 100, 21, 36, 47, 62, 9, 6, 15,
-		21, 12, 12, 6, 12, 6, 6, 6, 12, 26, 56, 6, 6, 6, 6, 6,
-		6, 6, 6, 6, 6, 6, 6, 6, 6,
+		6, 6, 6, 27, 9, 45, 20, 6, 12, 12, 12, 6, 6, 12, 6, 6,
+		36, 30, 12, 9, 6, 6, 6, 6, 9, 9, 6, 8, 21, 24, 12, 6,
+		15, 102, 15, 29, 6, 12, 71, 12, 74, 12, 12, 6, 33, 48, 6, 12,
+		51, 80, 12, 6, 13, 168, 6, 9, 15, 6, 15, 12, 66, 13, 12, 12,
+		47, 12, 13, 16, 16, 20, 67, 12, 18, 6, 42, 42, 63, 21, 119, 12,
+		118, 18, 27, 27, 164, 12, 45, 57, 53, 26, 64, 53, 25, 39, 100, 21,
+		36, 47, 62, 9, 6, 15, 21, 12, 12, 6, 12, 6, 6, 6, 12, 26,
+		56, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -738,6 +750,13 @@ func ActionRevealFile(cx *core.Scope) string { return textFor(cx, textActionReve
 // ActionRevealFile is the package's ActionRevealFile in the language of msgs.
 func (msgs Messages) ActionRevealFile() string { return msgs.text(textActionRevealFile) }
 
+// ActionSaveFile says "Save As"
+// in the language the app shows under cx.
+func ActionSaveFile(cx *core.Scope) string { return textFor(cx, textActionSaveFile) }
+
+// ActionSaveFile is the package's ActionSaveFile in the language of msgs.
+func (msgs Messages) ActionSaveFile() string { return msgs.text(textActionSaveFile) }
+
 // EmptyHistory says "Copy something to see it here."
 // in the language the app shows under cx.
 func EmptyHistory(cx *core.Scope) string { return textFor(cx, textEmptyHistory) }
@@ -850,12 +869,47 @@ func PreviewMetaSize(cx *core.Scope) string { return textFor(cx, textPreviewMeta
 // PreviewMetaSize is the package's PreviewMetaSize in the language of msgs.
 func (msgs Messages) PreviewMetaSize() string { return msgs.text(textPreviewMetaSize) }
 
+// PreviewMetaFormat says "Format"
+// in the language the app shows under cx.
+func PreviewMetaFormat(cx *core.Scope) string { return textFor(cx, textPreviewMetaFormat) }
+
+// PreviewMetaFormat is the package's PreviewMetaFormat in the language of msgs.
+func (msgs Messages) PreviewMetaFormat() string { return msgs.text(textPreviewMetaFormat) }
+
+// PreviewMetaDuration says "Duration"
+// in the language the app shows under cx.
+func PreviewMetaDuration(cx *core.Scope) string { return textFor(cx, textPreviewMetaDuration) }
+
+// PreviewMetaDuration is the package's PreviewMetaDuration in the language of msgs.
+func (msgs Messages) PreviewMetaDuration() string { return msgs.text(textPreviewMetaDuration) }
+
 // PreviewMetaPath says "Path"
 // in the language the app shows under cx.
 func PreviewMetaPath(cx *core.Scope) string { return textFor(cx, textPreviewMetaPath) }
 
 // PreviewMetaPath is the package's PreviewMetaPath in the language of msgs.
 func (msgs Messages) PreviewMetaPath() string { return msgs.text(textPreviewMetaPath) }
+
+// WindowMinimize says "Minimize"
+// in the language the app shows under cx.
+func WindowMinimize(cx *core.Scope) string { return textFor(cx, textWindowMinimize) }
+
+// WindowMinimize is the package's WindowMinimize in the language of msgs.
+func (msgs Messages) WindowMinimize() string { return msgs.text(textWindowMinimize) }
+
+// WindowMaximize says "Maximize"
+// in the language the app shows under cx.
+func WindowMaximize(cx *core.Scope) string { return textFor(cx, textWindowMaximize) }
+
+// WindowMaximize is the package's WindowMaximize in the language of msgs.
+func (msgs Messages) WindowMaximize() string { return msgs.text(textWindowMaximize) }
+
+// WindowRestore says "Restore"
+// in the language the app shows under cx.
+func WindowRestore(cx *core.Scope) string { return textFor(cx, textWindowRestore) }
+
+// WindowRestore is the package's WindowRestore in the language of msgs.
+func (msgs Messages) WindowRestore() string { return msgs.text(textWindowRestore) }
 
 // PreviewOCRLabel says "OCR Text"
 // in the language the app shows under cx.

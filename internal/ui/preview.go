@@ -3,6 +3,8 @@ package ui
 import (
 	"context"
 	"fmt"
+	"math"
+	"path/filepath"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/audio"
@@ -16,12 +18,14 @@ import (
 )
 
 const (
-	imageZoomDefaultIdx = 2 // 100%
-	previewImageBaseW   = 420.0
-	previewImageBaseH   = 280.0
+	imageZoomMin      = 50
+	imageZoomMax      = 400
+	imageZoomDefault  = 100
+	previewImageBaseW = 420.0
+	previewImageBaseH = 280.0
 )
 
-var imageZoomLevels = []int{50, 75, 100, 150, 200, 300}
+var imageZoomLevels = []int{50, 75, 100, 150, 200, 300, 400}
 
 // WithQuickLookFunc overrides system Quick Look availability and invocation.
 // Headless tests use this because nsgotest does not intercept driver.ItemQuickLook.
@@ -34,7 +38,11 @@ func WithQuickLookFunc(fn func(cx *core.Scope, path string) bool) AppOption {
 type previewState struct {
 	root        *core.Scope
 	quickLookFn func(cx *core.Scope, path string) bool
-	zoomIdx     *core.Signal[int]
+	zoomPct     *core.Signal[int]
+	panX        *core.Signal[core.Points]
+	panY        *core.Signal[core.Points]
+	panStartX   core.Points
+	panStartY   core.Points
 
 	audioScope   *core.Scope
 	audioPlayer  *audio.Player
@@ -49,7 +57,9 @@ func newPreviewState(root *core.Scope, quickLookFn func(cx *core.Scope, path str
 	return &previewState{
 		root:         root,
 		quickLookFn:  quickLookFn,
-		zoomIdx:      core.NewSignal(root, imageZoomDefaultIdx),
+		zoomPct:      core.NewSignal(root, imageZoomDefault),
+		panX:         core.NewSignal[core.Points](root, 0),
+		panY:         core.NewSignal[core.Points](root, 0),
 		audioPlaying: core.NewSignal(root, false),
 		audioPos:     core.NewSignal(root, time.Duration(0)),
 		audioDur:     core.NewSignal(root, time.Duration(0)),
@@ -168,34 +178,111 @@ func (p *previewState) toggleAudio(cx *core.Scope, c clip.Clip) {
 }
 
 func (p *previewState) zoomPercent() int {
-	if p == nil || p.zoomIdx == nil {
-		return imageZoomLevels[imageZoomDefaultIdx]
+	if p == nil || p.zoomPct == nil {
+		return imageZoomDefault
 	}
-	idx := p.zoomIdx.Get()
-	if idx < 0 || idx >= len(imageZoomLevels) {
-		return imageZoomLevels[imageZoomDefaultIdx]
+	return clampZoom(p.zoomPct.Get())
+}
+
+func clampZoom(pct int) int {
+	if pct < imageZoomMin {
+		return imageZoomMin
 	}
-	return imageZoomLevels[idx]
+	if pct > imageZoomMax {
+		return imageZoomMax
+	}
+	return pct
+}
+
+func (p *previewState) setZoom(pct int) {
+	if p == nil || p.zoomPct == nil {
+		return
+	}
+	p.zoomPct.Set(clampZoom(pct))
 }
 
 func (p *previewState) stepZoom(delta int) {
-	if p == nil || p.zoomIdx == nil {
+	if p == nil || p.zoomPct == nil || delta == 0 {
 		return
 	}
-	next := p.zoomIdx.GetUntracked() + delta
-	if next < 0 {
-		next = 0
+	cur := clampZoom(p.zoomPct.GetUntracked())
+	if delta > 0 {
+		for _, lvl := range imageZoomLevels {
+			if lvl > cur {
+				p.zoomPct.Set(lvl)
+				return
+			}
+		}
+		p.zoomPct.Set(imageZoomMax)
+		return
 	}
-	if next >= len(imageZoomLevels) {
-		next = len(imageZoomLevels) - 1
+	for i := len(imageZoomLevels) - 1; i >= 0; i-- {
+		if imageZoomLevels[i] < cur {
+			p.zoomPct.Set(imageZoomLevels[i])
+			return
+		}
 	}
-	p.zoomIdx.Set(next)
+	p.zoomPct.Set(imageZoomMin)
+}
+
+func (p *previewState) zoomByWheel(deltaY float64) {
+	if p == nil || p.zoomPct == nil || deltaY == 0 {
+		return
+	}
+	mag := math.Abs(deltaY) * 0.5
+	if mag < 10 {
+		mag = 10
+	}
+	if mag > 40 {
+		mag = 40
+	}
+	step := int(math.Round(mag))
+	if deltaY > 0 {
+		step = -step
+	}
+	p.setZoom(p.zoomPct.GetUntracked() + step)
+}
+
+func (p *previewState) handlePan(ev core.PanEvent) {
+	if p == nil || p.panX == nil || p.panY == nil {
+		return
+	}
+	switch ev.Phase {
+	case core.GestureBegan:
+		p.panStartX = p.panX.GetUntracked()
+		p.panStartY = p.panY.GetUntracked()
+		p.panX.Set(p.panStartX + ev.Translation.X)
+		p.panY.Set(p.panStartY + ev.Translation.Y)
+	case core.GestureChanged, core.GestureEnded:
+		p.panX.Set(p.panStartX + ev.Translation.X)
+		p.panY.Set(p.panStartY + ev.Translation.Y)
+	}
 }
 
 func (p *previewState) resetZoom() {
-	if p != nil && p.zoomIdx != nil && p.zoomIdx.GetUntracked() != imageZoomDefaultIdx {
-		p.zoomIdx.Set(imageZoomDefaultIdx)
+	if p == nil {
+		return
 	}
+	if p.zoomPct != nil && p.zoomPct.GetUntracked() != imageZoomDefault {
+		p.zoomPct.Set(imageZoomDefault)
+	}
+	if p.panX != nil && p.panX.GetUntracked() != 0 {
+		p.panX.Set(0)
+	}
+	if p.panY != nil && p.panY.GetUntracked() != 0 {
+		p.panY.Set(0)
+	}
+	p.panStartX = 0
+	p.panStartY = 0
+}
+
+func (a *App) openPreviewPanel() {
+	if a.previewPanel == nil {
+		return
+	}
+	a.previewOpen.Set(true)
+	a.previewPanel.Show()
+	a.previewPanel.Focus()
 }
 
 func (a *App) togglePreviewPanel() {
@@ -206,9 +293,7 @@ func (a *App) togglePreviewPanel() {
 		a.closePreviewPanel()
 		return
 	}
-	a.previewOpen.Set(true)
-	a.previewPanel.Show()
-	a.previewPanel.Focus()
+	a.openPreviewPanel()
 }
 
 func (a *App) closePreviewPanel() {
@@ -254,12 +339,49 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 		}
 	})
 
+	// Remember Preview Panel size when the user resizes the window (ignoring maximized/minimized).
+	cx.Effect(func() {
+		if a.settings == nil || !a.previewOpen.Get() {
+			return
+		}
+		if desktop.Maximized(cx) || desktop.Minimized(cx) {
+			return
+		}
+		frame := desktop.Frame(cx)
+		w, h := int(math.Round(float64(frame.Width))), int(math.Round(float64(frame.Height)))
+		if w < clip.MinPreviewWidth || h < clip.MinPreviewHeight {
+			return
+		}
+		cur := a.settings.prefs.GetUntracked()
+		curW, curH := cur.PreviewSize()
+		if w == curW && h == curH {
+			return
+		}
+		stop := cx.AfterFunc(250*time.Millisecond, func() {
+			if a.settings == nil || !a.previewOpen.GetUntracked() {
+				return
+			}
+			latest := a.settings.prefs.GetUntracked()
+			lw, lh := latest.PreviewSize()
+			if w == lw && h == lh {
+				return
+			}
+			latest.PreviewWidth = w
+			latest.PreviewHeight = h
+			if err := a.persistSettings(latest); err == nil {
+				a.settings.prefs.Set(latest)
+			}
+		})
+		cx.Cleanup(func() { stop() })
+	})
+
 	type previewClipKey struct {
 		ok        bool
 		id        string
 		kind      clip.Kind
 		mediaPath string
 		filePath  string
+		fileName  string
 		text      string
 		url       string
 	}
@@ -274,37 +396,97 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 			kind:      c.Kind,
 			mediaPath: c.MediaPath,
 			filePath:  c.FilePath,
+			fileName:  c.FileName,
 			text:      c.Text,
 			url:       c.URL,
 		}
 	})
 
-	return core.View{
-		TestID: "preview-panel",
-		Style: core.Style{
-			FlexGrow: 1,
-			Padding:  core.All(16),
-			Gap:      12,
-		},
-		StyleFunc: func() core.Style {
-			return core.Style{
-				Background: colors.Background(),
-				Color:      colors.Text(),
+	header := core.View{
+		TestID:  "preview-header",
+		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+		OnPress: func(ev core.PressEvent) {
+			if ev.Clicks == 2 {
+				desktop.ToggleMaximize(cx)
 			}
 		},
+		Style: core.Style{
+			Direction:      core.Row,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifySpaceBetween,
+			Height:         core.Pt(40),
+			Padding:        core.Symmetric(0, 12),
+			Gap:            8,
+			Borders:        core.Edges{Bottom: 1},
+			FlexShrink:     core.NoShrink,
+		},
+		StyleFunc: func() core.Style {
+			return core.Style{BorderColor: colors.Line()}
+		},
 		Children: []core.Node{
-			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
-				Children: []core.Node{
-					core.Text{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				key := selectedKey.Get()
+				if !key.ok {
+					return core.Text{
 						ContentFunc: func() string { return locales.PreviewTitle(cx) },
 						Role:        core.RoleHeader,
-						Style:       ui.TypeHeading,
+						Style:       ui.TypeLabel,
+					}
+				}
+				title := previewHeaderTitle(cx, key.kind, key.fileName, key.url)
+				return hstack(core.Style{Gap: 6, FlexGrow: 1, MinWidth: core.Pt(0)},
+					core.Icon{
+						SVG:       kindIcon(key.kind)(),
+						Style:     core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: core.NoShrink},
+						StyleFunc: func() core.Style { return core.Style{Color: kindTint(cx, colors, key.kind)} },
 					},
+					core.Text{
+						TestID:   "preview-header-title",
+						Content:  title,
+						MaxLines: 1,
+						Role:     core.RoleHeader,
+						Style:    ui.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
+					},
+				)
+			}),
+			core.View{
+				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+				Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
+				Children: []core.Node{
+					ui.IconButton{
+						TestID:    "preview-minimize",
+						Icon:      lucide.Minus,
+						LabelFunc: func() string { return locales.WindowMinimize(cx) },
+						Tooltip:   func() string { return locales.WindowMinimize(cx) },
+						Variant:   ui.IconButtonGhost,
+						Size:      26,
+						IconSize:  13,
+						OnPress:   func() { desktop.MinimizeWindow(cx) },
+					},
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						maxed := desktop.Maximized(cx)
+						ic := lucide.Square
+						labelFn := locales.WindowMaximize
+						if maxed {
+							ic = lucide.Copy
+							labelFn = locales.WindowRestore
+						}
+						return ui.IconButton{
+							TestID:    "preview-maximize",
+							Icon:      ic,
+							LabelFunc: func() string { return labelFn(cx) },
+							Tooltip:   func() string { return labelFn(cx) },
+							Variant:   ui.IconButtonGhost,
+							Size:      26,
+							IconSize:  12,
+							OnPress:   func() { desktop.ToggleMaximize(cx) },
+						}
+					}),
 					ui.IconButton{
 						TestID:    "preview-close",
 						Icon:      lucide.X,
 						LabelFunc: func() string { return locales.PreviewClose(cx) },
+						Tooltip:   func() string { return locales.PreviewClose(cx) },
 						Variant:   ui.IconButtonGhost,
 						Size:      26,
 						IconSize:  14,
@@ -312,25 +494,64 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 					},
 				},
 			},
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				key := selectedKey.Get()
-				if !key.ok {
-					return core.Text{
-						ContentFunc: func() string { return locales.EmptyHistory(cx) },
-						Style:       ui.TypeBody,
-					}
-				}
-				c, ok := a.SelectedClip()
-				if !ok || c.ID != key.id {
-					return core.Text{
-						ContentFunc: func() string { return locales.EmptyHistory(cx) },
-						Style:       ui.TypeBody,
-					}
-				}
-				return a.previewContentNode(cx, c)
-			}),
 		},
 	}
+
+	return core.View{
+		TestID: "preview-panel",
+		Style: core.Style{
+			FlexGrow: 1,
+			MinWidth: core.Pt(0),
+		},
+		StyleFunc: func() core.Style {
+			return core.Style{
+				Color: colors.Text(),
+			}
+		},
+		Children: []core.Node{
+			header,
+			core.View{
+				Style: core.Style{
+					FlexGrow:  1,
+					MinHeight: core.Pt(0),
+					Padding:   core.All(16),
+					Gap:       12,
+				},
+				Children: []core.Node{
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						key := selectedKey.Get()
+						if !key.ok {
+							return core.Text{
+								ContentFunc: func() string { return locales.EmptyHistory(cx) },
+								Style:       ui.TypeBody,
+							}
+						}
+						c, ok := a.SelectedClip()
+						if !ok || c.ID != key.id {
+							return core.Text{
+								ContentFunc: func() string { return locales.EmptyHistory(cx) },
+								Style:       ui.TypeBody,
+							}
+						}
+						return a.previewContentNode(cx, c)
+					}),
+				},
+			},
+		},
+	}
+}
+
+func previewHeaderTitle(cx *core.Scope, kind clip.Kind, fileName, rawURL string) string {
+	if fileName != "" {
+		return fileName
+	}
+	if kind == clip.KindLink && rawURL != "" {
+		return rawURL
+	}
+	if badge := kindBadgeLabel(cx, kind); badge != "" {
+		return badge
+	}
+	return locales.PreviewTitle(cx)
 }
 
 func (a *App) copyTextDirect(cx *core.Scope, text string) {
@@ -481,7 +702,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 				Variant:   ui.IconButtonGhost,
 				Size:      26,
 				IconSize:  14,
-				Disabled:  func() bool { return a.preview.zoomIdx.Get() <= 0 },
+				Disabled:  func() bool { return a.preview.zoomPercent() <= imageZoomMin },
 				OnPress:   func() { a.preview.stepZoom(-1) },
 			},
 			core.Text{
@@ -497,7 +718,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 				Variant:   ui.IconButtonGhost,
 				Size:      26,
 				IconSize:  14,
-				Disabled:  func() bool { return a.preview.zoomIdx.Get() >= len(imageZoomLevels)-1 },
+				Disabled:  func() bool { return a.preview.zoomPercent() >= imageZoomMax },
 				OnPress:   func() { a.preview.stepZoom(1) },
 			},
 			ui.Button{
@@ -510,16 +731,35 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 		},
 	}
 
-	viewport := core.Scroll{
-		Style:         ui.FillRest.Merge(core.Style{CornerRadius: 8}),
+	imgPath := clipFilePath(c)
+	dragProps := core.DesktopViewProps{}
+	if imgPath != "" && filepath.IsAbs(imgPath) {
+		dragProps = core.DesktopViewProps{
+			DragFiles: func() []string {
+				if a.preview.zoomPercent() > imageZoomDefault {
+					return nil
+				}
+				if a.media != nil && a.media.isPathMissing(imgPath) {
+					return nil
+				}
+				return []string{imgPath}
+			},
+			OnDragFilesEnd: func(core.DragOperation) {},
+		}
+	}
+
+	viewport := core.View{
+		TestID:        "preview-image-viewport",
+		Style:         ui.FillRest.Merge(core.Style{CornerRadius: 8, Overflow: core.Hidden, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(8), MinHeight: core.Pt(180)}),
 		StyleFunc:     func() core.Style { return core.Style{Background: colors.Inset()} },
-		MinZoomScale:  0.5,
-		MaxZoomScale:  3.0,
-		CenterContent: true,
-		ZoomScaleFunc: func() float32 { return float32(a.preview.zoomPercent()) / 100.0 },
+		PanActivation: core.PanActivation{ActiveOffsetX: 1, ActiveOffsetY: 1},
+		OnWheel: func(ev core.WheelEvent) {
+			a.preview.zoomByWheel(float64(ev.Delta.Y))
+		},
+		OnPan: a.preview.handlePan,
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(8)},
+				Desktop: dragProps,
 				Children: []core.Node{
 					core.Image{
 						TestID:     "preview-image",
@@ -530,6 +770,10 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 							return core.Style{
 								Width:  core.Pt(core.Points(previewImageBaseW * scale)),
 								Height: core.Pt(core.Points(previewImageBaseH * scale)),
+								Transform: core.Transform{
+									TranslateX: a.preview.panX.Get(),
+									TranslateY: a.preview.panY.Get(),
+								},
 							}
 						},
 					},
@@ -542,6 +786,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 	if ocrCard := a.previewOCRCard(cx, c); ocrCard != nil {
 		children = append(children, ocrCard)
 	}
+	children = append(children, a.previewMetaCard(cx, c))
 	return core.View{
 		Style:    ui.FillRest.Merge(core.Style{Gap: 10}),
 		Children: children,
@@ -563,25 +808,33 @@ func (a *App) previewOCRCard(cx *core.Scope, c clip.Clip) core.Node {
 func (a *App) previewVideoNode(cx *core.Scope, c clip.Clip) core.Node {
 	colors := ui.ColorsOf(cx)
 	children := []core.Node{
-		core.Video{
-			TestID:     "preview-video",
-			Source:     c.FilePath,
-			Paused:     true,
-			Controls:   true,
-			ResizeMode: core.Contain,
-			Style: core.Style{
-				Width:        core.Pct(100),
-				Height:       core.Pt(240),
-				CornerRadius: 8,
-			},
-			StyleFunc: func() core.Style {
-				return core.Style{Background: colors.Inset()}
+		core.View{
+			Desktop: a.media.dragFilesProps(c),
+			Children: []core.Node{
+				core.Video{
+					TestID:     "preview-video",
+					Source:     c.FilePath,
+					Paused:     true,
+					Controls:   true,
+					ResizeMode: core.Contain,
+					Style: core.Style{
+						Width:        core.Pct(100),
+						Height:       core.Pt(240),
+						CornerRadius: 8,
+					},
+					StyleFunc: func() core.Style {
+						return core.Style{Background: colors.Inset()}
+					},
+				},
 			},
 		},
-		previewMetaCard(cx, c),
+		a.previewMetaCard(cx, c),
 	}
-	if actions := mediaActionsNode(cx, c); actions != nil {
-		children = append(children, actions)
+	if openBtn := previewOpenActionNode(cx, c); openBtn != nil {
+		children = append(children, core.View{
+			Style:    core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter},
+			Children: []core.Node{openBtn},
+		})
 	}
 	if upload := a.uploadSourceFileNode(cx, c); upload != nil {
 		children = append(children, upload)
@@ -596,6 +849,8 @@ func (a *App) previewAudioNode(cx *core.Scope, c clip.Clip) core.Node {
 	colors := ui.ColorsOf(cx)
 
 	playerCard := core.View{
+		TestID:  "preview-audio-card",
+		Desktop: a.media.dragFilesProps(c),
 		Style: core.Style{
 			Padding:      core.All(14),
 			CornerRadius: 8,
@@ -662,9 +917,12 @@ func (a *App) previewAudioNode(cx *core.Scope, c clip.Clip) core.Node {
 		},
 	}
 
-	children := []core.Node{playerCard, previewMetaCard(cx, c)}
-	if actions := mediaActionsNode(cx, c); actions != nil {
-		children = append(children, actions)
+	children := []core.Node{playerCard, a.previewMetaCard(cx, c)}
+	if openBtn := previewOpenActionNode(cx, c); openBtn != nil {
+		children = append(children, core.View{
+			Style:    core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter},
+			Children: []core.Node{openBtn},
+		})
 	}
 	if upload := a.uploadSourceFileNode(cx, c); upload != nil {
 		children = append(children, upload)
@@ -694,11 +952,15 @@ func (a *App) quickLookFile(cx *core.Scope, path string) bool {
 
 func (a *App) previewFileNode(cx *core.Scope, c clip.Clip) core.Node {
 	children := []core.Node{
-		previewMetaCard(cx, c),
+		core.View{
+			TestID:   "preview-file-card",
+			Desktop:  a.media.dragFilesProps(c),
+			Children: []core.Node{a.previewMetaCard(cx, c)},
+		},
 	}
 	actionRowChildren := make([]core.Node, 0, 2)
-	if actions := mediaActionsNode(cx, c); actions != nil {
-		actionRowChildren = append(actionRowChildren, actions)
+	if openBtn := previewOpenActionNode(cx, c); openBtn != nil {
+		actionRowChildren = append(actionRowChildren, openBtn)
 	}
 	if c.FilePath != "" && a.canQuickLook(cx) {
 		path := c.FilePath
@@ -728,59 +990,131 @@ func (a *App) previewFileNode(cx *core.Scope, c clip.Clip) core.Node {
 	}
 }
 
-func previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
+func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 	colors := ui.ColorsOf(cx)
-	rows := make([]core.Node, 0, 3)
-	addRow := func(labelFn func(*core.Scope) string, value, testID string, selectable bool) {
-		if value == "" {
-			return
-		}
-		var borders core.Edges
-		if len(rows) > 0 {
-			borders = core.Edges{Top: 1}
-		}
-		sel := core.SelectableAuto
-		if selectable {
-			sel = core.SelectableOn
-		}
-		rows = append(rows, core.View{
-			Style: core.Style{
-				Direction: core.Row,
-				Gap:       10,
-				Padding:   core.Symmetric(6, 0),
-				Borders:   borders,
-			},
-			StyleFunc: func() core.Style {
-				return core.Style{BorderColor: colors.Line()}
-			},
-			Children: []core.Node{
-				core.Text{
-					ContentFunc: func() string { return labelFn(cx) },
-					Style:       core.Style{FontSize: 12, Width: core.Pt(56), FlexShrink: core.NoShrink},
-					StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
-				},
-				core.Text{
-					TestID:     testID,
-					Content:    value,
-					Selectable: sel,
-					Style:      core.Style{FontSize: 12, FlexGrow: 1, MinWidth: core.Pt(0)},
-				},
-			},
-		})
-	}
-	addRow(locales.PreviewMetaName, c.FileName, "preview-file-name", true)
-	addRow(locales.PreviewMetaSize, formatFileSize(c.FileSize), "preview-file-size", false)
-	addRow(locales.PreviewMetaPath, c.FilePath, "preview-file-path", true)
-
+	filePath := clipFilePath(c)
 	return core.View{
+		TestID: "preview-meta-card",
 		Style: core.Style{
 			Padding:      core.Symmetric(6, 12),
 			CornerRadius: 8,
+			FlexShrink:   core.NoShrink,
 		},
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Inset()}
 		},
-		Children: rows,
+		Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				rows := make([]core.Node, 0, 5)
+				addRow := func(labelFn func(*core.Scope) string, value, testID string, selectable bool, trailing core.Node) {
+					if value == "" {
+						return
+					}
+					var borders core.Edges
+					if len(rows) > 0 {
+						borders = core.Edges{Top: 1}
+					}
+					sel := core.SelectableAuto
+					if selectable {
+						sel = core.SelectableOn
+					}
+					rowChildren := []core.Node{
+						core.Text{
+							ContentFunc: func() string { return labelFn(cx) },
+							Style:       core.Style{FontSize: 12, Width: core.Pt(56), FlexShrink: core.NoShrink},
+							StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+						},
+						core.Text{
+							TestID:     testID,
+							Content:    value,
+							Selectable: sel,
+							Style:      core.Style{FontSize: 12, FlexGrow: 1, MinWidth: core.Pt(0)},
+						},
+					}
+					if trailing != nil {
+						rowChildren = append(rowChildren, trailing)
+					}
+					rows = append(rows, core.View{
+						Style: core.Style{
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Gap:        10,
+							Padding:    core.Symmetric(5, 0),
+							Borders:    borders,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{BorderColor: colors.Line()}
+						},
+						Children: rowChildren,
+					})
+				}
+
+				addRow(locales.PreviewMetaName, c.FileName, "preview-file-name", true, nil)
+
+				sizeBytes := a.media.fileSize(filePath, c.FileSize)
+				var saveBtn core.Node
+				if filePath != "" {
+					cc := c
+					saveBtn = ui.IconButton{
+						TestID:    "action-save-file",
+						Icon:      lucide.Download,
+						LabelFunc: func() string { return locales.ActionSaveFile(cx) },
+						Tooltip:   func() string { return locales.ActionSaveFile(cx) },
+						Variant:   ui.IconButtonGhost,
+						Size:      22,
+						IconSize:  13,
+						OnPress:   func() { saveClipFile(cx, cc) },
+					}
+				}
+				addRow(locales.PreviewMetaSize, formatFileSize(sizeBytes), "preview-file-size", false, saveBtn)
+
+				formatLabel := mediaFormatInfo(c)
+				if c.Kind == clip.KindImage && filePath != "" {
+					if w, h, ok := a.media.imageDims(filePath); ok {
+						if formatLabel != "" {
+							formatLabel = fmt.Sprintf("%s · %d×%d", formatLabel, w, h)
+						} else {
+							formatLabel = fmt.Sprintf("%d×%d", w, h)
+						}
+					}
+				}
+				addRow(locales.PreviewMetaFormat, formatLabel, "preview-file-format", false, nil)
+
+				var dur time.Duration
+				switch c.Kind {
+				case clip.KindVideo:
+					dur = a.media.videoDuration(c.FilePath)
+				case clip.KindAudio:
+					if a.preview != nil {
+						d := a.preview.audioDur.Get()
+						if a.preview.audioClipID == c.ID {
+							dur = d
+						}
+					}
+				}
+				if dur > 0 {
+					addRow(locales.PreviewMetaDuration, formatPlaybackDuration(dur), "preview-file-duration", false, nil)
+				}
+
+				var revealBtn core.Node
+				if filePath != "" {
+					revealPath := filePath
+					revealBtn = ui.IconButton{
+						TestID:    "action-reveal-file",
+						Icon:      lucide.FolderOpen,
+						LabelFunc: func() string { return locales.ActionRevealFile(cx) },
+						Tooltip:   func() string { return locales.ActionRevealFile(cx) },
+						Variant:   ui.IconButtonGhost,
+						Size:      22,
+						IconSize:  13,
+						OnPress:   func() { desktop.RevealFile(cx, revealPath, func(error) {}) },
+					}
+				}
+				addRow(locales.PreviewMetaPath, filePath, "preview-file-path", true, revealBtn)
+
+				return core.View{Children: rows}
+			}),
+		},
 	}
 }
 

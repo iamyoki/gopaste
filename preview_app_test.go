@@ -536,3 +536,404 @@ func TestMainPanelEscapeClosesPreviewFirstAndLongOCRBounded(t *testing.T) {
 		t.Fatal("expected main panel to stay visible when closing preview")
 	}
 }
+
+func TestImageRowAndOCRCardNormalization(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	dataDir := t.TempDir()
+	store, err := bbolt.Open(dataDir)
+	if err != nil {
+		t.Fatalf("bbolt.Open: %v", err)
+	}
+	imgNoOCR := makeTestPNG(t, 10, 10, 200)
+	imgWithOCR := makeTestPNG(t, 200, 10, 10)
+	hashNoOCR := clip.ComputeHash(clip.KindImage, imgNoOCR)
+	hashWithOCR := clip.ComputeHash(clip.KindImage, imgWithOCR)
+	pathNoOCR, err := store.SaveMedia(hashNoOCR, imgNoOCR)
+	if err != nil {
+		_ = store.Close()
+		t.Fatalf("SaveMedia noOCR: %v", err)
+	}
+	pathWithOCR, err := store.SaveMedia(hashWithOCR, imgWithOCR)
+	if err != nil {
+		_ = store.Close()
+		t.Fatalf("SaveMedia withOCR: %v", err)
+	}
+	now := time.Now().UTC()
+	if err := store.Save(context.Background(), clip.Clip{
+		ID:        "img-no-ocr",
+		Kind:      clip.KindImage,
+		Hash:      hashNoOCR,
+		MediaPath: pathNoOCR,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}); err != nil {
+		_ = store.Close()
+		t.Fatalf("store.Save noOCR: %v", err)
+	}
+	const rawOCR = "Link 4 弓 中 前 。 Goog le"
+	const wantOCR = "Link 4 弓中前。Goog le"
+	if err := store.Save(context.Background(), clip.Clip{
+		ID:        "img-cjk-ocr",
+		Kind:      clip.KindImage,
+		Hash:      hashWithOCR,
+		MediaPath: pathWithOCR,
+		OCRText:   rawOCR,
+		CreatedAt: now.Add(-time.Minute),
+		UpdatedAt: now.Add(-time.Minute),
+	}); err != nil {
+		_ = store.Close()
+		t.Fatalf("store.Save withOCR: %v", err)
+	}
+	_ = store.Close()
+
+	app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+
+	// Row 0 has no OCR: thumbnail only, must NOT render "image" text.
+	if !panel.Exists("id:clip-thumb-0") {
+		t.Fatal("expected thumbnail rendered for image row without OCR")
+	}
+	if panel.Exists("id:clip-row-0 >> text:image") {
+		t.Fatalf("expected image row without OCR to omit 'image' placeholder text, got %+v", panel.Find("id:clip-row-0"))
+	}
+
+	// Row 1 has pre-existing uncleaned CJK OCR text: row, detail card, and preview card all show normalized text.
+	if !panel.Exists("id:clip-row-1 >> text:" + wantOCR) {
+		t.Fatalf("expected clip-row-1 to display normalized OCR %q, texts=%v", wantOCR, panel.Texts())
+	}
+	panel.Press("id:clip-row-1")
+	if got := panel.Find("id:detail-ocr-text").Text; got != wantOCR {
+		t.Fatalf("detail-ocr-text = %q, want %q", got, wantOCR)
+	}
+	// Copy OCR copies normalized text too.
+	app.Clipboard = "sentinel"
+	panel.Press("id:copy-ocr-btn")
+	if app.Clipboard != wantOCR {
+		t.Fatalf("after copy-ocr-btn clipboard = %q, want %q", app.Clipboard, wantOCR)
+	}
+
+	panel.Key("space")
+	preview := app.Surface("id:preview-panel")
+	if got := preview.Find("id:preview-ocr-text").Text; got != wantOCR {
+		t.Fatalf("preview-ocr-text = %q, want %q", got, wantOCR)
+	}
+}
+
+func TestPreviewWindowUpgradeChromeReuseSizeMemoryAndDetailClick(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	dataDir := t.TempDir()
+	// Pre-seed remembered preview size in bbolt settings preserving other fields.
+	store, err := bbolt.Open(dataDir)
+	if err != nil {
+		t.Fatalf("bbolt.Open: %v", err)
+	}
+	prefs := clip.DefaultSettings("alt+v")
+	prefs.PreviewWidth = 960
+	prefs.PreviewHeight = 700
+	if err := store.SaveSettings(context.Background(), prefs); err != nil {
+		_ = store.Close()
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	_ = store.Close()
+
+	// First verify default config (880x620, TitleBarHidden, WindowMaterialPopover, min 520x400).
+	defaultApp := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
+	defaultPreview := defaultApp.Surface("id:preview-panel")
+	cfg := defaultPreview.Config()
+	if cfg.Kind != nsgotest.SurfaceWindow {
+		t.Fatalf("expected preview surface kind window, got %q", cfg.Kind)
+	}
+	if cfg.Width != clip.DefaultPreviewWidth || cfg.Height != clip.DefaultPreviewHeight {
+		t.Fatalf("default preview size = %vx%v, want %dx%d", cfg.Width, cfg.Height, clip.DefaultPreviewWidth, clip.DefaultPreviewHeight)
+	}
+	if cfg.TitleBar != core.TitleBarHidden {
+		t.Fatalf("expected TitleBarHidden, got %v", cfg.TitleBar)
+	}
+	if cfg.Material != core.WindowMaterialPopover {
+		t.Fatalf("expected WindowMaterialPopover, got %v", cfg.Material)
+	}
+	if !cfg.Hidden {
+		t.Fatal("expected preview window initially hidden")
+	}
+	if cfg.Constraints.MinWidth != clip.MinPreviewWidth || cfg.Constraints.MinHeight != clip.MinPreviewHeight {
+		t.Fatalf("preview min constraints = %vx%v, want %dx%d",
+			cfg.Constraints.MinWidth, cfg.Constraints.MinHeight, clip.MinPreviewWidth, clip.MinPreviewHeight)
+	}
+
+	// Verify remembered size is restored on startup.
+	app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
+	preview := app.Surface("id:preview-panel")
+	rcfg := preview.Config()
+	if rcfg.Width != 960 || rcfg.Height != 700 {
+		t.Fatalf("restored preview size = %vx%v, want 960x700", rcfg.Width, rcfg.Height)
+	}
+
+	// Seed an image clip and click detail-media-open-preview to open Preview Panel.
+	img := makeTestPNG(t, 40, 120, 200)
+	simulateImageCopy(app, img)
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+	if !panel.Exists("id:detail-media-open-preview") {
+		t.Fatal("expected clickable detail-media-open-preview container for image clip")
+	}
+	panel.Press("id:detail-media-open-preview")
+	if got := lastWindowAction(preview.Window()); got != nsgotest.WindowShow && got != nsgotest.WindowOrderFront {
+		t.Fatalf("expected preview window shown after clicking detail media, got %q", got)
+	}
+
+	// Custom header has minimize, maximize, close controls; double-click toggles maximize.
+	if !preview.Exists("id:preview-header") ||
+		!preview.Exists("id:preview-minimize") ||
+		!preview.Exists("id:preview-maximize") ||
+		!preview.Exists("id:preview-close") {
+		t.Fatal("expected custom preview header with minimize, maximize, and close buttons")
+	}
+
+	beforeMax := len(preview.Window())
+	preview.Press("id:preview-header")
+	preview.Press("id:preview-header")
+	reqs := preview.Window()[beforeMax:]
+	foundToggle := false
+	for _, r := range reqs {
+		if r.Action == nsgotest.WindowToggleMaximize {
+			foundToggle = true
+			break
+		}
+	}
+	if !foundToggle {
+		t.Fatalf("expected double-clicking preview-header to maximize/toggle, got %+v", reqs)
+	}
+
+	// Minimize button sends minimize request.
+	beforeMin := len(preview.Window())
+	preview.Press("id:preview-minimize")
+	minReqs := preview.Window()[beforeMin:]
+	foundMin := false
+	for _, r := range minReqs {
+		if r.Action == nsgotest.WindowMinimize {
+			foundMin = true
+			break
+		}
+	}
+	if !foundMin {
+		t.Fatalf("expected preview-minimize to minimize window, got %+v", minReqs)
+	}
+
+	// Native window close cancels destruction and hides instead (single-instance reuse).
+	if closed := preview.Close(); closed {
+		t.Fatal("expected OnClosing to cancel destruction and hide preview window")
+	}
+	if got := lastWindowAction(preview.Window()); got != nsgotest.WindowHide {
+		t.Fatalf("expected preview window hidden after canceled close, got %q", got)
+	}
+	// Re-open via Space confirms the same window instance is reused.
+	panel.Key("down")
+	panel.Key("space")
+	if got := lastWindowAction(preview.Window()); got != nsgotest.WindowShow && got != nsgotest.WindowOrderFront {
+		t.Fatalf("expected preview window reused and shown again, got %q", got)
+	}
+}
+
+func TestPreviewImageWheelZoomPanAndReset(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
+	simulateImageCopy(app, makeTestPNG(t, 40, 120, 200))
+	_, preview := openPreviewForLatestClip(t, app)
+
+	if !preview.Exists("id:preview-image-viewport") {
+		t.Fatal("expected preview-image-viewport for wheel zoom and drag pan")
+	}
+	// Wheel up (negative Delta.Y) zooms in; wheel down zooms out; clamped to 50%..400%.
+	preview.Wheel("id:preview-image-viewport", core.Point{Y: -33}, core.Modifiers{})
+	zoomedIn := preview.Find("id:preview-zoom-level").Text
+	if zoomedIn == "100%" || zoomedIn == "50%" {
+		t.Fatalf("expected wheel up to zoom in above 100%%, got %q", zoomedIn)
+	}
+	for range 30 {
+		preview.Wheel("id:preview-image-viewport", core.Point{Y: -33}, core.Modifiers{})
+	}
+	if got := preview.Find("id:preview-zoom-level").Text; got != "400%" {
+		t.Fatalf("expected zoom clamped at 400%%, got %q", got)
+	}
+	for range 40 {
+		preview.Wheel("id:preview-image-viewport", core.Point{Y: 33}, core.Modifiers{})
+	}
+	if got := preview.Find("id:preview-zoom-level").Text; got != "50%" {
+		t.Fatalf("expected zoom clamped at 50%%, got %q", got)
+	}
+
+	// Zoom in and pan image; transform translates accordingly.
+	preview.Press("id:preview-zoom-reset")
+	preview.Press("id:preview-zoom-in")
+	preview.Pan("id:preview-image-viewport", core.Point{X: 25, Y: 15}, core.Point{X: 60, Y: 40})
+	imgView := preview.Find("id:preview-image")
+	if imgView.Style.Transform.TranslateX != 60 || imgView.Style.Transform.TranslateY != 40 {
+		t.Fatalf("expected preview-image translated to (60, 40), got (%v, %v)",
+			imgView.Style.Transform.TranslateX, imgView.Style.Transform.TranslateY)
+	}
+
+	// Reset button resets both zoom level (100%) and pan offset (0, 0).
+	preview.Press("id:preview-zoom-reset")
+	if got := preview.Find("id:preview-zoom-level").Text; got != "100%" {
+		t.Fatalf("after reset zoom = %q, want 100%%", got)
+	}
+	imgView = preview.Find("id:preview-image")
+	if imgView.Style.Transform.TranslateX != 0 || imgView.Style.Transform.TranslateY != 0 {
+		t.Fatalf("after reset expected translation (0, 0), got (%v, %v)",
+			imgView.Style.Transform.TranslateX, imgView.Style.Transform.TranslateY)
+	}
+}
+
+func TestPreviewEnrichedMetadataSaveFileRevealAndDragFiles(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	srcDir := t.TempDir()
+	videoPath := filepath.Join(srcDir, "demo.mp4")
+	audioPath := filepath.Join(srcDir, "podcast.mp3")
+	filePath := filepath.Join(srcDir, "spec.pdf")
+	for _, tc := range []struct {
+		path string
+		size int
+	}{
+		{videoPath, 2048},
+		{audioPath, 1536},
+		{filePath, 4096},
+	} {
+		if err := os.WriteFile(tc.path, make([]byte, tc.size), 0o600); err != nil {
+			t.Fatalf("write %s: %v", tc.path, err)
+		}
+	}
+
+	t.Run("image shows format with WxH, size with save-as, path with reveal, and drags out", func(t *testing.T) {
+		dataDir := t.TempDir()
+		app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
+		destPath := filepath.Join(t.TempDir(), "exported.png")
+		app.SaveFile = func(r nsgotest.FileSave) string {
+			return destPath
+		}
+
+		img := makeTestPNG(t, 10, 200, 30)
+		simulateImageCopy(app, img)
+		_, preview := openPreviewForLatestClip(t, app)
+
+		waitForSurfaceCondition(t, app, "image format includes PNG and 2×2", func() bool {
+			return preview.Exists("id:preview-file-format") &&
+				strings.Contains(preview.Find("id:preview-file-format").Text, "PNG") &&
+				strings.Contains(preview.Find("id:preview-file-format").Text, "2×2")
+		})
+		waitForSurfaceCondition(t, app, "image size populated", func() bool {
+			return preview.Exists("id:preview-file-size") && preview.Find("id:preview-file-size").Text != ""
+		})
+		if !preview.Exists("id:preview-file-path") || !preview.Exists("id:action-reveal-file") || !preview.Exists("id:action-save-file") {
+			t.Fatal("expected path, reveal button, and save-as button for image preview")
+		}
+		imgPath := preview.Find("id:preview-file-path").Text
+
+		// Save As invokes cx.SaveFile with source Path and suggested Name.
+		preview.Press("id:action-save-file")
+		app.Settle()
+		if len(app.Saves) != 1 || app.Saves[0].Path != imgPath {
+			t.Fatalf("Saves = %+v, want Path=%q", app.Saves, imgPath)
+		}
+
+		// Reveal invokes desktop.RevealFile.
+		preview.Press("id:action-reveal-file")
+		if len(app.RevealedFiles) != 1 || app.RevealedFiles[0] != imgPath {
+			t.Fatalf("RevealedFiles = %+v, want [%q]", app.RevealedFiles, imgPath)
+		}
+
+		// DragFilesOut on image at 100% zoom carries MediaPath.
+		dragged := preview.DragFilesOut("id:preview-image", core.DragCopied)
+		if len(dragged) != 1 || dragged[0] != imgPath {
+			t.Fatalf("DragFilesOut(preview-image) = %v, want [%q]", dragged, imgPath)
+		}
+	})
+
+	t.Run("audio shows format, duration, save-as, reveal, drag-out, and opens from detail click", func(t *testing.T) {
+		audioEnv := nsgotest.Environment(core.Environment{
+			OS:     core.OSWindows,
+			Idiom:  core.IdiomDesktop,
+			Locale: "en-US",
+			Audio:  true,
+		})
+		app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), audioEnv)
+		app.AudioDurations = map[string]time.Duration{
+			audioPath: 95 * time.Second,
+		}
+		app.SaveFile = func(r nsgotest.FileSave) string {
+			return filepath.Join(t.TempDir(), r.Name)
+		}
+		simulateFilesCopy(app, []string{audioPath})
+
+		app.HotKey("alt+v")
+		panel := app.Surface("id:main-panel")
+		if !panel.Exists("id:detail-media-open-preview") {
+			t.Fatal("expected clickable detail-media-open-preview for audio clip")
+		}
+		panel.Press("id:detail-media-open-preview")
+		preview := app.Surface("id:preview-panel")
+		if got := lastWindowAction(preview.Window()); got != nsgotest.WindowShow && got != nsgotest.WindowOrderFront {
+			t.Fatalf("expected preview opened from audio detail click, got %q", got)
+		}
+
+		if got := preview.Find("id:preview-file-format").Text; got != "MP3" {
+			t.Fatalf("audio format = %q, want MP3", got)
+		}
+		preview.Press("id:preview-audio-toggle")
+		waitForSurfaceCondition(t, app, "audio duration metadata 1:35", func() bool {
+			return preview.Exists("id:preview-file-duration") && preview.Find("id:preview-file-duration").Text == "1:35"
+		})
+		preview.Press("id:action-save-file")
+		app.Settle()
+		if len(app.Saves) != 1 || app.Saves[0].Path != audioPath || app.Saves[0].Name != "podcast.mp3" {
+			t.Fatalf("audio Saves = %+v, want Path=%q Name=podcast.mp3", app.Saves, audioPath)
+		}
+		dragged := preview.DragFilesOut("id:preview-audio-card", core.DragCopied)
+		if len(dragged) != 1 || dragged[0] != audioPath {
+			t.Fatalf("DragFilesOut(preview-audio-card) = %v, want [%q]", dragged, audioPath)
+		}
+	})
+
+	t.Run("video and file show format, save-as, reveal, drag-out, and video opens from detail click", func(t *testing.T) {
+		app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
+		app.SaveFile = func(r nsgotest.FileSave) string {
+			return filepath.Join(t.TempDir(), r.Name)
+		}
+		simulateFilesCopy(app, []string{videoPath})
+		app.HotKey("alt+v")
+		panel := app.Surface("id:main-panel")
+		if !panel.Exists("id:detail-media-open-preview") {
+			t.Fatal("expected clickable detail-media-open-preview for video clip")
+		}
+		panel.Press("id:detail-media-open-preview")
+		preview := app.Surface("id:preview-panel")
+		if got := preview.Find("id:preview-file-format").Text; got != "MP4" {
+			t.Fatalf("video format = %q, want MP4", got)
+		}
+		draggedVid := preview.DragFilesOut("id:preview-video", core.DragCopied)
+		if len(draggedVid) != 1 || draggedVid[0] != videoPath {
+			t.Fatalf("DragFilesOut(preview-video) = %v, want [%q]", draggedVid, videoPath)
+		}
+
+		// Close, copy file, open preview.
+		preview.Key("escape")
+		simulateFilesCopy(app, []string{filePath})
+		panel.Key("space")
+		if got := preview.Find("id:preview-file-format").Text; got != "PDF" {
+			t.Fatalf("file format = %q, want PDF", got)
+		}
+		preview.Press("id:action-save-file")
+		app.Settle()
+		if len(app.Saves) != 1 || app.Saves[0].Path != filePath || app.Saves[0].Name != "spec.pdf" {
+			t.Fatalf("file Saves = %+v, want Path=%q Name=spec.pdf", app.Saves, filePath)
+		}
+		draggedFile := preview.DragFilesOut("id:preview-file-card", core.DragCopied)
+		if len(draggedFile) != 1 || draggedFile[0] != filePath {
+			t.Fatalf("DragFilesOut(preview-file-card) = %v, want [%q]", draggedFile, filePath)
+		}
+	})
+}

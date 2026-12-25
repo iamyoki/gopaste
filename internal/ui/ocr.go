@@ -230,14 +230,14 @@ type ocrCardIDs struct {
 
 func (a *App) clipOCRText(id string, fallback string) string {
 	if a == nil || a.allClips == nil || id == "" {
-		return fallback
+		return clip.NormalizeOCRText(fallback)
 	}
 	for _, c := range a.allClips.Get() {
 		if c.ID == id {
-			return c.OCRText
+			return clip.NormalizeOCRText(c.OCRText)
 		}
 	}
-	return fallback
+	return clip.NormalizeOCRText(fallback)
 }
 
 func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node {
@@ -283,21 +283,31 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 				},
 			}
 			if ocrText != "" {
-				nodes = append(nodes, core.Text{
-					TestID:     ids.text,
-					Content:    ocrText,
-					Selectable: core.SelectableOn,
-					Style:      ui.TypeBody,
+				nodes = append(nodes, core.View{
+					Selectable: true,
+					Children: []core.Node{
+						core.Text{
+							TestID:     ids.text,
+							Content:    ocrText,
+							Selectable: core.SelectableOn,
+							Style:      ui.TypeBody,
+						},
+					},
 				})
 			}
 			return core.View{Style: core.Style{Gap: 4}, Children: nodes}
 		default:
 			if ocrText != "" {
-				return core.Text{
-					TestID:     ids.text,
-					Content:    ocrText,
-					Selectable: core.SelectableOn,
-					Style:      ui.TypeBody,
+				return core.View{
+					Selectable: true,
+					Children: []core.Node{
+						core.Text{
+							TestID:     ids.text,
+							Content:    ocrText,
+							Selectable: core.SelectableOn,
+							Style:      ui.TypeBody,
+						},
+					},
 				}
 			}
 			return core.Text{

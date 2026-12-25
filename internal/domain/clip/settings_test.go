@@ -205,3 +205,20 @@ func TestSettingsSyncRepoNameDefaultsAndValidation(t *testing.T) {
 		t.Fatalf("Settings.Validate bad SyncRepoName err=%v, want ErrInvalidSyncRepoName", err)
 	}
 }
+
+func TestSettingsPreviewSizeDefaultsAndClamps(t *testing.T) {
+	var s Settings
+	if w, h := s.PreviewSize(); w != DefaultPreviewWidth || h != DefaultPreviewHeight {
+		t.Fatalf("unset PreviewSize = (%d, %d), want (%d, %d)", w, h, DefaultPreviewWidth, DefaultPreviewHeight)
+	}
+	s.PreviewWidth = 1024
+	s.PreviewHeight = 768
+	if w, h := s.PreviewSize(); w != 1024 || h != 768 {
+		t.Fatalf("custom PreviewSize = (%d, %d), want (1024, 768)", w, h)
+	}
+	s.PreviewWidth = 300
+	s.PreviewHeight = 200
+	if w, h := s.PreviewSize(); w != MinPreviewWidth || h != MinPreviewHeight {
+		t.Fatalf("small PreviewSize = (%d, %d), want (%d, %d)", w, h, MinPreviewWidth, MinPreviewHeight)
+	}
+}

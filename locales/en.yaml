@@ -18,6 +18,7 @@ filterAudio: Audio
 filterFile: Files
 actionOpenFile: Open
 actionRevealFile: Reveal in Folder
+actionSaveFile: Save As
 emptyHistory: Copy something to see it here.
 noMatches: No matching clips
 previewTitle: Preview
@@ -34,7 +35,12 @@ previewAudioError: Unable to play this audio file.
 previewQuickLook: Quick Look
 previewMetaName: Name
 previewMetaSize: Size
+previewMetaFormat: Format
+previewMetaDuration: Duration
 previewMetaPath: Path
+windowMinimize: Minimize
+windowMaximize: Maximize
+windowRestore: Restore
 previewOCRLabel: OCR Text
 ocrRecognizing: Recognizing text…
 ocrEmpty: No text recognized yet.

@@ -164,12 +164,30 @@ func (a *App) Mount(cx *core.Scope) {
 		Key:        "gopaste-main",
 	}, a.mainPanelView)
 
-	a.previewPanel = desktop.OpenPanel(cx, desktop.PanelOptions{
-		Width:      460,
-		Height:     480,
-		HideOnBlur: false,
-		Key:        "gopaste-preview",
+	previewW, previewH := clip.DefaultPreviewWidth, clip.DefaultPreviewHeight
+	if a.settings != nil {
+		previewW, previewH = a.settings.prefs.GetUntracked().PreviewSize()
+	}
+
+	a.previewPanel = desktop.OpenWindow(cx, desktop.WindowOptions{
+		Title:    locales.PreviewTitle(cx),
+		Width:    core.Points(previewW),
+		Height:   core.Points(previewH),
+		Hidden:   true,
+		Material: core.WindowMaterialPopover,
+		TitleBar: core.TitleBarHidden,
+		Key:      "gopaste-preview",
+		Constraints: core.WindowConstraints{
+			MinWidth:  clip.MinPreviewWidth,
+			MinHeight: clip.MinPreviewHeight,
+		},
 	}, a.previewPanelView)
+	if a.previewPanel != nil {
+		a.previewPanel.OnClosing(a.root, func(c *desktop.WindowClosing) {
+			c.Cancel()
+			a.closePreviewPanel()
+		})
+	}
 
 	a.tray = desktop.NewTray(cx, desktop.TrayOptions{
 		View: func(cx *core.Scope) core.Node {
@@ -1011,6 +1029,23 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 							})
 						}
 
+						rowChildren := []core.Node{leading}
+						if preview != "" {
+							rowChildren = append(rowChildren, core.Text{
+								Content:  preview,
+								MaxLines: 2,
+								Style: core.Style{
+									FlexGrow:   1,
+									MinWidth:   core.Pt(0),
+									FontSize:   13,
+									LineHeight: 18,
+								},
+							})
+						} else {
+							rowChildren = append(rowChildren, ui.Spacer{})
+						}
+						rowChildren = append(rowChildren, pinWrap)
+
 						row := core.View{
 							TestID:   fmt.Sprintf("clip-row-%d", i),
 							Role:     core.RoleButton,
@@ -1041,20 +1076,7 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 									Selected:   &core.Style{Background: ui.Alpha(colors.Text(), 0.1)},
 								}
 							},
-							Children: []core.Node{
-								leading,
-								core.Text{
-									Content:  preview,
-									MaxLines: 2,
-									Style: core.Style{
-										FlexGrow:   1,
-										MinWidth:   core.Pt(0),
-										FontSize:   13,
-										LineHeight: 18,
-									},
-								},
-								pinWrap,
-							},
+							Children: rowChildren,
 						}
 						children = append(children, row)
 					}
@@ -1113,8 +1135,47 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			}
 		default:
 			mediaChildren := make([]core.Node, 0, 4)
-			if thumb := a.media.thumbnailNode(c, "detail-media", core.Pct(100), core.Pt(240), core.Contain); thumb != nil {
-				mediaChildren = append(mediaChildren, thumb)
+			var previewTrigger core.Node
+			switch c.Kind {
+			case clip.KindImage:
+				if thumb := a.media.thumbnailNode(c, "detail-media", core.Pct(100), core.Pt(240), core.Contain); thumb != nil {
+					previewTrigger = thumb
+				}
+			case clip.KindVideo:
+				if c.FilePath != "" && a.media != nil {
+					videoPath := c.FilePath
+					videoClip := c
+					previewTrigger = core.Dynamic(func(cx *core.Scope) core.Node {
+						if frame := a.media.videoFrame(videoPath); frame != nil {
+							return core.Image{
+								TestID:     "detail-media",
+								Source:     core.ImageSource{Pixels: frame, Frozen: true},
+								ResizeMode: core.Contain,
+								Style: core.Style{
+									Width:        core.Pct(100),
+									Height:       core.Pt(240),
+									CornerRadius: 6,
+									FlexShrink:   core.NoShrink,
+								},
+							}
+						}
+						return detailMediaPlaceholder(cx, colors, videoClip)
+					})
+				} else {
+					previewTrigger = detailMediaPlaceholder(cx, colors, c)
+				}
+			case clip.KindAudio:
+				previewTrigger = detailMediaPlaceholder(cx, colors, c)
+			}
+			if previewTrigger != nil {
+				mediaChildren = append(mediaChildren, core.View{
+					TestID:  "detail-media-open-preview",
+					Role:    core.RoleButton,
+					Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+					Style:   core.Style{Cursor: core.CursorPointer, CornerRadius: 8, Overflow: core.Hidden},
+					OnPress: func(core.PressEvent) { a.openPreviewPanel() },
+					Children: []core.Node{previewTrigger},
+				})
 			}
 			label := c.FileName
 			if label == "" {
@@ -1291,7 +1352,12 @@ func rowPreviewText(c clip.Clip) string {
 		if txt == "" {
 			txt = c.Text
 		}
-	case clip.KindImage, clip.KindVideo, clip.KindAudio, clip.KindFile:
+	case clip.KindImage:
+		txt = clip.NormalizeOCRText(c.OCRText)
+		if txt == "" {
+			return ""
+		}
+	case clip.KindVideo, clip.KindAudio, clip.KindFile:
 		txt = c.FileName
 		if txt == "" {
 			txt = c.FilePath
@@ -1410,6 +1476,41 @@ func formatRelativeTime(cx *core.Scope, t time.Time) string {
 		return locales.TimeHoursAgo(cx, strconv.Itoa(int(d/time.Hour)))
 	}
 	return locales.TimeDaysAgo(cx, strconv.Itoa(int(d/(24*time.Hour))))
+}
+
+func detailMediaPlaceholder(cx *core.Scope, colors ui.Colors, c clip.Clip) core.Node {
+	label := c.FileName
+	if label == "" {
+		label = kindBadgeLabel(cx, c.Kind)
+	}
+	return core.View{
+		TestID: "detail-media",
+		Style: core.Style{
+			Direction:      core.Row,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			Gap:            10,
+			Width:          core.Pct(100),
+			Height:         core.Pt(110),
+			CornerRadius:   8,
+			BorderCurve:    core.BorderCurveContinuous,
+			Padding:        core.All(16),
+		},
+		StyleFunc: ui.Filled(colors.Inset),
+		Children: []core.Node{
+			core.Icon{
+				SVG:       kindIcon(c.Kind)(),
+				Style:     core.Style{Width: core.Pt(24), Height: core.Pt(24), FlexShrink: core.NoShrink},
+				StyleFunc: func() core.Style { return core.Style{Color: kindTint(cx, colors, c.Kind)} },
+			},
+			core.Text{
+				Content:   label,
+				MaxLines:  1,
+				Style:     ui.TypeBody,
+				StyleFunc: ui.Colored(colors.Text),
+			},
+		},
+	}
 }
 
 func formatFileMeta(c clip.Clip) string {

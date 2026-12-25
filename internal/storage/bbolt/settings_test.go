@@ -32,6 +32,8 @@ func TestStoreSettingsRoundTripAcrossReopen(t *testing.T) {
 		EncryptionEnabled: &encOff,
 		PanelWidth:        940,
 		PanelHeight:       640,
+		PreviewWidth:      1040,
+		PreviewHeight:     720,
 	}
 	if err := store.SaveSettings(ctx, want); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
@@ -59,7 +61,9 @@ func TestStoreSettingsRoundTripAcrossReopen(t *testing.T) {
 		got.LaunchAtLogin != want.LaunchAtLogin ||
 		got.IsEncryptionEnabled() != want.IsEncryptionEnabled() ||
 		got.PanelWidth != want.PanelWidth ||
-		got.PanelHeight != want.PanelHeight {
+		got.PanelHeight != want.PanelHeight ||
+		got.PreviewWidth != want.PreviewWidth ||
+		got.PreviewHeight != want.PreviewHeight {
 		t.Fatalf("got settings %+v, want %+v", got, want)
 	}
 
@@ -72,6 +76,8 @@ func TestStoreSettingsRoundTripAcrossReopen(t *testing.T) {
 		gotAfterErr.HotKey != want.HotKey ||
 		gotAfterErr.PanelWidth != want.PanelWidth ||
 		gotAfterErr.PanelHeight != want.PanelHeight ||
+		gotAfterErr.PreviewWidth != want.PreviewWidth ||
+		gotAfterErr.PreviewHeight != want.PreviewHeight ||
 		gotAfterErr.IsEncryptionEnabled() != want.IsEncryptionEnabled() {
 		t.Fatalf("expected settings unchanged after failed save, got %+v found=%v err=%v", gotAfterErr, found, err)
 	}
