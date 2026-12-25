@@ -7,7 +7,7 @@ tasks:
   dev:
     desc: Start GoPaste in dev mode with hot reload
     cmds:
-      - go tool nsgo dev ./cmd/gopaste
+      - go tool nsgo dev {{.CLI_ARGS}} ./cmd/gopaste
 
   check:
     desc: Check catalogs, formatting, and vet macOS/Windows targets across the repo
