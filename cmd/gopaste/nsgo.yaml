@@ -15,6 +15,10 @@ version: 0.1.0
 # nsgo dev uses the same names ending in -dev where they exist, or the files
 # dev.icon names.
 
+icon:
+  png: assets/Icon.png
+  windows: assets/IconWindows.png
+
 dev:
   # native: this machine's backend; web: the browser; ios: a connected iPhone; ios_simulator; android: a connected device or emulator.
   target: native

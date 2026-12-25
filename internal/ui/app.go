@@ -5,6 +5,7 @@ package ui
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"strconv"
 	"strings"
@@ -21,6 +22,9 @@ import (
 	"gopaste/internal/sync/github"
 	"gopaste/internal/locales"
 )
+
+//go:embed tray_icon.png
+var trayIconPNG []byte
 
 var allKindOrder = []clip.Kind{
 	clip.KindText,
@@ -224,17 +228,11 @@ func (a *App) Mount(cx *core.Scope) {
 	}
 
 	a.tray = desktop.NewTray(cx, desktop.TrayOptions{
-		View: func(cx *core.Scope) core.Node {
-			return core.View{
-				Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-				Children: []core.Node{
-					core.Icon{SVG: lucide.Clipboard(), Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}},
-				},
-			}
-		},
-		Tooltip: locales.TrayTooltip(cx),
-		Panel:   a.mainPanel,
-		Menu:    func() []desktop.MenuItem { return a.trayMenu(cx) },
+		Icon:     trayIconPNG,
+		Template: false,
+		Tooltip:  locales.TrayTooltip(cx),
+		Panel:    a.mainPanel,
+		Menu:     func() []desktop.MenuItem { return a.trayMenu(cx) },
 	})
 
 	a.watcher = newClipboardWatcher(cx, clipboardPollInterval, a.handleCaptured)
