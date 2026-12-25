@@ -85,17 +85,26 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 	fileSize := in.FileSize
 
 	switch kind {
-	case "", KindText, KindLink:
+	case "", KindText, KindLink, KindColor:
 		if strings.TrimSpace(in.Text) == "" {
 			return Clip{}, false, nil
 		}
 		text = in.Text
 		kind = ClassifyText(text)
-		if kind == KindLink {
+		switch kind {
+		case KindColor:
+			trimmed := strings.TrimSpace(text)
+			cv, _ := ParseCSSColor(trimmed)
+			text = trimmed
+			key := cv.NormalizedKey()
+			hashData = key[:]
+		case KindLink:
 			rawURL = strings.TrimSpace(text)
 			text = rawURL
+			hashData = []byte(text)
+		default:
+			hashData = []byte(text)
 		}
-		hashData = []byte(text)
 	case KindImage:
 		if len(in.ImageData) == 0 {
 			return Clip{}, false, nil
@@ -127,6 +136,12 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 				return Clip{}, false, err
 			}
 			existing.MediaPath = mediaPath
+		}
+		if kind == KindColor {
+			existing.Text = text
+			if in.Source != "" {
+				existing.Source = in.Source
+			}
 		}
 		if fileName != "" && existing.FileName == "" {
 			existing.FileName = fileName
@@ -399,7 +414,7 @@ func (s *Service) Select(ctx context.Context, id string, mode SelectMode) (Clip,
 	}
 	if s.clipboard != nil {
 		switch c.Kind {
-		case KindText, KindLink:
+		case KindText, KindLink, KindColor:
 			err = s.clipboard.WriteText(ctx, c.Text)
 		case KindVideo, KindAudio, KindFile:
 			if c.FilePath != "" {

@@ -230,8 +230,8 @@ func TestBackgroundCaptureTextLinkAndSkipSensitive(t *testing.T) {
 	if !panel.Exists("id:clip-row-0 >> text:win-allowed") {
 		t.Fatal("expected win-allowed at clip-row-0")
 	}
-	if !panel.Exists("id:detail-kind-badge >> text:Text") {
-		t.Fatalf("expected detail-kind-badge Text for row 0, texts=%v", panel.Texts())
+	if got := panel.Find("id:detail-kind-icon").Props.Label; got != "Text" {
+		t.Fatalf("expected detail-kind-icon Text for row 0, got %q", got)
 	}
 	if !panel.Exists("id:clip-row-1 >> text:https://nsgo.dev/docs") {
 		t.Fatal("expected URL at clip-row-1")
@@ -245,8 +245,8 @@ func TestBackgroundCaptureTextLinkAndSkipSensitive(t *testing.T) {
 
 	// Selecting the link row shows the Link badge and clickable ui.Link.
 	panel.Press("id:clip-row-1")
-	if !panel.Exists("id:detail-kind-badge >> text:Link") {
-		t.Fatalf("expected detail-kind-badge Link for link row, texts=%v", panel.Texts())
+	if got := panel.Find("id:detail-kind-icon").Props.Label; got != "Link" {
+		t.Fatalf("expected detail-kind-icon Link for link row, got %q", got)
 	}
 	if !panel.Exists("id:detail-link") {
 		t.Fatal("expected clickable ui.Link (id:detail-link) for Link clip")
@@ -364,15 +364,15 @@ func TestHistoryPersistsAcrossAppRestart(t *testing.T) {
 		if !panel.Exists("id:clip-row-0 >> text:https://example.com/saved") {
 			t.Fatal("expected saved URL restored at clip-row-0 after restart")
 		}
-		if !panel.Exists("id:detail-kind-badge >> text:Link") {
-			t.Fatalf("expected restored detail-kind-badge Link, texts=%v", panel.Texts())
+		if got := panel.Find("id:detail-kind-icon").Props.Label; got != "Link" {
+			t.Fatalf("expected restored detail-kind-icon Link, got %q", got)
 		}
 		if !panel.Exists("id:clip-row-1 >> text:persisted note") {
 			t.Fatal("expected persisted note restored at clip-row-1 after restart")
 		}
 		panel.Press("id:clip-row-1")
-		if !panel.Exists("id:detail-kind-badge >> text:Text") {
-			t.Fatalf("expected restored detail-kind-badge Text for row 1, texts=%v", panel.Texts())
+		if got := panel.Find("id:detail-kind-icon").Props.Label; got != "Text" {
+			t.Fatalf("expected restored detail-kind-icon Text for row 1, got %q", got)
 		}
 	})
 }
@@ -468,8 +468,8 @@ func TestKeyboardNavigationTypeToSearchAndEsc(t *testing.T) {
 	if panel.Find("id:search-input").Focused {
 		t.Fatal("expected search-input to blur on Arrow Down")
 	}
-	if !panel.Exists("id:detail-kind-badge >> text:Link") {
-		t.Fatalf("after Arrow Down expected detail badge Link, texts=%v", panel.Texts())
+	if got := panel.Find("id:detail-kind-icon").Props.Label; got != "Link" {
+		t.Fatalf("after Arrow Down expected detail kind icon Link, got %q", got)
 	}
 
 	// Arrow Right cycles visible Clip Kinds (All -> Text).

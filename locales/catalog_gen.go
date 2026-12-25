@@ -118,6 +118,7 @@ const (
 	textFilterAll
 	textFilterText
 	textFilterLink
+	textFilterColor
 	textFilterImage
 	textFilterVideo
 	textFilterAudio
@@ -220,6 +221,7 @@ const (
 	textMetaFile
 	textKindTextBadge
 	textKindLinkBadge
+	textKindColorBadge
 	textKindImageBadge
 	textKindVideoBadge
 	textKindAudioBadge
@@ -244,6 +246,7 @@ var keyOfText = [numTexts]string{
 	"filterAll",
 	"filterText",
 	"filterLink",
+	"filterColor",
 	"filterImage",
 	"filterVideo",
 	"filterAudio",
@@ -346,6 +349,7 @@ var keyOfText = [numTexts]string{
 	"metaFile",
 	"kindTextBadge",
 	"kindLinkBadge",
+	"kindColorBadge",
 	"kindImageBadge",
 	"kindVideoBadge",
 	"kindAudioBadge",
@@ -354,29 +358,29 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteAlways on topClear UnpinnedClearSyncSettingsQuitSearch content or kind (e.g. image / text)...AllTextLinksImagesVideosAudioFilesOpenReveal in FolderSave AsCopy something to see it here.No matching clipsPreviewClose previewOpen LinkCopy LinkZoom inZoom outReset zoomPlayPauseAudio playback is unavailable on this platform.Unable to play this audio file.Quick LookNameSizeFormatDurationPathMinimizeMaximizeRestoreOCR TextRecognizing text…No text recognized yet.Re-recognizeSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.Accessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismissGitHub SyncSyncs Text, Link, and Image Clips (up to 10 MiB each) as a compacted single-commit Sync Snapshot in a private repository. Tokens and passphrases stay in the OS keychain.StatusDisconnectedSyncing…RepositoryConnect GitHubDisconnectSync NowEncrypt Sync SnapshotClient-side AES-256-GCM encryption (recommended). Turn off for plaintext JSON.Encryption passphraseEnter passphraseSavePassphrase saved to keychain.A passphrase is saved in the keychain.Enter an encryption passphrase or turn off encryption before syncing.Sync Snapshot up to date.Sync repository must be private to protect Clip History.Could not decrypt Sync Snapshot. Check your encryption passphrase.GitHub authorization was denied.Device code expired. Try connecting again.GitHub OAuth Client ID is not configured (set GOPASTE_GITHUB_CLIENT_ID or build with ldflags).Upload Source FileSource file uploaded to private repository.File exceeds the 25 MiB manual upload limit.Connect GitHub in Settings before uploading source files.1 clipMoreToggle sidebarResize sidebarClear searchPinUnpinDeleteCopyPasteCopy textClear unpinned clips?Only unpinned clips will be removed. Pinned clips will be kept.CancelClearKindSourceTimeFileTextLinkImageVideoAudioFileJust now",
+var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteAlways on topClear UnpinnedClearSyncSettingsQuitSearch clips or kinds...AllTextLinksColorsImagesVideosAudioFilesOpenReveal in FolderSave AsCopy something to see it here.No matching clipsPreviewClose previewOpen LinkCopy LinkZoom inZoom outReset zoomPlayPauseAudio playback is unavailable on this platform.Unable to play this audio file.Quick LookNameSizeFormatDurationPathMinimizeMaximizeRestoreOCR TextRecognizing text…No text recognized yet.Re-recognizeSettingsGlobal ShortcutToggle the main panel immediately from any app. No debounce; Always-on-Top has no shortcut.Toggle shortcute.g. alt+v or ctrl+shift+kApplyReset DefaultEnter a valid shortcut (e.g. alt+v or ctrl+shift+k).Clip History RetentionChanges apply immediately to unpinned Clips. Pinned Clips are always kept.Max itemsMax daysSaveRetention policy saved and applied.Max items and max days must be positive whole numbers.SystemLaunch at loginStart GoPaste quietly in the tray when you sign in.Accessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismissGitHub SyncSyncs Text, Link, and Image Clips (up to 10 MiB each) as a compacted single-commit Sync Snapshot in a private repository. Tokens and passphrases stay in the OS keychain.StatusDisconnectedSyncing…RepositoryConnect GitHubDisconnectSync NowEncrypt Sync SnapshotClient-side AES-256-GCM encryption (recommended). Turn off for plaintext JSON.Encryption passphraseEnter passphraseSavePassphrase saved to keychain.A passphrase is saved in the keychain.Enter an encryption passphrase or turn off encryption before syncing.Sync Snapshot up to date.Sync repository must be private to protect Clip History.Could not decrypt Sync Snapshot. Check your encryption passphrase.GitHub authorization was denied.Device code expired. Try connecting again.GitHub OAuth Client ID is not configured (set GOPASTE_GITHUB_CLIENT_ID or build with ldflags).Upload Source FileSource file uploaded to private repository.File exceeds the 25 MiB manual upload limit.Connect GitHub in Settings before uploading source files.1 clipMoreToggle sidebarResize sidebarClear searchPinUnpinDeleteCopyPasteCopy textClear unpinned clips?Only unpinned clips will be removed. Pinned clips will be kept.CancelClearKindSourceTimeFileTextLinkColorImageVideoAudioFileJust now",
 	[]uint16{
-		7, 17, 12, 13, 14, 5, 4, 8, 4, 45, 3, 4, 5, 6, 6, 5,
-		5, 4, 16, 7, 30, 17, 7, 13, 9, 9, 7, 8, 10, 4, 5, 47,
-		31, 10, 4, 4, 6, 8, 4, 8, 8, 7, 8, 19, 23, 12, 8, 15,
-		91, 15, 26, 5, 13, 52, 22, 74, 9, 8, 4, 35, 54, 6, 15, 51,
-		72, 13, 7, 11, 169, 6, 12, 10, 10, 14, 10, 8, 21, 78, 21, 16,
-		4, 29, 38, 69, 25, 56, 66, 32, 42, 94, 18, 43, 44, 57, 6, 4,
-		14, 14, 12, 3, 5, 6, 4, 5, 9, 21, 63, 6, 5, 4, 6, 4,
-		4, 4, 4, 5, 5, 5, 4, 8,
+		7, 17, 12, 13, 14, 5, 4, 8, 4, 24, 3, 4, 5, 6, 6, 6,
+		5, 5, 4, 16, 7, 30, 17, 7, 13, 9, 9, 7, 8, 10, 4, 5,
+		47, 31, 10, 4, 4, 6, 8, 4, 8, 8, 7, 8, 19, 23, 12, 8,
+		15, 91, 15, 26, 5, 13, 52, 22, 74, 9, 8, 4, 35, 54, 6, 15,
+		51, 72, 13, 7, 11, 169, 6, 12, 10, 10, 14, 10, 8, 21, 78, 21,
+		16, 4, 29, 38, 69, 25, 56, 66, 32, 42, 94, 18, 43, 44, 57, 6,
+		4, 14, 14, 12, 3, 5, 6, 4, 5, 9, 21, 63, 6, 5, 4, 6,
+		4, 4, 4, 4, 5, 5, 5, 5, 4, 8,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste置于顶层清空未置顶清空同步设置退出搜索内容或类别（如 图片 / image）…全部文本链接图片视频音频文件打开在文件管理器中显示另存为复制任意内容，这里会自动捕获。没有匹配的 Clip预览关闭预览打开链接复制链接放大缩小重置缩放播放暂停当前平台不支持音频播放。无法播放该音频文件。快速预览文件名大小格式时长路径最小化最大化还原OCR Text正在识别文字…暂未识别到文字。重新识别设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，Pinned Clip 不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭GitHub 同步将有效的 Text、Link 与 Image（单图 ≤ 10 MiB）以单提交 Sync Snapshot 形式同步至个人私有仓库，凭证与口令仅保存在系统钥匙串中。状态未连接正在同步…仓库连接 GitHub断开连接立即同步加密 Sync Snapshot默认开启客户端 AES-256-GCM 加密，关闭后使用明文 JSON 模式。加密口令输入加密口令保存加密口令已保存到系统钥匙串。系统钥匙串中已保存加密口令。请先设置加密口令，或关闭加密开关后再同步。Sync Snapshot 已同步。同步仓库必须为私有仓库，以防泄露 Clip History。无法解密 Sync Snapshot，请检查加密口令。GitHub 授权已取消。验证码已过期，请重新连接。尚未配置 GitHub OAuth Client ID（请设置 GOPASTE_GITHUB_CLIENT_ID 或在构建时注入）。手动上传源文件源文件已上传至私有仓库。文件超过 25 MiB 上限，已拒绝上传。请先在设置中连接 GitHub 账号后再上传源文件。共 1 条更多切换侧边栏调整侧边栏宽度清除搜索置顶取消置顶删除复制粘贴复制文字清空未置顶的 Clip？将仅移除未置顶的 Clip，Pinned Clip 会保留。取消清空类别来源时间规格TextLinkImageVideoAudioFile刚刚",
+var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste置于顶层清空未置顶清空同步设置退出搜索内容或类别全部文本链接颜色图片视频音频文件打开在文件管理器中显示另存为复制任意内容，这里会自动捕获。没有匹配的 Clip预览关闭预览打开链接复制链接放大缩小重置缩放播放暂停当前平台不支持音频播放。无法播放该音频文件。快速预览文件名大小格式时长路径最小化最大化还原OCR Text正在识别文字…暂未识别到文字。重新识别设置全局快捷键在任意应用中纯切换主浮窗显隐，无防抖；「置于顶层」不绑定全局快捷键。呼出快捷键例如 alt+v 或 ctrl+shift+k应用恢复默认请输入有效的快捷键组合（例如 alt+v 或 ctrl+shift+k）。留存策略保存后立即应用于未置顶的 Clip，Pinned Clip 不会被淘汰。最大条数保留天数保存留存策略已保存并生效。最大条数与保留天数必须为正整数。系统开机自启登录系统后自动安静启动并常驻托盘。未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭GitHub 同步将有效的 Text、Link 与 Image（单图 ≤ 10 MiB）以单提交 Sync Snapshot 形式同步至个人私有仓库，凭证与口令仅保存在系统钥匙串中。状态未连接正在同步…仓库连接 GitHub断开连接立即同步加密 Sync Snapshot默认开启客户端 AES-256-GCM 加密，关闭后使用明文 JSON 模式。加密口令输入加密口令保存加密口令已保存到系统钥匙串。系统钥匙串中已保存加密口令。请先设置加密口令，或关闭加密开关后再同步。Sync Snapshot 已同步。同步仓库必须为私有仓库，以防泄露 Clip History。无法解密 Sync Snapshot，请检查加密口令。GitHub 授权已取消。验证码已过期，请重新连接。尚未配置 GitHub OAuth Client ID（请设置 GOPASTE_GITHUB_CLIENT_ID 或在构建时注入）。手动上传源文件源文件已上传至私有仓库。文件超过 25 MiB 上限，已拒绝上传。请先在设置中连接 GitHub 账号后再上传源文件。共 1 条更多切换侧边栏调整侧边栏宽度清除搜索置顶取消置顶删除复制粘贴复制文字清空未置顶的 Clip？将仅移除未置顶的 Clip，Pinned Clip 会保留。取消清空类别来源时间规格文本链接颜色图片视频音频文件刚刚",
 	[]uint16{
-		7, 17, 14, 12, 15, 6, 6, 6, 6, 48, 6, 6, 6, 6, 6, 6,
-		6, 6, 27, 9, 45, 20, 6, 12, 12, 12, 6, 6, 12, 6, 6, 36,
-		30, 12, 9, 6, 6, 6, 6, 9, 9, 6, 8, 21, 24, 12, 6, 15,
-		102, 15, 29, 6, 12, 71, 12, 74, 12, 12, 6, 33, 48, 6, 12, 51,
-		80, 12, 6, 13, 168, 6, 9, 15, 6, 13, 12, 12, 20, 79, 12, 18,
-		6, 42, 42, 63, 26, 64, 53, 25, 39, 100, 21, 36, 47, 62, 9, 6,
-		15, 21, 12, 6, 12, 6, 6, 6, 12, 26, 56, 6, 6, 6, 6, 6,
-		6, 4, 4, 5, 5, 5, 4, 6,
+		7, 17, 14, 12, 15, 6, 6, 6, 6, 21, 6, 6, 6, 6, 6, 6,
+		6, 6, 6, 27, 9, 45, 20, 6, 12, 12, 12, 6, 6, 12, 6, 6,
+		36, 30, 12, 9, 6, 6, 6, 6, 9, 9, 6, 8, 21, 24, 12, 6,
+		15, 102, 15, 29, 6, 12, 71, 12, 74, 12, 12, 6, 33, 48, 6, 12,
+		51, 80, 12, 6, 13, 168, 6, 9, 15, 6, 13, 12, 12, 20, 79, 12,
+		18, 6, 42, 42, 63, 26, 64, 53, 25, 39, 100, 21, 36, 47, 62, 9,
+		6, 15, 21, 12, 6, 12, 6, 6, 6, 12, 26, 56, 6, 6, 6, 6,
+		6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -619,7 +623,7 @@ func MenuQuit(cx *core.Scope) string { return textFor(cx, textMenuQuit) }
 // MenuQuit is the package's MenuQuit in the language of msgs.
 func (msgs Messages) MenuQuit() string { return msgs.text(textMenuQuit) }
 
-// SearchPlaceholder says "Search content or kind (e.g. image / text)..."
+// SearchPlaceholder says "Search clips or kinds..."
 // in the language the app shows under cx.
 func SearchPlaceholder(cx *core.Scope) string { return textFor(cx, textSearchPlaceholder) }
 
@@ -646,6 +650,13 @@ func FilterLink(cx *core.Scope) string { return textFor(cx, textFilterLink) }
 
 // FilterLink is the package's FilterLink in the language of msgs.
 func (msgs Messages) FilterLink() string { return msgs.text(textFilterLink) }
+
+// FilterColor says "Colors"
+// in the language the app shows under cx.
+func FilterColor(cx *core.Scope) string { return textFor(cx, textFilterColor) }
+
+// FilterColor is the package's FilterColor in the language of msgs.
+func (msgs Messages) FilterColor() string { return msgs.text(textFilterColor) }
 
 // FilterImage says "Images"
 // in the language the app shows under cx.
@@ -1930,6 +1941,13 @@ func KindLinkBadge(cx *core.Scope) string { return textFor(cx, textKindLinkBadge
 
 // KindLinkBadge is the package's KindLinkBadge in the language of msgs.
 func (msgs Messages) KindLinkBadge() string { return msgs.text(textKindLinkBadge) }
+
+// KindColorBadge says "Color"
+// in the language the app shows under cx.
+func KindColorBadge(cx *core.Scope) string { return textFor(cx, textKindColorBadge) }
+
+// KindColorBadge is the package's KindColorBadge in the language of msgs.
+func (msgs Messages) KindColorBadge() string { return msgs.text(textKindColorBadge) }
 
 // KindImageBadge says "Image"
 // in the language the app shows under cx.

@@ -579,6 +579,8 @@ func kindSearchKeywords(k clip.Kind) string {
 		return "text txt 文本 纯文本"
 	case clip.KindLink:
 		return "link url http https 链接 网址"
+	case clip.KindColor:
+		return "color colors colour hex rgb rgba hsl hsla 颜色 色值 色彩 调色"
 	case clip.KindImage:
 		return "image img png jpg jpeg webp screenshot 图片 截图 图像"
 	case clip.KindVideo:
