@@ -504,8 +504,9 @@ func TestSyncEncryptionBoundaryTransitions(t *testing.T) {
 	win.Press("id:settings-sync-passphrase-save")
 	waitForCondition(t, app, 3*time.Second, func() bool {
 		gh.mu.Lock()
-		defer gh.mu.Unlock()
-		return gh.lastSnapPath == "snapshot.enc" && github.IsEncryptedEnvelope(gh.lastSnapRaw)
+		snapOK := gh.lastSnapPath == "snapshot.enc" && github.IsEncryptedEnvelope(gh.lastSnapRaw)
+		gh.mu.Unlock()
+		return snapOK && win.Exists("id:settings-sync-passphrase-status")
 	}, "force-rewrite to snapshot.enc")
 
 	gh.mu.Lock()
