@@ -8,8 +8,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
+
+	"gopaste/internal/domain/clip"
 )
 
 const (
@@ -26,10 +27,10 @@ const (
 var (
 	// ErrPassphraseRequired indicates encryption or decryption was attempted
 	// without a non-empty passphrase.
-	ErrPassphraseRequired = errors.New("github sync: encryption passphrase is required")
+	ErrPassphraseRequired = clip.ErrSyncPassphraseRequired
 	// ErrDecryptionFailed indicates the payload could not be decrypted with the
 	// provided passphrase or is corrupted.
-	ErrDecryptionFailed = errors.New("github sync: decryption failed")
+	ErrDecryptionFailed = clip.ErrSyncDecryptionFailed
 )
 
 type encryptedEnvelope struct {

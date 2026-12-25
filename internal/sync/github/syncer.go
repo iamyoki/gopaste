@@ -28,7 +28,7 @@ const (
 	// DefaultMaxAutoImageBytes caps images included in automatic background sync.
 	DefaultMaxAutoImageBytes int64 = 10 << 20
 	// DefaultMaxManualUploadBytes caps Video/Audio/File Clips uploaded manually.
-	DefaultMaxManualUploadBytes int64 = 10 << 20
+	DefaultMaxManualUploadBytes int64 = clip.DefaultMaxManualUploadBytes
 
 	maxSyncBlobConcurrency = 3
 
@@ -55,31 +55,13 @@ const (
 
 // ErrPublicRepository is returned when the configured sync repository exists
 // on GitHub but is public, preventing accidental exposure of Clip History.
-var ErrPublicRepository = errors.New("github sync: sync repository must be private")
+var ErrPublicRepository = clip.ErrSyncPublicRepository
 
 // ErrUnauthorized indicates GitHub explicitly rejected the stored token (HTTP 401).
-var ErrUnauthorized = errors.New("github sync: unauthorized")
+var ErrUnauthorized = clip.ErrSyncUnauthorized
 
 // RateLimitError indicates GitHub throttled a request with HTTP 403 or 429.
-type RateLimitError struct {
-	RetryAfter time.Duration
-	StatusCode int
-	Message    string
-}
-
-func (e *RateLimitError) Error() string {
-	if e == nil {
-		return "github sync: rate limited"
-	}
-	secs := int(e.RetryAfter.Round(time.Second).Seconds())
-	if secs < 1 {
-		secs = 1
-	}
-	if e.Message != "" {
-		return fmt.Sprintf("github sync: rate limited (HTTP %d, retry after %ds): %s", e.StatusCode, secs, e.Message)
-	}
-	return fmt.Sprintf("github sync: rate limited (HTTP %d, retry after %ds)", e.StatusCode, secs)
-}
+type RateLimitError = clip.RateLimitError
 
 const defaultRateLimitBackoff = 60 * time.Second
 
@@ -164,12 +146,7 @@ func (c Config) withDefaults() Config {
 }
 
 // RepoInfo summarizes the remote private GitHub sync repository.
-type RepoInfo struct {
-	Name          string `json:"name"`
-	FullName      string `json:"full_name"`
-	Private       bool   `json:"private"`
-	DefaultBranch string `json:"default_branch"`
-}
+type RepoInfo = clip.SyncRepoInfo
 
 // Snapshot is the JSON document persisted as snapshot.json or snapshot.enc.
 type Snapshot struct {
@@ -239,6 +216,21 @@ func NewSyncerWithConfig(secrets clip.Secrets, media clip.MediaStore, cfg Config
 	}
 }
 
+// Compile-time check that *Syncer implements clip.SyncClient.
+var _ clip.SyncClient = (*Syncer)(nil)
+
+// TokenKey returns the OS keychain key used for the GitHub OAuth token.
+func (s *Syncer) TokenKey() string { return SecretTokenKey }
+
+// PassphraseKey returns the OS keychain key used for the encryption passphrase.
+func (s *Syncer) PassphraseKey() string { return SecretPassphraseKey }
+
+// MaxManualUploadBytes returns the manual Video/Audio/File upload size limit.
+func (s *Syncer) MaxManualUploadBytes() int64 { return DefaultMaxManualUploadBytes }
+
+// RepoName returns the effective target repository name.
+func (s *Syncer) RepoName() string { return s.repoName() }
+
 // Config returns the effective Syncer configuration.
 func (s *Syncer) Config() Config {
 	cfg := s.cfg
@@ -292,32 +284,15 @@ func (s *Syncer) SetMediaStore(media clip.MediaStore) {
 	s.mu.Unlock()
 }
 
-type encryptionOverrideKey struct{}
-
-type encryptionOverride struct {
-	enc        bool
-	passphrase string
-}
-
 // WithEncryption attaches a per-call encryption mode and candidate passphrase
 // override to ctx so Syncer operations can validate transitions or retry
 // decryption without mutating the OS keychain or Syncer state before success.
 func WithEncryption(ctx context.Context, enc bool, passphrase string) context.Context {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	return context.WithValue(ctx, encryptionOverrideKey{}, encryptionOverride{
-		enc:        enc,
-		passphrase: passphrase,
-	})
+	return clip.WithSyncEncryption(ctx, enc, passphrase)
 }
 
-func encryptionOverrideFrom(ctx context.Context) (encryptionOverride, bool) {
-	if ctx == nil {
-		return encryptionOverride{}, false
-	}
-	ov, ok := ctx.Value(encryptionOverrideKey{}).(encryptionOverride)
-	return ov, ok
+func encryptionOverrideFrom(ctx context.Context) (clip.SyncEncryptionOverride, bool) {
+	return clip.SyncEncryptionFromContext(ctx)
 }
 
 // EncryptionEnabled reports whether client-side AES-256-GCM encryption is active.
@@ -330,7 +305,7 @@ func (s *Syncer) EncryptionEnabled() bool {
 
 func (s *Syncer) encryptionEnabled(ctx context.Context) bool {
 	if ov, ok := encryptionOverrideFrom(ctx); ok {
-		return ov.enc
+		return ov.Enabled
 	}
 	return s.EncryptionEnabled()
 }
@@ -380,10 +355,10 @@ func (s *Syncer) token(ctx context.Context) (string, error) {
 
 func (s *Syncer) passphrase(ctx context.Context) (string, error) {
 	if ov, ok := encryptionOverrideFrom(ctx); ok {
-		if ov.passphrase == "" {
+		if ov.Passphrase == "" {
 			return "", ErrPassphraseRequired
 		}
-		return ov.passphrase, nil
+		return ov.Passphrase, nil
 	}
 	if s.secrets == nil {
 		return "", ErrPassphraseRequired

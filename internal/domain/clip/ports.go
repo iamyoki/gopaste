@@ -13,7 +13,95 @@ var (
 	ErrFileTooLarge = errors.New("clip: file exceeds upload size limit")
 	// ErrNotConfigured indicates an optional adapter (such as GitHub sync) has not been configured yet.
 	ErrNotConfigured = errors.New("clip: adapter not configured")
+	// ErrAccessibilityDenied indicates OS permission has not been granted for synthesizing Auto-Paste keystrokes.
+	ErrAccessibilityDenied = errors.New("clip: accessibility permission denied")
+
+	// ErrSyncNotAuthenticated indicates no remote sync credentials are stored.
+	ErrSyncNotAuthenticated = errors.New("clip: sync not authenticated")
+	// ErrSyncUnauthorized indicates the remote sync provider rejected stored credentials.
+	ErrSyncUnauthorized = errors.New("clip: sync unauthorized")
+	// ErrSyncPublicRepository indicates the target sync repository is public.
+	ErrSyncPublicRepository = errors.New("clip: sync repository must be private")
+	// ErrSyncPassphraseRequired indicates encryption or decryption requires a non-empty passphrase.
+	ErrSyncPassphraseRequired = errors.New("clip: sync encryption passphrase is required")
+	// ErrSyncDecryptionFailed indicates the remote payload could not be decrypted with the provided passphrase.
+	ErrSyncDecryptionFailed = errors.New("clip: sync decryption failed")
+	// ErrSyncAccessDenied indicates the user declined remote authorization.
+	ErrSyncAccessDenied = errors.New("clip: sync access denied")
+	// ErrSyncExpiredToken indicates the authorization device code expired before completion.
+	ErrSyncExpiredToken = errors.New("clip: sync authorization expired")
 )
+
+// DefaultMaxManualUploadBytes caps manual Video/Audio/File Clip uploads (10 MiB per ADR-0002).
+const DefaultMaxManualUploadBytes int64 = 10 << 20
+
+// RateLimitError indicates the remote sync provider throttled a request.
+type RateLimitError struct {
+	RetryAfter time.Duration
+	StatusCode int
+	Message    string
+}
+
+func (e *RateLimitError) Error() string {
+	if e == nil {
+		return "clip: sync rate limited"
+	}
+	secs := int(e.RetryAfter.Round(time.Second).Seconds())
+	if secs < 1 {
+		secs = 1
+	}
+	if e.Message != "" {
+		return "clip: sync rate limited (" + e.Message + ")"
+	}
+	return "clip: sync rate limited"
+}
+
+// SyncDeviceCode holds the response from an OAuth Device Flow start request.
+type SyncDeviceCode struct {
+	DeviceCode      string `json:"device_code"`
+	UserCode        string `json:"user_code"`
+	VerificationURI string `json:"verification_uri"`
+	ExpiresIn       int    `json:"expires_in"`
+	Interval        int    `json:"interval"`
+}
+
+// SyncRepoInfo describes a remote private repository used for Sync Snapshot storage.
+type SyncRepoInfo struct {
+	Name          string `json:"name"`
+	FullName      string `json:"full_name"`
+	Private       bool   `json:"private"`
+	DefaultBranch string `json:"default_branch"`
+}
+
+type syncEncryptionOverrideKey struct{}
+
+// SyncEncryptionOverride holds a per-call encryption mode and passphrase override.
+type SyncEncryptionOverride struct {
+	Enabled    bool
+	Passphrase string
+}
+
+// WithSyncEncryption attaches a per-call encryption mode and candidate passphrase
+// override to ctx so sync adapters can validate transitions or retry decryption
+// without mutating stored credentials or adapter state before success.
+func WithSyncEncryption(ctx context.Context, enabled bool, passphrase string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, syncEncryptionOverrideKey{}, SyncEncryptionOverride{
+		Enabled:    enabled,
+		Passphrase: passphrase,
+	})
+}
+
+// SyncEncryptionFromContext returns the per-call encryption override attached to ctx, if any.
+func SyncEncryptionFromContext(ctx context.Context) (SyncEncryptionOverride, bool) {
+	if ctx == nil {
+		return SyncEncryptionOverride{}, false
+	}
+	ov, ok := ctx.Value(syncEncryptionOverrideKey{}).(SyncEncryptionOverride)
+	return ov, ok
+}
 
 // Store persists Clip History locally.
 type Store interface {
@@ -68,6 +156,24 @@ type Syncer interface {
 	PushSnapshot(ctx context.Context, clips []Clip) error
 	PullSnapshot(ctx context.Context) ([]Clip, error)
 	UploadMedia(ctx context.Context, c Clip, maxBytes int64) error
+}
+
+// SyncClient exposes remote sync authentication, repository setup, encryption
+// mode switching, and manual media upload behind one domain seam so the UI
+// does not depend on concrete sync adapters (such as internal/sync/github).
+type SyncClient interface {
+	Syncer
+	TokenKey() string
+	PassphraseKey() string
+	MaxManualUploadBytes() int64
+	RepoName() string
+	SetRepoName(name string)
+	SetEncryptionEnabled(enabled bool)
+	ResetSession()
+	AuthenticatedUser(ctx context.Context) (string, error)
+	StartDeviceFlow(ctx context.Context) (SyncDeviceCode, error)
+	PollDeviceToken(ctx context.Context, code SyncDeviceCode, onSlowDown func(time.Duration)) (string, error)
+	EnsurePrivateRepo(ctx context.Context, owner string) (SyncRepoInfo, error)
 }
 
 // SnapshotSyncer is an optional Syncer extension that transfers deletion

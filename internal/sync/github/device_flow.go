@@ -20,23 +20,17 @@ var (
 	// ErrSlowDown means GitHub asked the client to slow down polling.
 	ErrSlowDown = errors.New("github sync: slow down polling")
 	// ErrExpiredToken means the device_code expired before authorization completed.
-	ErrExpiredToken = errors.New("github sync: device code expired")
+	ErrExpiredToken = clip.ErrSyncExpiredToken
 	// ErrAccessDenied means the user declined authorization in the browser.
-	ErrAccessDenied = errors.New("github sync: access denied")
+	ErrAccessDenied = clip.ErrSyncAccessDenied
 	// ErrNotAuthenticated means no GitHub token is stored in Secrets.
-	ErrNotAuthenticated = errors.New("github sync: not authenticated")
+	ErrNotAuthenticated = clip.ErrSyncNotAuthenticated
 )
 
 const deviceFlowGrantType = "urn:ietf:params:oauth:grant-type:device_code"
 
 // DeviceCode holds the response from GitHub's /login/device/code endpoint.
-type DeviceCode struct {
-	DeviceCode      string `json:"device_code"`
-	UserCode        string `json:"user_code"`
-	VerificationURI string `json:"verification_uri"`
-	ExpiresIn       int    `json:"expires_in"`
-	Interval        int    `json:"interval"`
-}
+type DeviceCode = clip.SyncDeviceCode
 
 type tokenResponse struct {
 	AccessToken string `json:"access_token"`
