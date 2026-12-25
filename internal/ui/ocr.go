@@ -254,14 +254,14 @@ func (a *App) clipOCRText(id string, fallback string) string {
 
 func (a *App) clipOCRBlocks(id string, fallback []clip.OCRBlock) []clip.OCRBlock {
 	if a == nil || a.allClips == nil || id == "" {
-		return fallback
+		return clip.NormalizeOCRBlocks(fallback)
 	}
 	for _, c := range a.allClips.Get() {
 		if c.ID == id {
-			return c.OCRBlocks
+			return clip.NormalizeOCRBlocks(c.OCRBlocks)
 		}
 	}
-	return fallback
+	return clip.NormalizeOCRBlocks(fallback)
 }
 
 func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node {

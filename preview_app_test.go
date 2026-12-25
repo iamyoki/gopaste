@@ -1113,8 +1113,15 @@ func TestPreviewLiveTextOverlayAlignsZoomPanPersistsAndCopiesSelection(t *testin
 				ovFrame.Origin.X, ovFrame.Origin.Y, imgT.TranslateX, imgT.TranslateY)
 		}
 
-		// 4. Drag-select a substring inside isolated box-0 -> copy button appears and copies without self-echo.
-		preview2.SelectTextRange("id:preview-ocr-box-0", "id:preview-ocr-block-0", 0, "id:preview-ocr-block-0", 5)
+		// 4. Drag-select a substring through unified preview-ocr-overlay -> copy button appears and copies without self-echo.
+		overlayView := preview2.Find("id:preview-ocr-overlay")
+		if overlayView.Props.PointerEvents != core.PointerEventsBoxNone {
+			t.Fatalf("expected preview-ocr-overlay PointerEventsBoxNone so blank areas still pan image, got %v", overlayView.Props.PointerEvents)
+		}
+		if got := preview2.Find("id:preview-ocr-box-0").Props.PointerEvents; got != core.PointerEventsOn {
+			t.Fatalf("expected preview-ocr-box-0 PointerEventsOn so text drags select, got %v", got)
+		}
+		preview2.SelectTextRange("id:preview-ocr-overlay", "id:preview-ocr-block-0", 0, "id:preview-ocr-block-0", 5)
 		app2.Settle()
 		if !preview2.Exists("id:preview-ocr-copy-selection") {
 			t.Fatal("expected preview-ocr-copy-selection button after selecting overlay text")
@@ -1132,6 +1139,15 @@ func TestPreviewLiveTextOverlayAlignsZoomPanPersistsAndCopiesSelection(t *testin
 		app2.Advance(500 * time.Millisecond)
 		if panel2.Exists("id:clip-row-1") {
 			t.Fatal("expected Live Text copy suppressed from Clip History (only 1 image clip should exist)")
+		}
+
+		// 4b. Cross-line selection across block-0 and block-1 joins lines with '\n' and preserves pan.
+		preview2.SelectTextRange("id:preview-ocr-overlay", "id:preview-ocr-block-0", 6, "id:preview-ocr-block-1", 2)
+		app2.Settle()
+		app2.Clipboard = "before-multiline"
+		preview2.Press("id:preview-ocr-copy-selection")
+		if app2.Clipboard != "Live\n世界" {
+			t.Fatalf("clipboard after cross-line Copy Selection = %q, want %q", app2.Clipboard, "Live\n世界")
 		}
 
 		// 5. Toggle hides and restores the Live Text overlay.

@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/audio"
 	"github.com/nsgo-dev/nsgo/core"
@@ -822,6 +824,76 @@ func (a *App) previewLinkNode(cx *core.Scope, c clip.Clip) core.Node {
 	}
 }
 
+func sliceUTF16(s string, start, end int) string {
+	if start >= end || s == "" {
+		return ""
+	}
+	u := utf16.Encode([]rune(s))
+	if start < 0 {
+		start = 0
+	}
+	if end > len(u) {
+		end = len(u)
+	}
+	if start >= end {
+		return ""
+	}
+	return string(utf16.Decode(u[start:end]))
+}
+
+func formatLiveTextSelection(sel core.TextSelection, blocks []clip.OCRBlock, rows []int, refs []core.Ref) string {
+	if len(sel.Ranges) > 0 && len(blocks) > 0 && len(refs) == len(blocks) && len(rows) == len(blocks) {
+		refToIdx := make(map[*core.Ref]int, len(refs))
+		for i := range refs {
+			refToIdx[&refs[i]] = i
+		}
+		var (
+			rowLines  []string
+			rowParts  []string
+			lastRow   = -1
+			matched   bool
+		)
+		flushRow := func() {
+			if len(rowParts) == 0 {
+				return
+			}
+			norm := clip.NormalizeOCRText(strings.Join(rowParts, " "))
+			if norm != "" {
+				rowLines = append(rowLines, norm)
+			}
+			rowParts = rowParts[:0]
+		}
+		for _, r := range sel.Ranges {
+			if r.Ref == nil || r.End <= r.Start {
+				continue
+			}
+			idx, ok := refToIdx[r.Ref]
+			if !ok {
+				continue
+			}
+			matched = true
+			part := sliceUTF16(blocks[idx].Text, r.Start, r.End)
+			if strings.TrimSpace(part) == "" {
+				continue
+			}
+			ri := rows[idx]
+			if lastRow >= 0 && ri != lastRow {
+				flushRow()
+			}
+			lastRow = ri
+			rowParts = append(rowParts, part)
+		}
+		flushRow()
+		if matched {
+			return strings.Join(rowLines, "\n")
+		}
+	}
+	if sel.Text == "" {
+		return ""
+	}
+	return clip.NormalizeOCRText(strings.ReplaceAll(sel.Text, "\t", " "))
+}
+
 func fittedPreviewImageSize(imgW, imgH int, boxW, boxH float64) (float64, float64) {
 	if imgW <= 0 || imgH <= 0 || boxW <= 0 || boxH <= 0 {
 		return boxW, boxH
@@ -977,18 +1049,26 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 				if !liveTextOn.Get() {
 					return nil
 				}
-				blocks := a.clipOCRBlocks(clipID, initialBlocks)
+				blocks, rowIdx := clip.OrderOCRBlocks(a.clipOCRBlocks(clipID, initialBlocks))
 				if len(blocks) == 0 {
 					return nil
 				}
+				blockRefs := make([]core.Ref, len(blocks))
+				rowCount := 0
+				for _, ri := range rowIdx {
+					if ri+1 > rowCount {
+						rowCount = ri + 1
+					}
+				}
 				var stopClear func() bool
-				onBlockSelection := func(sel core.TextSelection) {
-					if sel.Text != "" {
+				onOverlaySelection := func(sel core.TextSelection) {
+					formatted := formatLiveTextSelection(sel, blocks, rowIdx, blockRefs)
+					if formatted != "" {
 						if stopClear != nil {
 							stopClear()
 							stopClear = nil
 						}
-						selectedOverlayText.Set(sel.Text)
+						selectedOverlayText.Set(formatted)
 						return
 					}
 					if a.root != nil && !a.root.Disposed() {
@@ -1005,14 +1085,36 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 						selectedOverlayText.Set("")
 					}
 				}
+				rowBoundsAt := func(fitH float64) (minTop, maxBottom []float64) {
+					minTop = make([]float64, rowCount)
+					maxBottom = make([]float64, rowCount)
+					has := make([]bool, rowCount)
+					for i, b := range blocks {
+						ri := rowIdx[i]
+						t := b.Y * fitH
+						bt := (b.Y + b.Height) * fitH
+						if !has[ri] {
+							minTop[ri], maxBottom[ri], has[ri] = t, bt, true
+							continue
+						}
+						if t < minTop[ri] {
+							minTop[ri] = t
+						}
+						if bt > maxBottom[ri] {
+							maxBottom[ri] = bt
+						}
+					}
+					return minTop, maxBottom
+				}
 				blockNodes := make([]core.Node, 0, len(blocks))
 				for i, blk := range blocks {
 					b := blk
+					ri := rowIdx[i]
+					ref := &blockRefs[i]
 					blockNodes = append(blockNodes, core.View{
-						TestID:          fmt.Sprintf("preview-ocr-box-%d", i),
-						Selectable:      true,
-						Desktop:         core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-						OnTextSelection: onBlockSelection,
+						TestID:        fmt.Sprintf("preview-ocr-box-%d", i),
+						PointerEvents: core.PointerEventsOn,
+						Desktop:       core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 						Style: core.Style{
 							Position:       core.Absolute,
 							CornerRadius:   3,
@@ -1020,15 +1122,15 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 							Padding:        core.Symmetric(0, 3),
 							JustifyContent: core.JustifyCenter,
 							Overflow:       core.Hidden,
-							PointerEvents:  core.PointerEventsOn,
 							Cursor:         core.CursorText,
 						},
 						StyleFunc: func() core.Style {
 							fitW, fitH := stageSize()
 							const (
 								padX = 3.0
-								padY = 2.0
+								padY = 1.5
 							)
+							rowTops, rowBottoms := rowBoundsAt(fitH)
 							left := b.X*fitW - padX
 							if left < 0 {
 								left = 0
@@ -1045,13 +1147,43 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 							if bottom > fitH {
 								bottom = fitH
 							}
+							// Prevent padding/min-height from overlapping adjacent visual rows so
+							// NSGo's native SelectionModel keeps '\n' between stacked lines.
+							if ri > 0 {
+								mid := (rowBottoms[ri-1] + rowTops[ri]) / 2
+								if top < mid {
+									top = mid
+								}
+							}
+							if ri+1 < rowCount {
+								mid := (rowBottoms[ri] + rowTops[ri+1]) / 2
+								if bottom > mid {
+									bottom = mid
+								}
+							}
 							w := right - left
 							if w < 12 {
 								w = 12
 							}
 							h := bottom - top
 							if h < 14 {
-								h = 14
+								extra := 14 - h
+								topLimit := 0.0
+								if ri > 0 {
+									topLimit = (rowBottoms[ri-1] + rowTops[ri]) / 2
+								}
+								bottomLimit := fitH
+								if ri+1 < rowCount {
+									bottomLimit = (rowBottoms[ri] + rowTops[ri+1]) / 2
+								}
+								growTop := math.Min(extra/2, math.Max(0, top-topLimit))
+								growBot := math.Min(extra-growTop, math.Max(0, bottomLimit-bottom))
+								top -= growTop
+								bottom += growBot
+								h = bottom - top
+								if h < 1 {
+									h = 1
+								}
 							}
 							return core.Style{
 								Left:        core.Pt(core.Points(left)),
@@ -1065,6 +1197,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 						Children: []core.Node{
 							core.Text{
 								TestID:               fmt.Sprintf("preview-ocr-block-%d", i),
+								Ref:                  ref,
 								Content:              b.Text,
 								Selectable:           core.SelectableOn,
 								MaxLines:             1,
@@ -1097,9 +1230,11 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 					})
 				}
 				return core.View{
-					TestID:        "preview-ocr-overlay",
-					PointerEvents: core.PointerEventsBoxNone,
-					Desktop:       core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+					TestID:          "preview-ocr-overlay",
+					Selectable:      true,
+					PointerEvents:   core.PointerEventsBoxNone,
+					Desktop:         core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+					OnTextSelection: onOverlaySelection,
 					StyleFunc: func() core.Style {
 						return core.Style{
 							Position: core.Absolute,

@@ -115,7 +115,12 @@ type App struct {
 	panelDefaultPosSet bool
 	panelDefaultX      float32
 	panelDefaultY      float32
+	panelLastPosSet    bool
+	panelLastX         float32
+	panelLastY         float32
+	panelFramedByApp   bool
 	panelRestoring     bool
+	stopPanelRestore   func() bool
 
 	mainPanel    *desktop.Window
 	previewPanel *desktop.Window
@@ -264,7 +269,51 @@ func (a *App) showAndFocusSearch() {
 	if a.mainPanel == nil {
 		return
 	}
-	a.mainPanel.Show()
+	moved := a.panelMoved != nil && a.panelMoved.GetUntracked()
+	if moved && a.panelLastPosSet {
+		a.mainPanel.SetFrame(core.WindowFrame{
+			X:      core.Points(a.panelLastX),
+			Y:      core.Points(a.panelLastY),
+			Width:  core.Points(a.panelWidth.GetUntracked()),
+			Height: core.Points(a.panelHeight.GetUntracked()),
+			Move:   true,
+		})
+		a.panelFramedByApp = true
+		a.mainPanel.Show()
+	} else {
+		a.mainPanel.Show()
+		if a.panelFramedByApp && a.root != nil {
+			desktop.CursorPoint(a.root, func(pt core.Point, available bool) {
+				if !available || a.mainPanel == nil || a.root == nil || a.root.Disposed() {
+					return
+				}
+				if !core.Untracked(a.root, a.mainPanel.Visible) {
+					return
+				}
+				if a.panelMoved != nil && a.panelMoved.GetUntracked() {
+					return
+				}
+				disp, ok := displayAtPoint(a.root, pt)
+				if !ok {
+					return
+				}
+				w := core.Points(a.panelWidth.GetUntracked())
+				h := core.Points(a.panelHeight.GetUntracked())
+				next := computeDefaultPanelFrame(disp, w, h)
+				if !next.Move {
+					return
+				}
+				cur := a.mainPanel.Frame()
+				if !cur.Move || isPanelPosModified(float32(cur.X), float32(cur.Y), float32(next.X), float32(next.Y), true) || isPanelSizeModified(float32(cur.Width), float32(cur.Height)) {
+					a.beginPanelRestoreGuard()
+					a.panelDefaultX = float32(next.X)
+					a.panelDefaultY = float32(next.Y)
+					a.panelDefaultPosSet = true
+					a.mainPanel.SetFrame(next)
+				}
+			})
+		}
+	}
 	a.mainPanel.Focus()
 	if a.root != nil {
 		a.root.Run(func() {
@@ -552,18 +601,34 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 		}
 	})
 
+	wasFrameVisible := false
 	cx.Effect(func() {
+		vis := a.mainPanel != nil && a.mainPanel.Visible()
 		f := desktop.Frame(cx)
-		if !f.Move || a.panelRestoring {
+		if !vis {
+			wasFrameVisible = false
 			return
 		}
-		if a.mainPanel != nil && !core.Untracked(cx, a.mainPanel.Visible) {
+		justShown := !wasFrameVisible
+		wasFrameVisible = true
+		if !f.Move || a.panelRestoring {
 			return
 		}
 		fx, fy := float32(f.X), float32(f.Y)
 		fw, fh := float32(f.Width), float32(f.Height)
+		isMovedFlag := a.panelMoved != nil && a.panelMoved.GetUntracked()
+		if justShown && !isMovedFlag {
+			a.panelDefaultX = fx
+			a.panelDefaultY = fy
+			a.panelDefaultPosSet = true
+			return
+		}
 		if !a.panelDefaultPosSet {
-			if a.panelMoved != nil && a.panelMoved.GetUntracked() {
+			if isMovedFlag {
+				a.panelLastX = fx
+				a.panelLastY = fy
+				a.panelLastPosSet = true
+				a.savePanelFrame(fw, fh, fx, fy, true)
 				return
 			}
 			a.panelDefaultX = fx
@@ -574,6 +639,13 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 		moved := isPanelPosModified(fx, fy, a.panelDefaultX, a.panelDefaultY, true)
 		if a.panelMoved != nil && a.panelMoved.GetUntracked() != moved {
 			a.panelMoved.Set(moved)
+		}
+		if moved {
+			a.panelLastX = fx
+			a.panelLastY = fy
+			a.panelLastPosSet = true
+		} else {
+			a.panelLastPosSet = false
 		}
 		if moved || isPanelSizeModified(fw, fh) {
 			a.savePanelFrame(fw, fh, fx, fy, moved)
@@ -1108,13 +1180,15 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 					}
 				}
 
-				// NO OnPress on this container so empty list space drags the main panel.
+				// Keep WindowDragOn across empty list background while leaving a 14pt right margin
+				// so NSGo's 12pt scrollbar grab strip hits core.Scroll directly instead of HTCAPTION.
 				return core.View{
 					TestID:  "clip-list-content",
 					Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 					Style: core.Style{
 						MinHeight: core.Pct(100),
-						Padding:   core.Edges{Right: 10, Bottom: 12, Left: 10},
+						Margin:    core.Edges{Right: 14},
+						Padding:   core.Edges{Right: 0, Bottom: 12, Left: 10},
 						Gap:       2,
 					},
 					Children: children,
@@ -1346,12 +1420,20 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 
 		return vstack(core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 			core.Scroll{
-				Style: ui.FillRest,
+				TestID: "detail-scroll",
+				Style:  ui.FillRest,
 				Children: []core.Node{
-					// WindowDragOn inside Scroll (MinHeight 100%) lets empty preview background drag the window.
+					// Keep WindowDragOn across empty detail background while leaving a 14pt right margin
+					// so NSGo's 12pt scrollbar grab strip hits core.Scroll directly instead of HTCAPTION.
 					core.View{
+						TestID:  "detail-scroll-content",
 						Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-						Style:   core.Style{MinHeight: core.Pct(100), Padding: core.All(16), Gap: 14},
+						Style: core.Style{
+							MinHeight: core.Pct(100),
+							Margin:    core.Edges{Right: 14},
+							Padding:   core.Edges{Top: 16, Right: 2, Bottom: 16, Left: 16},
+							Gap:       14,
+						},
 						Children: []core.Node{
 							bodyNode,
 							ocrNode,

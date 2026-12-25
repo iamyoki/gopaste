@@ -52,13 +52,34 @@ func TestMainPanelPolishToolbarDragDeleteAndSelectable(t *testing.T) {
 			t.Fatalf("expected kind filter icons right-aligned in toolbar: scrollRight=%v lastBtnRight=%v (diff=%v)", scrollRight, lastBtnRight, diff)
 		}
 
-		// Sidebar list container enables window dragging on empty space (no OnPress intercepting it).
+		// Scrollable list and detail content keep WindowDragOn on background while leaving
+		// at least 12pt uncovered on the right edge for NSGo's scrollbar grab strip.
+		listScroll := panel.Find("id:clip-list")
 		listContent := panel.Find("id:clip-list-content")
 		if listContent.Props.WindowDrag != core.WindowDragOn {
 			t.Fatalf("clip-list-content WindowDrag = %v, want WindowDragOn", listContent.Props.WindowDrag)
 		}
 		if listContent.Events != 0 {
 			t.Fatalf("clip-list-content must not attach press/focus events (blocks WindowDragOn on empty space), got mask=%v", listContent.Events)
+		}
+		listGap := (listScroll.Bounds().Origin.X + listScroll.Bounds().Size.Width) -
+			(listContent.Bounds().Origin.X + listContent.Bounds().Size.Width)
+		if listGap < 12 {
+			t.Fatalf("clip-list-content right margin gap = %v, want >= 12pt to keep scrollbar draggable", listGap)
+		}
+
+		detailScroll := panel.Find("id:detail-scroll")
+		detailContent := panel.Find("id:detail-scroll-content")
+		if detailContent.Props.WindowDrag != core.WindowDragOn {
+			t.Fatalf("detail-scroll-content WindowDrag = %v, want WindowDragOn", detailContent.Props.WindowDrag)
+		}
+		detailGap := (detailScroll.Bounds().Origin.X + detailScroll.Bounds().Size.Width) -
+			(detailContent.Bounds().Origin.X + detailContent.Bounds().Size.Width)
+		if detailGap < 12 {
+			t.Fatalf("detail-scroll-content right margin gap = %v, want >= 12pt to keep scrollbar draggable", detailGap)
+		}
+		if row.Props.WindowDrag != core.WindowDragOn {
+			t.Fatalf("kind-toolbar-row WindowDrag = %v, want WindowDragOn", row.Props.WindowDrag)
 		}
 		if !panel.Exists("id:clip-row-0") {
 			t.Fatal("expected clip-row-0 present")

@@ -13,5 +13,5 @@ GoPaste renders **Preview Panel** previews (triggered by `Space` or clicking med
 ## Consequences
 
 - `Text`, `Link`, `Color`, `Image` (with interactive **OCR Text**, wheel zoom, drag pan), `Video` (via `core.Video`), and `Audio` preview identically on Windows and macOS with native file drag-out and save-as export.
-- Selectable text/OCR cards and CJK whitespace normalization ship first; image-overlay Live Text box selection (using WinRT `OcrWord.BoundingRect` and Apple Vision `boundingBoxForRange:`) is deferred to a dedicated follow-up ticket.
+- **Live Text** image-overlay cross-line selection (using WinRT `OcrWord.BoundingRect` and Apple Vision `boundingBoxForRange:`, sorted in visual reading order) is shipped inside **Preview Panel**, while preserving drag-to-pan on blank image areas.
 - On Windows, OCR accuracy for a language depends on the corresponding Windows OCR language pack being installed.

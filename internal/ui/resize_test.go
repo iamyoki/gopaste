@@ -134,25 +134,40 @@ func TestPanelSizeModifiedAndInitialClamp(t *testing.T) {
 }
 
 func TestComputeResetFrameCentersAndClamps(t *testing.T) {
-	area := core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1440, Height: 900}}
-	cur := core.WindowFrame{X: 100, Y: 100, Width: 980, Height: 720, Move: true}
-	got := computeResetFrame(cur, area)
-	want := core.WindowFrame{X: 200, Y: 200, Width: DefaultMainPanelWidth, Height: DefaultMainPanelHeight, Move: true}
+	primary := core.DisplayInfo{
+		Frame:        core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1440, Height: 900}},
+		VisibleFrame: core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1440, Height: 860}},
+	}
+	moved := core.WindowFrame{X: 60, Y: 500, Width: 980, Height: 720, Move: true}
+	got := computeResetFrame(moved, primary)
+	// Horizontal center: (1440-780)/2 = 330; vertical upper 1/3: 900/3 - 520/2 = 40.
+	want := core.WindowFrame{X: 330, Y: 40, Width: DefaultMainPanelWidth, Height: DefaultMainPanelHeight, Move: true}
 	if got != want {
-		t.Fatalf("centered reset = %+v, want %+v", got, want)
+		t.Fatalf("primary reset = %+v, want %+v", got, want)
 	}
 
-	offscreen := core.WindowFrame{X: -100, Y: -50, Width: 640, Height: 420, Move: true}
-	got = computeResetFrame(offscreen, area)
-	want = core.WindowFrame{X: 0, Y: 0, Width: DefaultMainPanelWidth, Height: DefaultMainPanelHeight, Move: true}
+	secondary := core.DisplayInfo{
+		Frame:        core.Bounds{Origin: core.Point{X: 1440, Y: 100}, Size: core.Size{Width: 1200, Height: 800}},
+		VisibleFrame: core.Bounds{Origin: core.Point{X: 1440, Y: 140}, Size: core.Size{Width: 1200, Height: 740}},
+	}
+	got = computeResetFrame(core.WindowFrame{X: 1500, Y: 500, Width: 800, Height: 600, Move: true}, secondary)
+	// X: 1440 + (1200-780)/2 = 1650; Y: 100 + 800/3 - 260 ≈ 106.7, clamped to VisibleFrame top 140.
+	want = core.WindowFrame{X: 1650, Y: 140, Width: DefaultMainPanelWidth, Height: DefaultMainPanelHeight, Move: true}
 	if got != want {
-		t.Fatalf("clamped reset = %+v, want %+v", got, want)
+		t.Fatalf("secondary clamped reset = %+v, want %+v", got, want)
 	}
 
+	noDisplay := core.DisplayInfo{}
 	unmoved := core.WindowFrame{Width: 980, Height: 720, Move: false}
-	got = computeResetFrame(unmoved, area)
+	got = computeResetFrame(unmoved, noDisplay)
 	want = core.WindowFrame{Width: DefaultMainPanelWidth, Height: DefaultMainPanelHeight, Move: false}
 	if got != want {
-		t.Fatalf("unmoved reset = %+v, want %+v", got, want)
+		t.Fatalf("unmoved reset without display = %+v, want %+v", got, want)
+	}
+	fallbackMoved := core.WindowFrame{X: 100, Y: 100, Width: 980, Height: 720, Move: true}
+	got = computeResetFrame(fallbackMoved, noDisplay)
+	want = core.WindowFrame{X: 200, Y: 200, Width: DefaultMainPanelWidth, Height: DefaultMainPanelHeight, Move: true}
+	if got != want {
+		t.Fatalf("moved fallback reset without display = %+v, want %+v", got, want)
 	}
 }

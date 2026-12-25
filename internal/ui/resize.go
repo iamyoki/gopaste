@@ -27,7 +27,7 @@ const (
 	// MaxMainPanelHeight is the maximum allowed main panel height in points.
 	MaxMainPanelHeight = 1200
 
-	resizeEdgeThickness core.Points = 6
+	resizeEdgeThickness core.Points = 4
 	resizeCornerSize    core.Points = 12
 	panelSizeEpsilon                = 1
 )
@@ -124,57 +124,108 @@ func computeResizedFrame(
 	return core.WindowFrame{X: x, Y: y, Width: w, Height: h, Move: true}
 }
 
-func computeResetFrame(cur core.WindowFrame, area core.Bounds) core.WindowFrame {
+func computeDefaultPanelFrame(display core.DisplayInfo, width, height core.Points) core.WindowFrame {
+	screen := display.Frame
+	work := display.VisibleFrame
+	if screen.Size.Width <= 0 || screen.Size.Height <= 0 {
+		screen = work
+	}
+	if work.Size.Width <= 0 || work.Size.Height <= 0 {
+		work = screen
+	}
+	if screen.Size.Width <= 0 || screen.Size.Height <= 0 {
+		return core.WindowFrame{Width: width, Height: height, Move: false}
+	}
+	x := screen.Origin.X + (screen.Size.Width-width)/2
+	y := screen.Origin.Y + screen.Size.Height/3 - height/2
+	maxX := work.Origin.X + work.Size.Width - width
+	maxY := work.Origin.Y + work.Size.Height - height
+	if maxX < work.Origin.X {
+		maxX = work.Origin.X
+	}
+	if maxY < work.Origin.Y {
+		maxY = work.Origin.Y
+	}
+	x = clampPt(x, work.Origin.X, maxX)
+	y = clampPt(y, work.Origin.Y, maxY)
+	return core.WindowFrame{X: roundPt(x), Y: roundPt(y), Width: width, Height: height, Move: true}
+}
+
+func computeResetFrame(cur core.WindowFrame, display core.DisplayInfo) core.WindowFrame {
 	w := core.Points(DefaultMainPanelWidth)
 	h := core.Points(DefaultMainPanelHeight)
+	if def := computeDefaultPanelFrame(display, w, h); def.Move {
+		return def
+	}
 	if !cur.Move {
 		return core.WindowFrame{Width: w, Height: h, Move: false}
 	}
 	x := cur.X + (cur.Width-w)/2
 	y := cur.Y + (cur.Height-h)/2
-	if area.Size.Width > 0 && area.Size.Height > 0 {
-		maxX := area.Origin.X + area.Size.Width - w
-		maxY := area.Origin.Y + area.Size.Height - h
-		if maxX < area.Origin.X {
-			maxX = area.Origin.X
-		}
-		if maxY < area.Origin.Y {
-			maxY = area.Origin.Y
-		}
-		x = clampPt(x, area.Origin.X, maxX)
-		y = clampPt(y, area.Origin.Y, maxY)
-	}
 	return core.WindowFrame{X: roundPt(x), Y: roundPt(y), Width: w, Height: h, Move: true}
 }
 
-func activeDisplayArea(cx *core.Scope, frame core.WindowFrame) core.Bounds {
+func activeDisplay(cx *core.Scope, frame core.WindowFrame) core.DisplayInfo {
 	env := cx.Env()
 	if env == nil {
-		return core.Bounds{}
+		return core.DisplayInfo{}
 	}
 	displays := env.Displays()
 	if len(displays) == 0 {
-		d := env.Display()
-		if d.VisibleFrame.Size.Width > 0 && d.VisibleFrame.Size.Height > 0 {
-			return d.VisibleFrame
-		}
-		return d.Frame
+		return env.Display()
 	}
 	center := core.Point{
 		X: frame.X + frame.Width/2,
 		Y: frame.Y + frame.Height/2,
 	}
-	chosen := displays[0]
 	for _, d := range displays {
 		if d.Frame.Contains(center) {
-			chosen = d
-			break
+			return d
 		}
 	}
-	if chosen.VisibleFrame.Size.Width > 0 && chosen.VisibleFrame.Size.Height > 0 {
-		return chosen.VisibleFrame
+	return displays[0]
+}
+
+func displayAtPoint(cx *core.Scope, pt core.Point) (core.DisplayInfo, bool) {
+	env := cx.Env()
+	if env == nil {
+		return core.DisplayInfo{}, false
 	}
-	return chosen.Frame
+	displays := env.Displays()
+	if len(displays) == 0 {
+		d := env.Display()
+		if d.Frame.Size.Width > 0 && d.Frame.Size.Height > 0 {
+			return d, true
+		}
+		if d.VisibleFrame.Size.Width > 0 && d.VisibleFrame.Size.Height > 0 {
+			return d, true
+		}
+		return core.DisplayInfo{}, false
+	}
+	for _, d := range displays {
+		if d.Frame.Contains(pt) {
+			return d, true
+		}
+	}
+	return displays[0], true
+}
+
+func (a *App) beginPanelRestoreGuard() {
+	if a.stopPanelRestore != nil {
+		a.stopPanelRestore()
+		a.stopPanelRestore = nil
+	}
+	a.panelRestoring = true
+	if a.root != nil {
+		a.root.Run(func() {
+			a.stopPanelRestore = a.root.AfterFunc(120*time.Millisecond, func() {
+				a.stopPanelRestore = nil
+				a.panelRestoring = false
+			})
+		})
+	} else {
+		a.panelRestoring = false
+	}
 }
 
 func (a *App) initPanelSize(cx *core.Scope, w, h float32, prefs clip.Settings) {
@@ -184,7 +235,12 @@ func (a *App) initPanelSize(cx *core.Scope, w, h float32, prefs clip.Settings) {
 	a.panelDefaultPosSet = false
 	a.panelDefaultX = 0
 	a.panelDefaultY = 0
+	a.panelLastPosSet = prefs.PanelMoved
+	a.panelLastX = prefs.PanelX
+	a.panelLastY = prefs.PanelY
+	a.panelFramedByApp = prefs.PanelMoved
 	a.panelRestoring = false
+	a.stopPanelRestore = nil
 }
 
 func (a *App) savePanelFrame(w, h, x, y float32, moved bool) {
@@ -243,35 +299,35 @@ func (a *App) restorePanelSize(cx *core.Scope) {
 		cur.Width = core.Points(a.panelWidth.GetUntracked())
 		cur.Height = core.Points(a.panelHeight.GetUntracked())
 	}
-	next := computeResetFrame(cur, activeDisplayArea(cx, cur))
-	if a.panelDefaultPosSet && cur.Move {
+	disp := activeDisplay(cx, cur)
+	next := computeResetFrame(cur, disp)
+	hasDisplay := disp.Frame.Size.Width > 0 && disp.Frame.Size.Height > 0 || disp.VisibleFrame.Size.Width > 0 && disp.VisibleFrame.Size.Height > 0
+	if !hasDisplay && a.panelDefaultPosSet && cur.Move {
 		next.X = core.Points(a.panelDefaultX)
 		next.Y = core.Points(a.panelDefaultY)
 		next.Move = true
-	} else if next.Move {
+	}
+	a.beginPanelRestoreGuard()
+	if next.Move {
 		a.panelDefaultX = float32(next.X)
 		a.panelDefaultY = float32(next.Y)
 		a.panelDefaultPosSet = true
 	}
-	a.panelRestoring = true
 	a.panelWidth.Set(DefaultMainPanelWidth)
 	a.panelHeight.Set(DefaultMainPanelHeight)
 	if a.panelMoved != nil {
 		a.panelMoved.Set(false)
 	}
+	a.panelLastX = 0
+	a.panelLastY = 0
+	a.panelLastPosSet = false
 	if a.mainPanel != nil {
 		a.mainPanel.SetFrame(next)
+		if next.Move {
+			a.panelFramedByApp = true
+		}
 	}
 	a.savePanelFrame(0, 0, 0, 0, false)
-	if a.root != nil {
-		a.root.Run(func() {
-			a.root.AfterFunc(120*time.Millisecond, func() {
-				a.panelRestoring = false
-			})
-		})
-	} else {
-		a.panelRestoring = false
-	}
 }
 
 func (a *App) restoreSizeButton(cx *core.Scope) core.Node {
@@ -443,6 +499,9 @@ func (a *App) makeResizeHandle(spec resizeHandleSpec) core.Node {
 				next := computeResizedFrame(startFrame, spec.dir, dx, dy, core.Points(MinMainPanelWidth), core.Points(MinMainPanelHeight), core.Points(MaxMainPanelWidth), core.Points(MaxMainPanelHeight))
 				a.panelWidth.Set(float32(next.Width))
 				a.panelHeight.Set(float32(next.Height))
+				if next.Move {
+					a.panelFramedByApp = true
+				}
 				a.mainPanel.SetFrame(next)
 			case core.GestureEnded:
 				if !dragging {
@@ -454,6 +513,14 @@ func (a *App) makeResizeHandle(spec resizeHandleSpec) core.Node {
 				next := computeResizedFrame(startFrame, spec.dir, dx, dy, core.Points(MinMainPanelWidth), core.Points(MinMainPanelHeight), core.Points(MaxMainPanelWidth), core.Points(MaxMainPanelHeight))
 				a.panelWidth.Set(float32(next.Width))
 				a.panelHeight.Set(float32(next.Height))
+				if next.Move {
+					a.panelFramedByApp = true
+					if a.panelDefaultPosSet && isPanelPosModified(float32(next.X), float32(next.Y), a.panelDefaultX, a.panelDefaultY, true) {
+						a.panelLastX = float32(next.X)
+						a.panelLastY = float32(next.Y)
+						a.panelLastPosSet = true
+					}
+				}
 				a.mainPanel.SetFrame(next)
 				if isPanelSizeModified(float32(next.Width), float32(next.Height)) {
 					a.savePanelSize(float32(next.Width), float32(next.Height))

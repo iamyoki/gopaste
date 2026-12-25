@@ -179,3 +179,42 @@ func TestServiceRecognizeStructuredOCR(t *testing.T) {
 		t.Fatalf("OCRBlocks[1].Text = %q, want 中文标题", got.OCRBlocks[1].Text)
 	}
 }
+
+func TestOrderOCRBlocksReadingOrderAndRowClustering(t *testing.T) {
+	t.Run("sorts unsorted multi-row and multi-column blocks in reading order", func(t *testing.T) {
+		ordered, rows := OrderOCRBlocks([]OCRBlock{
+			{Text: "Row 2", X: 0.10, Y: 0.50, Width: 0.30, Height: 0.08},
+			{Text: "Row 1 Right", X: 0.55, Y: 0.12, Width: 0.30, Height: 0.08},
+			{Text: "Row 1 Left", X: 0.10, Y: 0.10, Width: 0.30, Height: 0.08},
+		})
+		if len(ordered) != 3 || len(rows) != 3 {
+			t.Fatalf("got %d ordered / %d rows, want 3", len(ordered), len(rows))
+		}
+		wantText := []string{"Row 1 Left", "Row 1 Right", "Row 2"}
+		wantRows := []int{0, 0, 1}
+		for i := range wantText {
+			if ordered[i].Text != wantText[i] || rows[i] != wantRows[i] {
+				t.Fatalf("idx %d: got (%q, row=%d), want (%q, row=%d)", i, ordered[i].Text, rows[i], wantText[i], wantRows[i])
+			}
+		}
+	})
+
+	t.Run("tall block does not greedily merge distinct rows", func(t *testing.T) {
+		ordered, rows := OrderOCRBlocks([]OCRBlock{
+			{Text: "Line A", X: 0.10, Y: 0.10, Width: 0.25, Height: 0.06},
+			{Text: "Tall", X: 0.50, Y: 0.05, Width: 0.20, Height: 0.30},
+			{Text: "Line B", X: 0.10, Y: 0.20, Width: 0.25, Height: 0.06},
+			{Text: "Line C", X: 0.10, Y: 0.30, Width: 0.25, Height: 0.06},
+		})
+		if len(ordered) != 4 {
+			t.Fatalf("got %d blocks, want 4", len(ordered))
+		}
+		rowByText := make(map[string]int, len(ordered))
+		for i, b := range ordered {
+			rowByText[b.Text] = rows[i]
+		}
+		if rowByText["Line A"] == rowByText["Line B"] || rowByText["Line B"] == rowByText["Line C"] {
+			t.Fatalf("distinct lines merged into same row: %+v (rows=%v)", ordered, rows)
+		}
+	})
+}

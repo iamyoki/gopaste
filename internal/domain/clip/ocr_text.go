@@ -2,6 +2,7 @@ package clip
 
 import (
 	"math"
+	"sort"
 	"strings"
 	"unicode"
 )
@@ -23,13 +24,23 @@ type OCRResult struct {
 	Blocks []OCRBlock
 }
 
-// NormalizeOCRBlocks cleans block text and clamps bounding boxes into [0, 1].
-// Empty, non-finite, or degenerate blocks are dropped.
+// NormalizeOCRBlocks cleans block text, clamps bounding boxes into [0, 1],
+// and returns blocks sorted in visual reading order (top-to-bottom rows,
+// left-to-right within each row). Empty, non-finite, or degenerate blocks are
+// dropped.
 func NormalizeOCRBlocks(blocks []OCRBlock) []OCRBlock {
+	ordered, _ := OrderOCRBlocks(blocks)
+	return ordered
+}
+
+// OrderOCRBlocks cleans, clamps, clusters into visual rows, and sorts blocks
+// in reading order (top-to-bottom rows, left-to-right within each row). It
+// returns the ordered blocks alongside each block's 0-based visual row index.
+func OrderOCRBlocks(blocks []OCRBlock) ([]OCRBlock, []int) {
 	if len(blocks) == 0 {
-		return nil
+		return nil, nil
 	}
-	out := make([]OCRBlock, 0, len(blocks))
+	cleaned := make([]OCRBlock, 0, len(blocks))
 	for _, b := range blocks {
 		text := NormalizeOCRText(b.Text)
 		if text == "" {
@@ -65,7 +76,7 @@ func NormalizeOCRBlocks(blocks []OCRBlock) []OCRBlock {
 		if w <= 0 || h <= 0 {
 			continue
 		}
-		out = append(out, OCRBlock{
+		cleaned = append(cleaned, OCRBlock{
 			Text:   text,
 			X:      x1,
 			Y:      y1,
@@ -73,10 +84,65 @@ func NormalizeOCRBlocks(blocks []OCRBlock) []OCRBlock {
 			Height: h,
 		})
 	}
-	if len(out) == 0 {
-		return nil
+	if len(cleaned) == 0 {
+		return nil, nil
 	}
-	return out
+
+	// Sort by vertical center first, then Y, then X, for single-sweep row clustering.
+	sort.SliceStable(cleaned, func(i, j int) bool {
+		ci := cleaned[i].Y + cleaned[i].Height/2
+		cj := cleaned[j].Y + cleaned[j].Height/2
+		if ci != cj {
+			return ci < cj
+		}
+		if cleaned[i].Y != cleaned[j].Y {
+			return cleaned[i].Y < cleaned[j].Y
+		}
+		return cleaned[i].X < cleaned[j].X
+	})
+
+	type rowCluster struct {
+		centerSum float64
+		heightSum float64
+		items     []OCRBlock
+	}
+	var clusters []rowCluster
+	for _, b := range cleaned {
+		cy := b.Y + b.Height/2
+		if len(clusters) > 0 {
+			last := &clusters[len(clusters)-1]
+			n := float64(len(last.items))
+			rowCy := last.centerSum / n
+			rowH := last.heightSum / n
+			if math.Abs(cy-rowCy) <= 0.5*math.Min(b.Height, rowH) {
+				last.centerSum += cy
+				last.heightSum += b.Height
+				last.items = append(last.items, b)
+				continue
+			}
+		}
+		clusters = append(clusters, rowCluster{
+			centerSum: cy,
+			heightSum: b.Height,
+			items:     []OCRBlock{b},
+		})
+	}
+
+	ordered := make([]OCRBlock, 0, len(cleaned))
+	rowIndices := make([]int, 0, len(cleaned))
+	for ri, cl := range clusters {
+		sort.SliceStable(cl.items, func(i, j int) bool {
+			if cl.items[i].X != cl.items[j].X {
+				return cl.items[i].X < cl.items[j].X
+			}
+			return cl.items[i].Y < cl.items[j].Y
+		})
+		for _, b := range cl.items {
+			ordered = append(ordered, b)
+			rowIndices = append(rowIndices, ri)
+		}
+	}
+	return ordered, rowIndices
 }
 
 // NormalizeOCRText cleans OS-native OCR output by normalizing line endings,

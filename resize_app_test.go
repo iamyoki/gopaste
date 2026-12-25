@@ -226,3 +226,127 @@ func TestMainPanelResizeClampsAndHandlesEdges(t *testing.T) {
 		t.Fatalf("expected persisted panel size cleared to 0x0, got %vx%v", saved.PanelWidth, saved.PanelHeight)
 	}
 }
+
+func TestMainPanelMoveAlwaysOnTopRestoreAndHideReopen(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	baseEnv := func(frame core.WindowFrame) core.Environment {
+		return core.Environment{
+			OS:          core.OSWindows,
+			Idiom:       core.IdiomDesktop,
+			Locale:      "en-US",
+			Lifecycle:   core.LifecycleActive,
+			WindowFrame: frame,
+			Displays: []core.DisplayInfo{
+				{
+					ID:           "main",
+					Main:         true,
+					Frame:        core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1440, Height: 900}},
+					VisibleFrame: core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1440, Height: 860}},
+				},
+			},
+		}
+	}
+	displayEnv := func() nsgotest.Option {
+		return nsgotest.Environment(baseEnv(core.WindowFrame{}))
+	}
+	// Canonical default for 1440x900: X=(1440-780)/2=330, Y=900/3-520/2=40.
+	const wantDefX, wantDefY core.Points = 330, 40
+
+	t.Run("move then always-on-top then restore resets position and keeps always-on-top", func(t *testing.T) {
+		dataDir := t.TempDir()
+		t.Run("ui", func(t *testing.T) {
+			app := nsgotest.StartApp(t, appWithDataDir(dataDir), displayEnv())
+			app.HotKey("alt+v")
+			panel := app.Surface("id:main-panel")
+
+			// Simulate OS initial placement at default (330, 40), then user drag to (100, 120).
+			app.SetEnvironment(baseEnv(core.WindowFrame{X: wantDefX, Y: wantDefY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true}))
+			app.SetEnvironment(baseEnv(core.WindowFrame{X: 100, Y: 120, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true}))
+
+			if !panel.Exists("id:restore-size-btn") {
+				t.Fatal("expected restore-size-btn visible after moving panel")
+			}
+
+			// Turn on Always-on-Top and verify floating level.
+			panel.Press("id:always-on-top-btn")
+			app.Settle()
+			if lvlReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetLevel); !ok || lvlReq.Level != core.WindowLevelFloating {
+				t.Fatalf("expected WindowLevelFloating after toggling always-on-top, got %+v (ok=%v)", lvlReq, ok)
+			}
+
+			// Click Restore: must restore BOTH size and canonical upper-1/3 position, keep Always-on-Top.
+			panel.Press("id:restore-size-btn")
+			app.Settle()
+			req, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetFrame)
+			if !ok {
+				t.Fatal("expected WindowSetFrame request after restore-size-btn")
+			}
+			if req.Frame.X != wantDefX || req.Frame.Y != wantDefY || req.Frame.Width != ui.DefaultMainPanelWidth || req.Frame.Height != ui.DefaultMainPanelHeight {
+				t.Fatalf("restored frame = %+v, want X=%v Y=%v %vx%v", req.Frame, wantDefX, wantDefY, ui.DefaultMainPanelWidth, ui.DefaultMainPanelHeight)
+			}
+			if panel.Exists("id:restore-size-btn") {
+				t.Fatal("expected restore-size-btn hidden after restore")
+			}
+			lvlReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetLevel)
+			if !ok || lvlReq.Level != core.WindowLevelFloating {
+				t.Fatalf("expected WindowLevelFloating preserved after restore, got %+v (ok=%v)", lvlReq, ok)
+			}
+		})
+		saved, found := readSettings(t, dataDir)
+		if found && (saved.PanelMoved || saved.PanelX != 0 || saved.PanelY != 0) {
+			t.Fatalf("expected cleared persisted move state, got %+v", saved)
+		}
+	})
+
+	t.Run("restart with persisted moved position restores to canonical default, not moved origin", func(t *testing.T) {
+		dataDir := t.TempDir()
+		s := clip.DefaultSettings("alt+v")
+		s.PanelMoved = true
+		s.PanelX = 120
+		s.PanelY = 90
+		seedSettings(t, dataDir, s)
+
+		app := nsgotest.StartApp(t, appWithDataDir(dataDir), displayEnv())
+		app.HotKey("alt+v")
+		panel := app.Surface("id:main-panel")
+		if !panel.Exists("id:restore-size-btn") {
+			t.Fatal("expected restore-size-btn visible after restart with PanelMoved=true")
+		}
+		panel.Press("id:always-on-top-btn")
+		app.Settle()
+		panel.Press("id:restore-size-btn")
+		app.Settle()
+
+		req, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetFrame)
+		if !ok {
+			t.Fatal("expected WindowSetFrame request on restore after restart")
+		}
+		if req.Frame.X != wantDefX || req.Frame.Y != wantDefY {
+			t.Fatalf("restored frame after restart = (%v, %v), want canonical default (%v, %v)", req.Frame.X, req.Frame.Y, wantDefX, wantDefY)
+		}
+		if lvlReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetLevel); !ok || lvlReq.Level != core.WindowLevelFloating {
+			t.Fatalf("expected WindowLevelFloating preserved after restore on restart, got %+v (ok=%v)", lvlReq, ok)
+		}
+	})
+
+	t.Run("move then hide and reopen preserves moved position until restore", func(t *testing.T) {
+		dataDir := t.TempDir()
+		app := nsgotest.StartApp(t, appWithDataDir(dataDir), displayEnv())
+		app.HotKey("alt+v")
+		panel := app.Surface("id:main-panel")
+
+		app.SetEnvironment(baseEnv(core.WindowFrame{X: wantDefX, Y: wantDefY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true}))
+		app.SetEnvironment(baseEnv(core.WindowFrame{X: 160, Y: 210, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true}))
+
+		panel.Key("escape")
+		app.Settle()
+
+		app.HotKey("alt+v")
+		app.Settle()
+		req, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetFrame)
+		if !ok || req.Frame.X != 160 || req.Frame.Y != 210 || !req.Frame.Move {
+			t.Fatalf("expected reopen to reapply moved frame (160, 210), got %+v (ok=%v)", req, ok)
+		}
+	})
+}

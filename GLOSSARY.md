@@ -36,6 +36,14 @@ _Avoid_: 直接粘贴、一键粘贴、快速粘贴
 通过空格键或点击媒体内容唤出、用于查看 **Clip** 完整内容与 **OCR Text** 的独立预览浮窗。
 _Avoid_: Quick Look 窗口、详情页、预览弹窗
 
+**Main Panel**:
+通过全局快捷键或系统托盘图标唤出、用于浏览、搜索与复用 **Clip History** 的主悬浮面板。
+_Avoid_: 主窗口、剪贴板弹窗、主浮窗
+
+**Live Text**:
+在 **Preview Panel** 的 `Image` 类型 **Clip** 画面上叠加可跨行框选与复制的 **OCR Text** 交互层。
+_Avoid_: 图片选字框、文字叠层、OCR 浮层
+
 **OCR Text**:
 从 `Image` 类型 **Clip** 中离线识别提取、可供搜索与复制的文本内容。
 _Avoid_: 图片文字、识别结果、扫描文本
