@@ -178,8 +178,8 @@ func TestAsyncOCRNonBlockingSearchDetailPreviewCopyRerecognizeAndPersist(t *test
 		if !panel.Exists("id:clip-row-0") || panel.Exists("id:clip-row-1") {
 			t.Fatalf("expected exactly 1 clip matching OCR text '2026-991', clip-count=%q", panel.Find("id:clip-count").Text)
 		}
-		if !panel.Exists("id:detail-kind-badge >> text:Image") {
-			t.Fatalf("expected detail-kind-badge Image for matched clip, texts=%v", panel.Texts())
+		if got := panel.Find("id:detail-kind-icon").Props.Label; got != "Image" {
+			t.Fatalf("expected detail-kind-icon Image for matched clip, got %q", got)
 		}
 		panel.Press("id:search-clear")
 

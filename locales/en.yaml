@@ -7,10 +7,11 @@ menuClearShort: Clear
 menuSync: Sync
 menuSettings: Settings
 menuQuit: Quit
-searchPlaceholder: "Search content or kind (e.g. image / text)..."
+searchPlaceholder: "Search clips or kinds..."
 filterAll: All
 filterText: Text
 filterLink: Links
+filterColor: Colors
 filterImage: Images
 filterVideo: Videos
 filterAudio: Audio
@@ -140,6 +141,7 @@ metaTime: Time
 metaFile: File
 kindTextBadge: Text
 kindLinkBadge: Link
+kindColorBadge: Color
 kindImageBadge: Image
 kindVideoBadge: Video
 kindAudioBadge: Audio

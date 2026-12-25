@@ -18,6 +18,7 @@ type Kind string
 const (
 	KindText  Kind = "text"
 	KindLink  Kind = "link"
+	KindColor Kind = "color"
 	KindImage Kind = "image"
 	KindVideo Kind = "video"
 	KindAudio Kind = "audio"
@@ -82,10 +83,17 @@ func DefaultRetentionPolicy() RetentionPolicy {
 	}
 }
 
-// ClassifyText returns KindLink for a single-line http/https URL and KindText otherwise.
+// ClassifyText returns KindColor for a single-line valid CSS color,
+// KindLink for a single-line http/https URL, and KindText otherwise.
 func ClassifyText(text string) Kind {
 	trimmed := strings.TrimSpace(text)
-	if trimmed == "" || strings.ContainsAny(trimmed, " \t\r\n") {
+	if trimmed == "" || strings.ContainsAny(trimmed, "\r\n") {
+		return KindText
+	}
+	if _, ok := ParseCSSColor(trimmed); ok {
+		return KindColor
+	}
+	if strings.ContainsAny(trimmed, " \t") {
 		return KindText
 	}
 	u, err := url.ParseRequestURI(trimmed)
