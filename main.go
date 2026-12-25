@@ -16,18 +16,19 @@ import (
 	"gopaste/internal/ui"
 )
 
-// GitHubClientID may be injected at build time via:
+// GitHubClientID is the embedded public GitHub OAuth App Client ID used for
+// Device Flow sign-in. It may be overridden at build time via:
 //
 //	-ldflags "-X main.GitHubClientID=..."
 //
-// When unset, GOPASTE_GITHUB_CLIENT_ID is read from the environment.
-var GitHubClientID string
+// or at runtime via the GOPASTE_GITHUB_CLIENT_ID environment variable.
+var GitHubClientID = "Ov23liNHS2tIkDceoQGn"
 
 func resolvedGitHubClientID() string {
-	if id := strings.TrimSpace(GitHubClientID); id != "" {
-		return id
+	if envID := strings.TrimSpace(os.Getenv("GOPASTE_GITHUB_CLIENT_ID")); envID != "" {
+		return envID
 	}
-	return strings.TrimSpace(os.Getenv("GOPASTE_GITHUB_CLIENT_ID"))
+	return strings.TrimSpace(GitHubClientID)
 }
 
 func main() {

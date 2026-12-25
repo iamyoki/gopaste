@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -54,6 +55,78 @@ var ErrPublicRepository = errors.New("github sync: sync repository must be priva
 
 // ErrUnauthorized indicates GitHub explicitly rejected the stored token (HTTP 401).
 var ErrUnauthorized = errors.New("github sync: unauthorized")
+
+// RateLimitError indicates GitHub throttled a request with HTTP 403 or 429.
+type RateLimitError struct {
+	RetryAfter time.Duration
+	StatusCode int
+	Message    string
+}
+
+func (e *RateLimitError) Error() string {
+	if e == nil {
+		return "github sync: rate limited"
+	}
+	secs := int(e.RetryAfter.Round(time.Second).Seconds())
+	if secs < 1 {
+		secs = 1
+	}
+	if e.Message != "" {
+		return fmt.Sprintf("github sync: rate limited (HTTP %d, retry after %ds): %s", e.StatusCode, secs, e.Message)
+	}
+	return fmt.Sprintf("github sync: rate limited (HTTP %d, retry after %ds)", e.StatusCode, secs)
+}
+
+const defaultRateLimitBackoff = 60 * time.Second
+
+func parseRateLimitError(status int, header http.Header, raw []byte) *RateLimitError {
+	if status != http.StatusTooManyRequests && status != http.StatusForbidden {
+		return nil
+	}
+	retryHeader := strings.TrimSpace(header.Get("Retry-After"))
+	remaining := strings.TrimSpace(header.Get("X-RateLimit-Remaining"))
+	resetHeader := strings.TrimSpace(header.Get("X-RateLimit-Reset"))
+	bodyText := strings.TrimSpace(string(raw))
+	lowerBody := strings.ToLower(bodyText)
+
+	if status == http.StatusForbidden && retryHeader == "" && remaining != "0" && !strings.Contains(lowerBody, "rate limit") {
+		return nil
+	}
+
+	retryAfter := defaultRateLimitBackoff
+	if retryHeader != "" {
+		if secs, err := strconv.Atoi(retryHeader); err == nil && secs > 0 {
+			retryAfter = time.Duration(secs) * time.Second
+		} else if when, err := http.ParseTime(retryHeader); err == nil {
+			if d := time.Until(when); d > 0 {
+				retryAfter = d
+			} else {
+				retryAfter = time.Second
+			}
+		}
+	} else if resetHeader != "" {
+		if unixSec, err := strconv.ParseInt(resetHeader, 10, 64); err == nil {
+			if d := time.Until(time.Unix(unixSec, 0)); d > 0 {
+				retryAfter = d
+			} else {
+				retryAfter = time.Second
+			}
+		}
+	}
+
+	msg := bodyText
+	var apiErr struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &apiErr) == nil && strings.TrimSpace(apiErr.Message) != "" {
+		msg = strings.TrimSpace(apiErr.Message)
+	}
+	return &RateLimitError{
+		RetryAfter: retryAfter,
+		StatusCode: status,
+		Message:    msg,
+	}
+}
 
 // Config customizes GitHub OAuth and REST API endpoints and limits.
 type Config struct {
@@ -126,19 +199,20 @@ type Syncer struct {
 	cfg     Config
 	client  *http.Client
 
-	mu      sync.RWMutex
-	encrypt bool
-	owner   string
+	mu       sync.RWMutex
+	encrypt  bool
+	owner    string
+	repo     string
 }
 
 // NewSyncer constructs a Syncer backed by the provided Secrets port using
-// default GitHub endpoints and client-side encryption enabled.
+// default GitHub endpoints and client-side encryption disabled (opt-in).
 func NewSyncer(secrets clip.Secrets) *Syncer {
 	return NewSyncerWithConfig(secrets, nil, Config{})
 }
 
 // NewSyncerWithConfig constructs a Syncer with explicit MediaStore and Config.
-// Client-side AES-256-GCM encryption defaults to ON.
+// Client-side AES-256-GCM encryption defaults to OFF (opt-in per ADR-0002).
 func NewSyncerWithConfig(secrets clip.Secrets, media clip.MediaStore, cfg Config) *Syncer {
 	resolved := cfg.withDefaults()
 	client := resolved.HTTPClient
@@ -150,13 +224,38 @@ func NewSyncerWithConfig(secrets clip.Secrets, media clip.MediaStore, cfg Config
 		media:   media,
 		cfg:     resolved,
 		client:  client,
-		encrypt: true,
+		encrypt: false,
+		repo:    resolved.RepoName,
 	}
 }
 
 // Config returns the effective Syncer configuration.
 func (s *Syncer) Config() Config {
-	return s.cfg
+	cfg := s.cfg
+	cfg.RepoName = s.repoName()
+	return cfg
+}
+
+// SetRepoName updates the target private GitHub repository name. An empty
+// name reverts to DefaultRepoName.
+func (s *Syncer) SetRepoName(name string) {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		trimmed = DefaultRepoName
+	}
+	s.mu.Lock()
+	s.repo = trimmed
+	s.mu.Unlock()
+}
+
+func (s *Syncer) repoName() string {
+	s.mu.RLock()
+	name := s.repo
+	s.mu.RUnlock()
+	if strings.TrimSpace(name) == "" {
+		return DefaultRepoName
+	}
+	return name
 }
 
 // SetMediaStore attaches or replaces the MediaStore used for Image Clip blobs.
@@ -259,6 +358,9 @@ func (s *Syncer) apiRequest(ctx context.Context, method, path, tok string, paylo
 	if err != nil {
 		return resp.StatusCode, nil, err
 	}
+	if rlErr := parseRateLimitError(resp.StatusCode, resp.Header, raw); rlErr != nil {
+		return resp.StatusCode, raw, rlErr
+	}
 	return resp.StatusCode, raw, nil
 }
 
@@ -314,7 +416,8 @@ func (s *Syncer) EnsurePrivateRepo(ctx context.Context, owner string) (RepoInfo,
 }
 
 func (s *Syncer) ensurePrivateRepoWithToken(ctx context.Context, tok, owner string) (RepoInfo, error) {
-	path := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(s.cfg.RepoName))
+	repoName := s.repoName()
+	path := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(repoName))
 	status, raw, err := s.apiRequest(ctx, http.MethodGet, path, tok, nil)
 	if err != nil {
 		return RepoInfo{}, fmt.Errorf("github sync: check repo: %w", err)
@@ -334,7 +437,7 @@ func (s *Syncer) ensurePrivateRepoWithToken(ctx context.Context, tok, owner stri
 	}
 
 	status, raw, err = s.apiRequest(ctx, http.MethodPost, "/user/repos", tok, map[string]any{
-		"name":        s.cfg.RepoName,
+		"name":        repoName,
 		"private":     true,
 		"auto_init":   true,
 		"description": "GoPaste private clipboard sync repository",
@@ -363,7 +466,7 @@ type gitTreeEntry struct {
 }
 
 func (s *Syncer) createBlob(ctx context.Context, tok, owner string, data []byte) (string, error) {
-	path := fmt.Sprintf("/repos/%s/%s/git/blobs", url.PathEscape(owner), url.PathEscape(s.cfg.RepoName))
+	path := fmt.Sprintf("/repos/%s/%s/git/blobs", url.PathEscape(owner), url.PathEscape(s.repoName()))
 	status, raw, err := s.apiRequest(ctx, http.MethodPost, path, tok, map[string]any{
 		"content":  base64.StdEncoding.EncodeToString(data),
 		"encoding": "base64",
@@ -384,7 +487,7 @@ func (s *Syncer) createBlob(ctx context.Context, tok, owner string, data []byte)
 }
 
 func (s *Syncer) getBlob(ctx context.Context, tok, owner, sha string) ([]byte, error) {
-	path := fmt.Sprintf("/repos/%s/%s/git/blobs/%s", url.PathEscape(owner), url.PathEscape(s.cfg.RepoName), url.PathEscape(sha))
+	path := fmt.Sprintf("/repos/%s/%s/git/blobs/%s", url.PathEscape(owner), url.PathEscape(s.repoName()), url.PathEscape(sha))
 	status, raw, err := s.apiRequest(ctx, http.MethodGet, path, tok, nil)
 	if err != nil {
 		return nil, fmt.Errorf("github sync: get blob: %w", err)
@@ -406,7 +509,7 @@ func (s *Syncer) getContentBytes(ctx context.Context, tok, owner, filePath strin
 	escapedPath := escapeRepoPath(filePath)
 	path := fmt.Sprintf("/repos/%s/%s/contents/%s?ref=%s",
 		url.PathEscape(owner),
-		url.PathEscape(s.cfg.RepoName),
+		url.PathEscape(s.repoName()),
 		escapedPath,
 		url.QueryEscape(s.cfg.Branch),
 	)
@@ -443,7 +546,7 @@ func (s *Syncer) getContentBytes(ctx context.Context, tok, owner, filePath strin
 }
 
 func (s *Syncer) existingUploadEntries(ctx context.Context, tok, owner string) []gitTreeEntry {
-	repoBase := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(s.cfg.RepoName))
+	repoBase := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(s.repoName()))
 	refPath := repoBase + "/git/refs/heads/" + url.PathEscape(s.cfg.Branch)
 	status, raw, err := s.apiRequest(ctx, http.MethodGet, refPath, tok, nil)
 	if err != nil || status != http.StatusOK {
@@ -504,6 +607,14 @@ func (s *Syncer) existingUploadEntries(ctx context.Context, tok, owner string) [
 // Video, Audio, and File Clips are excluded from automatic background sync.
 func (s *Syncer) PushSnapshot(ctx context.Context, clips []clip.Clip) error {
 	return s.PushSnapshotWithTombstones(ctx, clips, nil)
+}
+
+// ForceRewriteSnapshot force-pushes a fresh orphan single-commit Sync Snapshot
+// using the current encryption mode (dropping any prior snapshot.json/snapshot.enc
+// and old-format media/* blobs). Used for encryption boundary transitions and
+// forgotten-passphrase overwrite resets (see ADR-0002).
+func (s *Syncer) ForceRewriteSnapshot(ctx context.Context, clips []clip.Clip, deleted map[string]time.Time) error {
+	return s.PushSnapshotWithTombstones(ctx, clips, deleted)
 }
 
 // PushSnapshotWithTombstones writes Text, Link, and Image Clips along with
@@ -648,7 +759,7 @@ func (s *Syncer) PushSnapshotWithTombstones(ctx context.Context, clips []clip.Cl
 	}
 
 	// Build a fresh tree with NO base_tree so deleted images are excluded.
-	repoBase := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(s.cfg.RepoName))
+	repoBase := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(s.repoName()))
 	status, raw, err := s.apiRequest(ctx, http.MethodPost, repoBase+"/git/trees", tok, map[string]any{
 		"tree": treeEntries,
 	})
@@ -725,7 +836,7 @@ func (s *Syncer) PullSnapshotWithTombstones(ctx context.Context) ([]clip.Clip, m
 	if err != nil {
 		return nil, nil, err
 	}
-	repoPath := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(s.cfg.RepoName))
+	repoPath := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(s.repoName()))
 	status, raw, err := s.apiRequest(ctx, http.MethodGet, repoPath, tok, nil)
 	if err != nil {
 		return nil, nil, fmt.Errorf("github sync: check repo: %w", err)
@@ -909,7 +1020,7 @@ func (s *Syncer) UploadMedia(ctx context.Context, c clip.Clip, maxBytes int64) e
 		"branch":  s.cfg.Branch,
 	}
 	escaped := escapeRepoPath(uploadPath)
-	contentEndpoint := fmt.Sprintf("/repos/%s/%s/contents/%s", url.PathEscape(owner), url.PathEscape(s.cfg.RepoName), escaped)
+	contentEndpoint := fmt.Sprintf("/repos/%s/%s/contents/%s", url.PathEscape(owner), url.PathEscape(s.repoName()), escaped)
 	// Include existing SHA when replacing an already-uploaded file.
 	if getStatus, getRaw, getErr := s.apiRequest(ctx, http.MethodGet, contentEndpoint+"?ref="+url.QueryEscape(s.cfg.Branch), tok, nil); getErr == nil && getStatus == http.StatusOK {
 		var existing struct {

@@ -3,9 +3,11 @@ package ui
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -16,7 +18,9 @@ import (
 )
 
 const (
-	syncDebounceDelay = 2 * time.Second
+	defaultSyncDebounce       = 10 * time.Second
+	defaultSyncMinInterval    = 60 * time.Second
+	defaultSyncManualCooldown = 3 * time.Second
 )
 
 // ScopeSecrets adapts NSGo's OS keychain Secrets API to clip.Secrets.
@@ -81,30 +85,79 @@ func WithSyncDebounce(d time.Duration) AppOption {
 	}
 }
 
-type syncState struct {
-	connected            *core.Signal[bool]
-	user                 *core.Signal[string]
-	repo                 *core.Signal[string]
-	waitingCode          *core.Signal[string]
-	syncing              *core.Signal[bool]
-	statusMsg            *core.Signal[string]
-	errorMsg             *core.Signal[string]
-	encryptionOn         *core.Signal[bool]
-	passphraseDraft      *core.Signal[string]
-	passphraseSaved      *core.Signal[string]
-	passphraseConfigured *core.Signal[bool]
-	uploading            *core.Signal[bool]
-	uploadClipID         *core.Signal[string]
-	uploadStatus         *core.Signal[string]
-	uploadError          *core.Signal[string]
+// WithSyncSchedule overrides automatic debounce, minimum automatic push interval,
+// and manual sync cooldown (useful for deterministic rate-limiting tests).
+func WithSyncSchedule(debounce, minInterval, manualCooldown time.Duration) AppOption {
+	return func(a *App) {
+		a.syncDebounce = debounce
+		a.syncMinInterval = minInterval
+		a.syncManualCooldown = manualCooldown
+		a.syncScheduleSet = true
+	}
+}
 
-	rootCtx       context.Context
-	syncCancel    context.CancelFunc
-	pollCancel    context.CancelFunc
-	pollGen       uint64
-	passphraseGen uint64
-	sessionGen    uint64
-	stopDebounce  func() bool
+type syncState struct {
+	connected              *core.Signal[bool]
+	user                   *core.Signal[string]
+	repo                   *core.Signal[string]
+	repoNameDraft          *core.Signal[string]
+	waitingCode            *core.Signal[string]
+	syncing                *core.Signal[bool]
+	statusMsg              *core.Signal[string]
+	errorMsg               *core.Signal[string]
+	encryptionOn           *core.Signal[bool]
+	passphraseDraft        *core.Signal[string]
+	passphraseSaved        *core.Signal[string]
+	passphraseConfigured   *core.Signal[bool]
+	decryptFailed          *core.Signal[bool]
+	decryptConfirmOpen     *core.Signal[bool]
+	resetRemoteConfirmOpen *core.Signal[bool]
+	uploading              *core.Signal[bool]
+	uploadClipID           *core.Signal[string]
+	uploadStatus           *core.Signal[string]
+	uploadError            *core.Signal[string]
+
+	passphraseRef    core.Ref
+	rootCtx          context.Context
+	syncCancel       context.CancelFunc
+	pollCancel       context.CancelFunc
+	pollGen          uint64
+	passphraseGen    uint64
+	sessionGen       uint64
+	stopDebounce     func() bool
+	lastAutoSyncAt   time.Time
+	lastManualSyncAt time.Time
+	rateLimitUntil   time.Time
+}
+
+func (a *App) syncSchedule() (debounce, minInterval, manualCooldown time.Duration) {
+	if a.syncScheduleSet {
+		debounce = a.syncDebounce
+		minInterval = a.syncMinInterval
+		manualCooldown = a.syncManualCooldown
+		if debounce < 0 {
+			debounce = 0
+		}
+		if minInterval < 0 {
+			minInterval = 0
+		}
+		if manualCooldown < 0 {
+			manualCooldown = 0
+		}
+		return debounce, minInterval, manualCooldown
+	}
+	debounce = a.syncDebounce
+	if debounce <= 0 {
+		debounce = defaultSyncDebounce
+	}
+	return debounce, defaultSyncMinInterval, defaultSyncManualCooldown
+}
+
+func (a *App) syncNowTime() time.Time {
+	if a.root != nil {
+		return a.root.WallTime()
+	}
+	return time.Now()
 }
 
 func (a *App) initSync(cx *core.Scope) {
@@ -114,12 +167,16 @@ func (a *App) initSync(cx *core.Scope) {
 	if a.secrets == nil {
 		a.secrets = NewScopeSecrets(cx)
 	}
-	// Default encryption mode is ON; read persisted preference from bbolt settings store.
-	encOn := true
+	// Default encryption mode is OFF (opt-in per ADR-0002); read persisted prefs from bbolt.
+	encOn := false
+	repoName := clip.DefaultSyncRepoName
 	if a.settings != nil {
-		encOn = a.settings.prefs.GetUntracked().IsEncryptionEnabled()
+		prefs := a.settings.prefs.GetUntracked()
+		encOn = prefs.IsEncryptionEnabled()
+		repoName = prefs.EffectiveSyncRepoName()
 	}
 	a.syncer.SetEncryptionEnabled(encOn)
+	a.syncer.SetRepoName(repoName)
 
 	var rootCtx context.Context
 	cx.Run(func() {
@@ -127,25 +184,29 @@ func (a *App) initSync(cx *core.Scope) {
 	})
 
 	st := &syncState{
-		connected:            core.NewSignal(cx, false),
-		user:                 core.NewSignal(cx, ""),
-		repo:                 core.NewSignal(cx, ""),
-		waitingCode:          core.NewSignal(cx, ""),
-		syncing:              core.NewSignal(cx, false),
-		statusMsg:            core.NewSignal(cx, ""),
-		errorMsg:             core.NewSignal(cx, ""),
-		encryptionOn:         core.NewSignal(cx, encOn),
-		passphraseDraft:      core.NewSignal(cx, ""),
-		passphraseSaved:      core.NewSignal(cx, ""),
-		passphraseConfigured: core.NewSignal(cx, false),
-		uploading:            core.NewSignal(cx, false),
-		uploadClipID:         core.NewSignal(cx, ""),
-		uploadStatus:         core.NewSignal(cx, ""),
-		uploadError:          core.NewSignal(cx, ""),
-		rootCtx:              rootCtx,
+		connected:              core.NewSignal(cx, false),
+		user:                   core.NewSignal(cx, ""),
+		repo:                   core.NewSignal(cx, ""),
+		repoNameDraft:          core.NewSignal(cx, repoName),
+		waitingCode:            core.NewSignal(cx, ""),
+		syncing:                core.NewSignal(cx, false),
+		statusMsg:              core.NewSignal(cx, ""),
+		errorMsg:               core.NewSignal(cx, ""),
+		encryptionOn:           core.NewSignal(cx, encOn),
+		passphraseDraft:        core.NewSignal(cx, ""),
+		passphraseSaved:        core.NewSignal(cx, ""),
+		passphraseConfigured:   core.NewSignal(cx, false),
+		decryptFailed:          core.NewSignal(cx, false),
+		decryptConfirmOpen:     core.NewSignal(cx, false),
+		resetRemoteConfirmOpen: core.NewSignal(cx, false),
+		uploading:              core.NewSignal(cx, false),
+		uploadClipID:           core.NewSignal(cx, ""),
+		uploadStatus:           core.NewSignal(cx, ""),
+		uploadError:            core.NewSignal(cx, ""),
+		rootCtx:                rootCtx,
 	}
 	a.sync = st
-	// Plug into #6's SettingsSection extension seam with zero edits to settings.go.
+	// Plug into SettingsSection extension seam with zero edits to settings.go.
 	a.settingsSections = append(a.settingsSections, a.syncSettingsSection)
 
 	// Probe existing credentials off the UI thread; if a token exists, mark
@@ -187,36 +248,48 @@ func (a *App) initSync(cx *core.Scope) {
 				if st.sessionGen != gen || bgCtx.Err() != nil {
 					return
 				}
-				if errors.Is(err, github.ErrUnauthorized) {
-					st.connected.Set(false)
-					st.user.Set("")
-					st.repo.Set("")
-				}
-				st.errorMsg.Set(a.formatSyncError(root, err))
+				a.handleSyncError(root, err)
 			})
 			return
 		}
-		repoName := login + "/" + syncer.Config().RepoName
+		fullRepo := login + "/" + syncer.Config().RepoName
 		root.Post(func() {
 			if st.sessionGen != gen || bgCtx.Err() != nil {
 				return
 			}
 			st.connected.Set(true)
 			st.user.Set(login)
-			st.repo.Set(repoName)
-			a.runSync(false)
+			st.repo.Set(fullRepo)
+			a.runSync(false, false)
 		})
 	}()
 }
 
 // SyncNow triggers a manual pull, hash-merge, and compacted snapshot push when
-// connected. When disconnected, it opens the Settings window to guide setup.
+// connected. Manual sync bypasses the 60s automatic minimum interval and enforces
+// only a short cooldown (3s default) against rapid double-clicks. When
+// disconnected, it opens the Settings window to guide setup.
 func (a *App) SyncNow() {
 	if a.sync == nil || a.syncer == nil || !a.sync.connected.GetUntracked() {
 		a.OpenSettings()
 		return
 	}
-	a.runSync(true)
+	st := a.sync
+	if st.syncing.GetUntracked() {
+		return
+	}
+	_, _, manualCooldown := a.syncSchedule()
+	now := a.syncNowTime()
+	if manualCooldown > 0 && !st.lastManualSyncAt.IsZero() && now.Sub(st.lastManualSyncAt) < manualCooldown {
+		return
+	}
+	if st.stopDebounce != nil {
+		st.stopDebounce()
+		st.stopDebounce = nil
+	}
+	st.lastManualSyncAt = now
+	st.lastAutoSyncAt = now
+	a.runSync(true, true)
 }
 
 func (a *App) scheduleSync() {
@@ -230,21 +303,90 @@ func (a *App) scheduleSync() {
 		a.sync.stopDebounce()
 		a.sync.stopDebounce = nil
 	}
-	delay := a.syncDebounce
-	if delay <= 0 {
-		delay = syncDebounceDelay
-	}
+	debounce, _, _ := a.syncSchedule()
 	root := a.root
 	st := a.sync
 	root.Run(func() {
-		st.stopDebounce = root.AfterFunc(delay, func() {
+		st.stopDebounce = root.AfterFunc(debounce, func() {
 			st.stopDebounce = nil
-			a.runSync(true)
+			a.tryAutoSync()
 		})
 	})
 }
 
-func (a *App) runSync(pushAfterMerge bool) {
+func (a *App) tryAutoSync() {
+	if a.sync == nil || a.syncer == nil || a.root == nil {
+		return
+	}
+	st := a.sync
+	if !st.connected.GetUntracked() {
+		return
+	}
+	_, minInterval, _ := a.syncSchedule()
+	now := a.syncNowTime()
+
+	var earliest time.Time
+	if minInterval > 0 && !st.lastAutoSyncAt.IsZero() {
+		earliest = st.lastAutoSyncAt.Add(minInterval)
+	}
+	if !st.rateLimitUntil.IsZero() && st.rateLimitUntil.After(earliest) {
+		earliest = st.rateLimitUntil
+	}
+	if !earliest.IsZero() && now.Before(earliest) {
+		wait := earliest.Sub(now)
+		root := a.root
+		root.Run(func() {
+			st.stopDebounce = root.AfterFunc(wait, func() {
+				st.stopDebounce = nil
+				a.tryAutoSync()
+			})
+		})
+		return
+	}
+	if st.syncing.GetUntracked() {
+		// Retry shortly once the current sync finishes.
+		wait := minInterval
+		if wait <= 0 {
+			wait = 50 * time.Millisecond
+		}
+		root := a.root
+		root.Run(func() {
+			st.stopDebounce = root.AfterFunc(wait, func() {
+				st.stopDebounce = nil
+				a.tryAutoSync()
+			})
+		})
+		return
+	}
+	st.lastAutoSyncAt = now
+	a.runSync(true, false)
+}
+
+func (a *App) handleSyncError(root *core.Scope, err error) {
+	if a.sync == nil || err == nil {
+		return
+	}
+	st := a.sync
+	if errors.Is(err, github.ErrUnauthorized) {
+		st.connected.Set(false)
+		st.user.Set("")
+		st.repo.Set("")
+	}
+	if errors.Is(err, github.ErrDecryptionFailed) {
+		st.decryptFailed.Set(true)
+	}
+	var rlErr *github.RateLimitError
+	if errors.As(err, &rlErr) {
+		backoff := rlErr.RetryAfter
+		if backoff <= 0 {
+			backoff = 60 * time.Second
+		}
+		st.rateLimitUntil = a.syncNowTime().Add(backoff)
+	}
+	st.errorMsg.Set(a.formatSyncError(root, err))
+}
+
+func (a *App) runSync(pushAfterMerge, _ bool) {
 	if a.sync == nil || a.syncer == nil || a.svc == nil || a.root == nil {
 		return
 	}
@@ -287,12 +429,7 @@ func (a *App) runSync(pushAfterMerge bool) {
 					return
 				}
 				st.syncing.Set(false)
-				if errors.Is(err, github.ErrUnauthorized) {
-					st.connected.Set(false)
-					st.user.Set("")
-					st.repo.Set("")
-				}
-				st.errorMsg.Set(a.formatSyncError(root, err))
+				a.handleSyncError(root, err)
 				a.refresh(false)
 			})
 			return
@@ -304,6 +441,7 @@ func (a *App) runSync(pushAfterMerge bool) {
 			}
 			st.syncing.Set(false)
 			st.errorMsg.Set("")
+			st.decryptFailed.Set(false)
 			st.statusMsg.Set(locales.SyncLastSynced(root))
 			a.refresh(false)
 		})
@@ -315,6 +453,25 @@ func (a *App) connectGitHub() {
 		return
 	}
 	st := a.sync
+	root := a.root
+
+	repoName, err := clip.ValidateSyncRepoName(st.repoNameDraft.GetUntracked())
+	if err != nil {
+		st.errorMsg.Set(locales.SyncRepoNameInvalid(root))
+		return
+	}
+	if a.settings != nil {
+		cur := a.settings.prefs.GetUntracked()
+		cur.SyncRepoName = repoName
+		if err := a.persistSettings(cur); err != nil {
+			st.errorMsg.Set(err.Error())
+			return
+		}
+		a.settings.prefs.Set(cur)
+	}
+	st.repoNameDraft.Set(repoName)
+	a.syncer.SetRepoName(repoName)
+
 	if st.pollCancel != nil {
 		st.pollCancel()
 		st.pollCancel = nil
@@ -323,7 +480,6 @@ func (a *App) connectGitHub() {
 	st.statusMsg.Set("")
 	st.waitingCode.Set("")
 
-	root := a.root
 	pollCtx, cancel := context.WithCancel(st.rootCtx)
 	st.pollGen++
 	gen := st.pollGen
@@ -421,7 +577,7 @@ func (a *App) connectGitHub() {
 					return
 				}
 				st.waitingCode.Set("")
-				st.errorMsg.Set(a.formatSyncError(root, err))
+				a.handleSyncError(root, err)
 			})
 			return
 		}
@@ -438,7 +594,7 @@ func (a *App) connectGitHub() {
 					return
 				}
 				st.waitingCode.Set("")
-				st.errorMsg.Set(a.formatSyncError(root, err))
+				a.handleSyncError(root, err)
 			})
 			return
 		}
@@ -457,7 +613,7 @@ func (a *App) connectGitHub() {
 			st.repo.Set(repoInfo.FullName)
 			st.errorMsg.Set("")
 			st.statusMsg.Set("")
-			a.runSync(false)
+			a.runSync(false, false)
 		})
 	}()
 }
@@ -502,67 +658,384 @@ func (a *App) disconnectGitHub() {
 	st.passphraseSaved.Set("")
 	st.passphraseDraft.Set("")
 	st.passphraseConfigured.Set(false)
+	st.decryptFailed.Set(false)
+	st.decryptConfirmOpen.Set(false)
+	st.resetRemoteConfirmOpen.Set(false)
+	st.lastAutoSyncAt = time.Time{}
+	st.lastManualSyncAt = time.Time{}
+	st.rateLimitUntil = time.Time{}
 }
 
 func (a *App) setEncryptionEnabled(_ *core.Scope, on bool) {
 	if a.sync == nil || a.syncer == nil {
 		return
 	}
+	st := a.sync
+	if on {
+		// Plaintext -> Encrypted: reveal passphrase input; persistence and forced
+		// snapshot.enc rewrite happen when a non-empty passphrase is saved.
+		st.encryptionOn.Set(true)
+		st.errorMsg.Set("")
+		st.passphraseSaved.Set("")
+		return
+	}
+
+	// Encrypted -> Plaintext: require secondary confirmation when connected or
+	// when a passphrase is stored in the keychain.
+	if st.connected.GetUntracked() || st.passphraseConfigured.GetUntracked() {
+		st.decryptConfirmOpen.Set(true)
+		return
+	}
+
 	if a.settings != nil {
 		cur := a.settings.prefs.GetUntracked()
-		cur.SetEncryptionEnabled(on)
+		cur.SetEncryptionEnabled(false)
 		if err := a.persistSettings(cur); err != nil {
-			a.sync.errorMsg.Set(err.Error())
+			st.errorMsg.Set(err.Error())
 			return
 		}
 		a.settings.prefs.Set(cur)
 	}
-	a.syncer.SetEncryptionEnabled(on)
-	a.sync.encryptionOn.Set(on)
-	a.sync.errorMsg.Set("")
+	a.syncer.SetEncryptionEnabled(false)
+	st.encryptionOn.Set(false)
+	st.errorMsg.Set("")
+}
+
+func (a *App) confirmDisableEncryption() {
+	if a.sync == nil || a.syncer == nil || a.root == nil {
+		return
+	}
+	st := a.sync
+	st.decryptConfirmOpen.Set(false)
+	root := a.root
+	connected := st.connected.GetUntracked()
+
+	if !connected {
+		if a.settings != nil {
+			cur := a.settings.prefs.GetUntracked()
+			cur.SetEncryptionEnabled(false)
+			if err := a.persistSettings(cur); err != nil {
+				st.errorMsg.Set(err.Error())
+				return
+			}
+			a.settings.prefs.Set(cur)
+		}
+		a.syncer.SetEncryptionEnabled(false)
+		st.encryptionOn.Set(false)
+		st.passphraseDraft.Set("")
+		st.passphraseConfigured.Set(false)
+		st.passphraseSaved.Set("")
+		st.decryptFailed.Set(false)
+		st.errorMsg.Set("")
+		if secrets := a.secrets; secrets != nil {
+			bgCtx := st.rootCtx
+			go func() { _ = secrets.Delete(bgCtx, github.SecretPassphraseKey) }()
+		}
+		return
+	}
+
+	if st.syncing.GetUntracked() {
+		return
+	}
+	st.syncing.Set(true)
+	st.errorMsg.Set("")
+	st.statusMsg.Set("")
+
+	gen := st.sessionGen
+	syncCtx, cancel := context.WithCancel(st.rootCtx)
+	st.syncCancel = cancel
+	svc := a.svc
+	syncer := a.syncer
+	secrets := a.secrets
+	prevEnc := syncer.EncryptionEnabled()
+	syncer.SetEncryptionEnabled(false)
+
+	go func() {
+		defer func() {
+			cancel()
+			root.Post(func() {
+				if st.sessionGen == gen {
+					st.syncCancel = nil
+				}
+			})
+		}()
+
+		err := svc.ForcePushSnapshot(syncCtx)
+		if syncCtx.Err() != nil || errors.Is(err, context.Canceled) {
+			syncer.SetEncryptionEnabled(prevEnc)
+			root.Post(func() {
+				if st.sessionGen == gen {
+					st.syncing.Set(false)
+				}
+			})
+			return
+		}
+		if err != nil {
+			syncer.SetEncryptionEnabled(prevEnc)
+			root.Post(func() {
+				if st.sessionGen != gen {
+					return
+				}
+				st.syncing.Set(false)
+				a.handleSyncError(root, err)
+			})
+			return
+		}
+
+		if secrets != nil {
+			_ = secrets.Delete(syncCtx, github.SecretPassphraseKey)
+		}
+
+		root.Post(func() {
+			if st.sessionGen != gen {
+				return
+			}
+			if a.settings != nil {
+				cur := a.settings.prefs.GetUntracked()
+				cur.SetEncryptionEnabled(false)
+				_ = a.persistSettings(cur)
+				a.settings.prefs.Set(cur)
+			}
+			st.syncing.Set(false)
+			st.encryptionOn.Set(false)
+			st.passphraseDraft.Set("")
+			st.passphraseConfigured.Set(false)
+			st.passphraseSaved.Set("")
+			st.decryptFailed.Set(false)
+			st.errorMsg.Set("")
+			st.statusMsg.Set(locales.SyncEncryptionDisabledRewritten(root))
+			st.lastAutoSyncAt = a.syncNowTime()
+			a.refresh(false)
+		})
+	}()
 }
 
 func (a *App) saveSyncPassphrase(_ *core.Scope) {
-	if a.sync == nil || a.secrets == nil {
+	if a.sync == nil || a.secrets == nil || a.root == nil {
 		return
 	}
-	pass := a.sync.passphraseDraft.GetUntracked()
-	secrets := a.secrets
-	root := a.root
 	st := a.sync
+	root := a.root
+	pass := st.passphraseDraft.GetUntracked()
+	if pass == "" {
+		st.errorMsg.Set(locales.SyncPassphraseRequired(root))
+		st.passphraseSaved.Set("")
+		return
+	}
+
+	secrets := a.secrets
+	syncer := a.syncer
+	svc := a.svc
 	bgCtx := st.rootCtx
+	connected := st.connected.GetUntracked()
 	st.passphraseGen++
-	gen := st.passphraseGen
+	passGen := st.passphraseGen
+	sessGen := st.sessionGen
+
+	if connected && syncer != nil && svc != nil {
+		st.syncing.Set(true)
+		st.errorMsg.Set("")
+		st.statusMsg.Set("")
+	}
+
 	go func() {
 		if bgCtx.Err() != nil {
 			return
 		}
-		var err error
-		if pass == "" {
-			err = secrets.Delete(bgCtx, github.SecretPassphraseKey)
-		} else {
-			err = secrets.Set(bgCtx, github.SecretPassphraseKey, pass)
+		if err := secrets.Set(bgCtx, github.SecretPassphraseKey, pass); err != nil {
+			if bgCtx.Err() != nil {
+				return
+			}
+			root.Post(func() {
+				if st.passphraseGen != passGen || bgCtx.Err() != nil {
+					return
+				}
+				st.syncing.Set(false)
+				st.errorMsg.Set(a.formatSyncError(root, err))
+				st.passphraseSaved.Set("")
+			})
+			return
 		}
+
+		// Plaintext -> Encrypted: when connected, force-rewrite remote snapshot.enc
+		// and drop old plaintext snapshot.json / media/* blobs immediately.
+		var rewriteErr error
+		if connected && syncer != nil && svc != nil {
+			prevEnc := syncer.EncryptionEnabled()
+			syncer.SetEncryptionEnabled(true)
+			rewriteErr = svc.ForcePushSnapshot(bgCtx)
+			if rewriteErr != nil {
+				syncer.SetEncryptionEnabled(prevEnc)
+			}
+		}
+
 		if bgCtx.Err() != nil {
 			return
 		}
 		root.Post(func() {
-			if st.passphraseGen != gen || bgCtx.Err() != nil {
+			if st.passphraseGen != passGen || bgCtx.Err() != nil {
 				return
 			}
-			if err != nil {
-				st.errorMsg.Set(a.formatSyncError(root, err))
+			if rewriteErr != nil {
+				if st.sessionGen == sessGen {
+					st.syncing.Set(false)
+				}
+				a.handleSyncError(root, rewriteErr)
 				st.passphraseSaved.Set("")
 				return
 			}
+			if a.settings != nil {
+				cur := a.settings.prefs.GetUntracked()
+				cur.SetEncryptionEnabled(true)
+				if err := a.persistSettings(cur); err != nil {
+					st.syncing.Set(false)
+					st.errorMsg.Set(err.Error())
+					return
+				}
+				a.settings.prefs.Set(cur)
+			}
+			if syncer != nil {
+				syncer.SetEncryptionEnabled(true)
+			}
+			st.syncing.Set(false)
+			st.encryptionOn.Set(true)
 			st.errorMsg.Set("")
-			st.passphraseConfigured.Set(pass != "")
-			st.passphraseSaved.Set(locales.SyncPassphraseSaved(root))
+			st.decryptFailed.Set(false)
+			st.passphraseConfigured.Set(true)
+			if connected {
+				st.statusMsg.Set(locales.SyncEncryptionEnabledRewritten(root))
+				st.passphraseSaved.Set(locales.SyncPassphraseSaved(root))
+				st.lastAutoSyncAt = a.syncNowTime()
+				a.refresh(false)
+			} else {
+				st.passphraseSaved.Set(locales.SyncPassphraseSaved(root))
+			}
+		})
+	}()
+}
+
+func (a *App) retryPassphrase() {
+	if a.sync == nil {
+		return
+	}
+	st := a.sync
+	st.decryptFailed.Set(false)
+	st.errorMsg.Set("")
+	st.encryptionOn.Set(true)
+	if a.root != nil {
+		a.root.Run(func() {
+			a.root.AfterFunc(0, func() { st.passphraseRef.Focus() })
+		})
+	}
+}
+
+func (a *App) confirmResetRemoteWithLocal() {
+	if a.sync == nil || a.syncer == nil || a.svc == nil || a.root == nil {
+		return
+	}
+	st := a.sync
+	st.resetRemoteConfirmOpen.Set(false)
+	if st.syncing.GetUntracked() {
+		return
+	}
+	pass := st.passphraseDraft.GetUntracked()
+	useEnc := pass != ""
+
+	st.syncing.Set(true)
+	st.errorMsg.Set("")
+	st.statusMsg.Set("")
+
+	root := a.root
+	gen := st.sessionGen
+	syncCtx, cancel := context.WithCancel(st.rootCtx)
+	st.syncCancel = cancel
+	svc := a.svc
+	syncer := a.syncer
+	secrets := a.secrets
+	prevEnc := syncer.EncryptionEnabled()
+
+	go func() {
+		defer func() {
+			cancel()
+			root.Post(func() {
+				if st.sessionGen == gen {
+					st.syncCancel = nil
+				}
+			})
+		}()
+
+		if secrets != nil {
+			if useEnc {
+				if err := secrets.Set(syncCtx, github.SecretPassphraseKey, pass); err != nil {
+					root.Post(func() {
+						if st.sessionGen == gen {
+							st.syncing.Set(false)
+							a.handleSyncError(root, err)
+						}
+					})
+					return
+				}
+			} else {
+				_ = secrets.Delete(syncCtx, github.SecretPassphraseKey)
+			}
+		}
+
+		syncer.SetEncryptionEnabled(useEnc)
+		err := svc.ForcePushSnapshot(syncCtx)
+		if err != nil {
+			syncer.SetEncryptionEnabled(prevEnc)
+			if syncCtx.Err() != nil || errors.Is(err, context.Canceled) {
+				root.Post(func() {
+					if st.sessionGen == gen {
+						st.syncing.Set(false)
+					}
+				})
+				return
+			}
+			root.Post(func() {
+				if st.sessionGen == gen {
+					st.syncing.Set(false)
+					a.handleSyncError(root, err)
+				}
+			})
+			return
+		}
+
+		root.Post(func() {
+			if st.sessionGen != gen {
+				return
+			}
+			if a.settings != nil {
+				cur := a.settings.prefs.GetUntracked()
+				cur.SetEncryptionEnabled(useEnc)
+				_ = a.persistSettings(cur)
+				a.settings.prefs.Set(cur)
+			}
+			st.syncing.Set(false)
+			st.encryptionOn.Set(useEnc)
+			st.passphraseConfigured.Set(useEnc)
+			if !useEnc {
+				st.passphraseDraft.Set("")
+				st.passphraseSaved.Set("")
+			}
+			st.decryptFailed.Set(false)
+			st.errorMsg.Set("")
+			st.statusMsg.Set(locales.SyncRemoteResetDone(root))
+			st.lastAutoSyncAt = a.syncNowTime()
+			a.refresh(false)
 		})
 	}()
 }
 
 func (a *App) formatSyncError(cx *core.Scope, err error) string {
+	var rlErr *github.RateLimitError
+	if errors.As(err, &rlErr) {
+		secs := int(rlErr.RetryAfter.Round(time.Second).Seconds())
+		if secs < 1 {
+			secs = 1
+		}
+		return locales.SyncErrorRateLimited(cx, strconv.Itoa(secs))
+	}
 	switch {
 	case errors.Is(err, github.ErrPassphraseRequired):
 		return locales.SyncPassphraseRequired(cx)
@@ -580,6 +1053,144 @@ func (a *App) formatSyncError(cx *core.Scope, err error) string {
 		return locales.UploadTooLarge(cx)
 	default:
 		return locales.SyncErrorPrefix(cx, err.Error())
+	}
+}
+
+func (a *App) footerSyncStatusNode(cx *core.Scope) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Show{
+		When: func() bool { return a.sync != nil && a.sync.connected.Get() },
+		Then: func(cx *core.Scope) core.Node {
+			st := a.sync
+			return core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3},
+				Children: []core.Node{
+					core.Text{
+						TestID: "footer-sync-status",
+						ContentFunc: func() string {
+							if st.syncing.Get() {
+								return locales.SyncFooterSyncing(cx)
+							}
+							if st.errorMsg.Get() != "" {
+								return locales.SyncFooterFailed(cx)
+							}
+							return locales.SyncFooterSynced(cx)
+						},
+						Style: ui.TypeCaption,
+						StyleFunc: func() core.Style {
+							if st.syncing.Get() {
+								return core.Style{Color: colors.Accent()}
+							}
+							if st.errorMsg.Get() != "" {
+								return core.Style{Color: colors.Down()}
+							}
+							return core.Style{Color: colors.Muted()}
+						},
+					},
+					core.Show{
+						When: func() bool { return !st.syncing.Get() && st.errorMsg.Get() != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Tooltip{
+								Placement: core.PlaceTop,
+								TextFunc:  st.errorMsg.Get,
+								Trigger: core.View{
+									TestID:    "footer-sync-error-info",
+									Focusable: func() bool { return true },
+									LabelFunc: st.errorMsg.Get,
+									Style:     core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+									StyleFunc: func() core.Style { return core.Style{Color: colors.Down()} },
+									Children: []core.Node{
+										core.Icon{SVG: lucide.Info(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}},
+									},
+								},
+							}
+						},
+					},
+				},
+			}
+		},
+	}
+}
+
+func (a *App) footerSyncButtonNode(cx *core.Scope) core.Node {
+	colors := ui.ColorsOf(cx)
+	isDisabled := func() bool {
+		if a.onSync != nil {
+			return false
+		}
+		return a.sync == nil || !a.sync.connected.Get()
+	}
+	isSyncing := func() bool {
+		return a.sync != nil && a.sync.syncing.Get()
+	}
+	tipText := func() string {
+		if isDisabled() {
+			return locales.SyncFooterDisconnectedTooltip(cx)
+		}
+		return locales.SyncFooterSyncTooltip(cx)
+	}
+	onPress := func(core.PressEvent) {
+		if a.onSync != nil {
+			a.onSync()
+			return
+		}
+		a.SyncNow()
+	}
+
+	return ui.Tooltip{
+		Placement: core.PlaceTop,
+		TextFunc:  tipText,
+		Trigger: base.Button{
+			TestID:    "footer-sync-btn",
+			LabelFunc: tipText,
+			Disabled:  isDisabled,
+			OnPress:   onPress,
+			Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+			Style: core.Style{
+				Width:          core.Pt(26),
+				Height:         core.Pt(26),
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				CornerRadius:   6,
+			},
+			StyleFunc: func() core.Style {
+				if isDisabled() {
+					return core.Style{
+						Color:   colors.Muted(),
+						Opacity: core.Alpha(0.45),
+					}
+				}
+				if isSyncing() {
+					return core.Style{
+						Background: colors.Accent().Faded(0.16),
+						Color:      colors.Accent(),
+					}
+				}
+				return core.Style{
+					Color: colors.Muted(),
+					Hover: &core.Style{
+						Background: colors.Text().Faded(0.08),
+						Color:      colors.Text(),
+					},
+				}
+			},
+			Children: []core.Node{
+				core.Icon{
+					SVG: lucide.RefreshCw(),
+					StyleFunc: func() core.Style {
+						st := core.Style{Width: core.Pt(14), Height: core.Pt(14)}
+						if isSyncing() {
+							st.Animation = core.KeyframeAnimation{
+								Keyframes: core.KeyframesSpin,
+								Duration:  time.Second,
+								Easing:    core.Linear,
+							}
+						}
+						return st
+					},
+				},
+			},
+		},
 	}
 }
 
@@ -603,7 +1214,7 @@ func (a *App) syncSettingsSection(cx *core.Scope) core.Node {
 		return locales.SyncStatusDisconnected(cx)
 	}
 
-	return ui.FormSection{
+	section := ui.FormSection{
 		TitleFunc:  func() string { return locales.SyncSectionTitle(cx) },
 		FooterFunc: func() string { return locales.SyncSectionFooter(cx) },
 		Children: []core.Node{
@@ -647,7 +1258,22 @@ func (a *App) syncSettingsSection(cx *core.Scope) core.Node {
 				},
 			},
 			core.Show{
-				When: func() bool { return st.repo.Get() != "" },
+				When: func() bool { return !st.connected.Get() },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.FormRow{
+						TitleFunc: func() string { return locales.SyncRepoNameLabel(cx) },
+						Control: ui.Field{
+							TestID:          "settings-sync-repo-input",
+							Value:           st.repoNameDraft.Get,
+							PlaceholderFunc: func() string { return locales.SyncRepoNamePlaceholder(cx) },
+							Style:           core.Style{Width: core.Pt(180), Padding: core.Symmetric(6, 8)},
+							OnChange:        st.repoNameDraft.Set,
+						},
+					}
+				},
+			},
+			core.Show{
+				When: func() bool { return st.connected.Get() && st.repo.Get() != "" },
 				Then: func(cx *core.Scope) core.Node {
 					return ui.FormRow{
 						TitleFunc:  func() string { return locales.SyncRepoLabel(cx) },
@@ -676,6 +1302,7 @@ func (a *App) syncSettingsSection(cx *core.Scope) core.Node {
 							Children: []core.Node{
 								ui.Field{
 									TestID:          "settings-sync-passphrase",
+									Ref:             &st.passphraseRef,
 									Value:           st.passphraseDraft.Get,
 									Masked:          true,
 									PlaceholderFunc: func() string { return locales.SyncPassphrasePlaceholder(cx) },
@@ -729,7 +1356,47 @@ func (a *App) syncSettingsSection(cx *core.Scope) core.Node {
 				},
 			},
 			core.Show{
-				When: func() bool { return st.errorMsg.Get() != "" },
+				When: st.decryptFailed.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						TestID: "settings-sync-decrypt-banner",
+						Style:  core.Style{Padding: core.All(12), Gap: 8},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Background: colors.Down().Faded(0.10),
+							}
+						},
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: func() string { return locales.SyncDecryptBannerTitle(cx) },
+								Style:       core.Style{FontSize: 12},
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
+							},
+							core.View{
+								Style: core.Style{Direction: core.Row, Gap: 8},
+								Children: []core.Node{
+									ui.Button{
+										TestID:   "settings-sync-retry-passphrase",
+										TextFunc: func() string { return locales.SyncDecryptRetryPassphrase(cx) },
+										Variant:  ui.ButtonOutline,
+										Size:     ui.SizeSmall,
+										OnPress:  a.retryPassphrase,
+									},
+									ui.Button{
+										TestID:   "settings-sync-reset-remote",
+										TextFunc: func() string { return locales.SyncDecryptResetRemote(cx) },
+										Variant:  ui.ButtonDanger,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { st.resetRemoteConfirmOpen.Set(true) },
+									},
+								},
+							},
+						},
+					}
+				},
+			},
+			core.Show{
+				When: func() bool { return st.errorMsg.Get() != "" && !st.decryptFailed.Get() },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Padding: core.Symmetric(6, 12)},
@@ -761,6 +1428,57 @@ func (a *App) syncSettingsSection(cx *core.Scope) core.Node {
 				},
 			},
 		},
+	}
+
+	decryptDialog := ui.AlertDialog{
+		TestID:          "decrypt-confirm-dialog",
+		Open:            st.decryptConfirmOpen.Get,
+		OnOpenChange:    func(open bool, _ base.Reason) { st.decryptConfirmOpen.Set(open) },
+		TitleFunc:       func() string { return locales.SyncDecryptConfirmTitle(cx) },
+		DescriptionFunc: func() string { return locales.SyncDecryptConfirmDesc(cx) },
+		Actions: []ui.AlertAction{
+			{
+				TestID:   "decrypt-cancel-btn",
+				TextFunc: func() string { return locales.Cancel(cx) },
+				Variant:  ui.ButtonOutline,
+				Role:     core.AlertCancel,
+			},
+			{
+				TestID:   "decrypt-confirm-btn",
+				TextFunc: func() string { return locales.SyncDecryptConfirmAction(cx) },
+				Variant:  ui.ButtonDanger,
+				Role:     core.AlertDestructive,
+				OnPress:  a.confirmDisableEncryption,
+			},
+		},
+	}
+
+	resetDialog := ui.AlertDialog{
+		TestID:          "reset-remote-confirm-dialog",
+		Open:            st.resetRemoteConfirmOpen.Get,
+		OnOpenChange:    func(open bool, _ base.Reason) { st.resetRemoteConfirmOpen.Set(open) },
+		TitleFunc:       func() string { return locales.SyncResetRemoteConfirmTitle(cx) },
+		DescriptionFunc: func() string { return locales.SyncResetRemoteConfirmDesc(cx) },
+		Actions: []ui.AlertAction{
+			{
+				TestID:   "reset-remote-cancel-btn",
+				TextFunc: func() string { return locales.Cancel(cx) },
+				Variant:  ui.ButtonOutline,
+				Role:     core.AlertCancel,
+			},
+			{
+				TestID:   "reset-remote-confirm-btn",
+				TextFunc: func() string { return locales.SyncResetRemoteConfirmAction(cx) },
+				Variant:  ui.ButtonDanger,
+				Role:     core.AlertDestructive,
+				OnPress:  a.confirmResetRemoteWithLocal,
+			},
+		},
+	}
+
+	return core.View{
+		Style:    core.Style{Gap: 12},
+		Children: []core.Node{section, decryptDialog, resetDialog},
 	}
 }
 

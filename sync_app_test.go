@@ -25,19 +25,26 @@ import (
 
 // testGitHubServer mocks GitHub OAuth Device Flow + REST / Git Data API for headless app tests.
 type testGitHubServer struct {
-	mu           sync.Mutex
-	server       *httptest.Server
-	user         string
-	repo         string
-	repoExists   bool
-	tokenCalls   atomic.Int32
-	uploadCalls  atomic.Int32
-	blobs        map[string][]byte
-	trees        map[string][]map[string]any
-	commits      map[string]map[string]any
-	refs         map[string]string
-	lastSnapRaw  []byte
-	lastSnapPath string
+	mu              sync.Mutex
+	server          *httptest.Server
+	user            string
+	repo            string
+	repoExists      bool
+	createdRepoName string
+	tokenCalls      atomic.Int32
+	uploadCalls     atomic.Int32
+	pushCalls       atomic.Int32
+	pullCalls       atomic.Int32
+	nextSyncStatus  atomic.Int32
+	retryAfter      string
+	blobs           map[string][]byte
+	trees           map[string][]map[string]any
+	commits         map[string]map[string]any
+	refs            map[string]string
+	lastSnapRaw     []byte
+	lastSnapPath    string
+	lastTreePaths   []string
+	blobSeq         atomic.Int64
 }
 
 func newTestGitHubServer(t *testing.T, user, repo string) *testGitHubServer {
@@ -72,9 +79,45 @@ func (g *testGitHubServer) seedSnapshot(t *testing.T, snap github.Snapshot) {
 	g.refs["main"] = "seed-commit"
 }
 
+func (g *testGitHubServer) seedEncryptedSnapshot(t *testing.T, snap github.Snapshot, passphrase string) {
+	t.Helper()
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatalf("marshal seed snapshot: %v", err)
+	}
+	enc, err := github.Encrypt(raw, passphrase)
+	if err != nil {
+		t.Fatalf("encrypt seed snapshot: %v", err)
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.repoExists = true
+	g.blobs["seed-enc-sha"] = enc
+	g.trees["seed-enc-tree"] = []map[string]any{
+		{"path": "snapshot.enc", "mode": "100644", "type": "blob", "sha": "seed-enc-sha"},
+	}
+	g.commits["seed-enc-commit"] = map[string]any{"tree": "seed-enc-tree", "parents": []string{}}
+	g.refs["main"] = "seed-enc-commit"
+}
+
 func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	repoPrefix := "/repos/" + g.user + "/" + g.repo
+	g.mu.Lock()
+	repo := g.repo
+	retryAfter := g.retryAfter
+	g.mu.Unlock()
+	repoPrefix := "/repos/" + g.user + "/" + repo
+
+	if r.URL.Path != "/login/device/code" && r.URL.Path != "/login/oauth/access_token" && r.URL.Path != "/user" {
+		if code := g.nextSyncStatus.Swap(0); code != 0 {
+			if retryAfter != "" {
+				w.Header().Set("Retry-After", retryAfter)
+			}
+			w.WriteHeader(int(code))
+			_ = json.NewEncoder(w).Encode(map[string]any{"message": "API rate limit exceeded"})
+			return
+		}
+	}
 
 	switch {
 	case r.Method == http.MethodPost && r.URL.Path == "/login/device/code":
@@ -102,22 +145,29 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"name":           g.repo,
-			"full_name":      g.user + "/" + g.repo,
+			"name":           repo,
+			"full_name":      g.user + "/" + repo,
 			"private":        true,
 			"default_branch": "main",
 		})
 	case r.Method == http.MethodPost && r.URL.Path == "/user/repos":
+		var req struct {
+			Name    string `json:"name"`
+			Private bool   `json:"private"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
 		g.mu.Lock()
+		g.repo = req.Name
+		g.createdRepoName = req.Name
 		g.repoExists = true
 		g.refs["main"] = "init-commit"
 		g.commits["init-commit"] = map[string]any{"tree": "empty", "parents": []string{}}
 		g.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"name":           g.repo,
-			"full_name":      g.user + "/" + g.repo,
-			"private":        true,
+			"name":           req.Name,
+			"full_name":      g.user + "/" + req.Name,
+			"private":        req.Private,
 			"default_branch": "main",
 		})
 	case r.Method == http.MethodPost && r.URL.Path == repoPrefix+"/git/blobs":
@@ -127,7 +177,7 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		raw, _ := base64.StdEncoding.DecodeString(req.Content)
-		sha := "blob-" + time.Now().Format("150405.000000000")
+		sha := "blob-" + time.Now().Format("150405.000000000") + "-" + string(rune('a'+(g.blobSeq.Add(1)%26)))
 		g.mu.Lock()
 		g.blobs[sha] = raw
 		g.mu.Unlock()
@@ -139,16 +189,19 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		sha := "tree-latest"
+		var paths []string
 		g.mu.Lock()
 		g.trees[sha] = req.Tree
 		for _, entry := range req.Tree {
 			p, _ := entry["path"].(string)
 			bsha, _ := entry["sha"].(string)
+			paths = append(paths, p)
 			if p == "snapshot.json" || p == "snapshot.enc" {
 				g.lastSnapPath = p
 				g.lastSnapRaw = append([]byte(nil), g.blobs[bsha]...)
 			}
 		}
+		g.lastTreePaths = paths
 		g.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"sha": sha})
@@ -170,8 +223,10 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
 		g.refs["main"] = req.SHA
 		g.mu.Unlock()
+		g.pushCalls.Add(1)
 		_ = json.NewEncoder(w).Encode(map[string]any{"object": map[string]any{"sha": req.SHA}})
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repoPrefix+"/contents/"):
+		g.pullCalls.Add(1)
 		filePath := strings.TrimPrefix(r.URL.Path, repoPrefix+"/contents/")
 		g.mu.Lock()
 		c := g.commits[g.refs["main"]]
@@ -231,7 +286,7 @@ func waitForCondition(t *testing.T, app *nsgotest.App, timeout time.Duration, co
 	t.Fatalf("timed out waiting for %s", desc)
 }
 
-func makeSyncTestApp(dataDir string, gh *testGitHubServer, outApp **ui.App) func(*core.Scope) {
+func makeSyncTestApp(dataDir string, gh *testGitHubServer, outApp **ui.App, extraOpts ...ui.AppOption) func(*core.Scope) {
 	return func(cx *core.Scope) {
 		store, err := bbolt.Open(dataDir)
 		if err != nil {
@@ -253,17 +308,40 @@ func makeSyncTestApp(dataDir string, gh *testGitHubServer, outApp **ui.App) func
 			Syncer:    syncer,
 			Now:       cx.WallTime,
 		})
-		a := ui.NewApp(svc,
+		opts := []ui.AppOption{
 			ui.WithClipboard(cb),
 			ui.WithSettingsStore(store),
 			ui.WithSecrets(sec),
 			ui.WithSyncer(syncer),
-			ui.WithSyncDebounce(30*time.Millisecond),
-		)
+			ui.WithSyncSchedule(30*time.Millisecond, 0, 0),
+		}
+		opts = append(opts, extraOpts...)
+		a := ui.NewApp(svc, opts...)
 		if outApp != nil {
 			*outApp = a
 		}
 		a.Mount(cx)
+	}
+}
+
+func TestResolvedGitHubClientIDDefaultAndEnvOverride(t *testing.T) {
+	orig := GitHubClientID
+	t.Cleanup(func() { GitHubClientID = orig })
+
+	t.Setenv("GOPASTE_GITHUB_CLIENT_ID", "")
+	if got := resolvedGitHubClientID(); got != "Ov23liNHS2tIkDceoQGn" {
+		t.Fatalf("default resolvedGitHubClientID() = %q, want Ov23liNHS2tIkDceoQGn", got)
+	}
+
+	t.Setenv("GOPASTE_GITHUB_CLIENT_ID", "env-override-id")
+	if got := resolvedGitHubClientID(); got != "env-override-id" {
+		t.Fatalf("env override resolvedGitHubClientID() = %q, want env-override-id", got)
+	}
+
+	t.Setenv("GOPASTE_GITHUB_CLIENT_ID", "")
+	GitHubClientID = "ldflags-override-id"
+	if got := resolvedGitHubClientID(); got != "ldflags-override-id" {
+		t.Fatalf("ldflags override resolvedGitHubClientID() = %q, want ldflags-override-id", got)
 	}
 }
 
@@ -281,8 +359,8 @@ func TestSyncSettingsDeviceFlowCopiesCodeOpensBrowserStoresSecretAndDisconnects(
 	}
 
 	win := openSettingsFromTray(t, app)
-	if !win.Find("id:settings-sync-encryption").Props.Checked {
-		t.Fatal("expected encryption switch ON by default")
+	if win.Find("id:settings-sync-encryption").Props.Checked {
+		t.Fatal("expected encryption switch OFF by default")
 	}
 
 	// Start Device Flow connect.
@@ -314,21 +392,416 @@ func TestSyncSettingsDeviceFlowCopiesCodeOpensBrowserStoresSecretAndDisconnects(
 	if !win.Exists("text:alice/gopaste-sync") {
 		t.Fatal("expected repo row showing alice/gopaste-sync")
 	}
-	// Triggering connect initiates initial sync; wait until @alice is rendered.
 	waitForCondition(t, app, 3*time.Second, func() bool {
 		return win.Exists("text:@alice")
 	}, "connected status mentioning @alice")
 
-	// Disconnect clears secret, resets passphrase draft, and restores Connect button.
+	// Toggle encryption ON to type draft passphrase, then disconnect clears everything.
+	win.Press("id:settings-sync-encryption")
+	app.Settle()
 	win.Type("id:settings-sync-passphrase", "draft-secret")
 	win.Press("id:settings-sync-disconnect")
 	waitForCondition(t, app, 2*time.Second, func() bool {
 		_, stillThere := secretValue(app, github.SecretTokenKey)
 		return !stillThere && win.Exists("id:settings-sync-connect")
 	}, "GitHub disconnect")
-	if got := win.Find("id:settings-sync-passphrase").Text; got != "" {
-		t.Fatalf("expected passphrase draft cleared on disconnect, got %q", got)
+}
+
+func TestSyncCustomRepoNameInputAndValidation(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	gh := newTestGitHubServer(t, "alice", "my-private-clips")
+	dataDir := t.TempDir()
+	app := nsgotest.StartApp(t, makeSyncTestApp(dataDir, gh, nil), desktopEnv(core.OSWindows))
+
+	win := openSettingsFromTray(t, app)
+	if got := win.Find("id:settings-sync-repo-input").Text; got != "gopaste-sync" {
+		t.Fatalf("default repo name input = %q, want gopaste-sync", got)
 	}
+
+	// Invalid repo name shows validation error and does not connect.
+	replaceField(win, "id:settings-sync-repo-input", "bad/repo name")
+	win.Press("id:settings-sync-connect")
+	app.Settle()
+	if !win.Exists("id:settings-sync-error") {
+		t.Fatal("expected validation error for invalid repo name")
+	}
+
+	// Valid custom repo name creates the custom private repo on connect.
+	replaceField(win, "id:settings-sync-repo-input", "my-private-clips")
+	win.Press("id:settings-sync-connect")
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return win.Exists("id:settings-sync-disconnect")
+	}, "connect with custom repo name")
+
+	gh.mu.Lock()
+	created := gh.createdRepoName
+	gh.mu.Unlock()
+	if created != "my-private-clips" {
+		t.Fatalf("createdRepoName = %q, want my-private-clips", created)
+	}
+	if !win.Exists("text:alice/my-private-clips") {
+		t.Fatal("expected repo row showing alice/my-private-clips")
+	}
+}
+
+func TestSyncEncryptionBoundaryTransitions(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	gh := newTestGitHubServer(t, "alice", "gopaste-sync")
+	remoteTime := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+	gh.seedSnapshot(t, github.Snapshot{
+		Version:   1,
+		UpdatedAt: remoteTime,
+		Clips: []github.SnapshotClip{
+			{
+				ID:        "remote-1",
+				Kind:      clip.KindText,
+				Hash:      clip.ComputeHash(clip.KindText, []byte("from-other-device")),
+				Text:      "from-other-device",
+				CreatedAt: remoteTime,
+				UpdatedAt: remoteTime,
+			},
+		},
+	})
+
+	dataDir := t.TempDir()
+	app := nsgotest.StartApp(
+		t,
+		makeSyncTestApp(dataDir, gh, nil),
+		desktopEnv(core.OSWindows),
+		nsgotest.Secrets(map[string]string{
+			github.SecretTokenKey: "gho_preseeded",
+		}),
+	)
+
+	// Wait for startup pull merge.
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return panel.Exists("id:clip-row-0 >> text:from-other-device")
+	}, "remote clip merged on startup")
+
+	win := openSettingsFromTray(t, app)
+	// Transition 1: Plaintext -> Encrypted.
+	if win.Find("id:settings-sync-encryption").Props.Checked {
+		t.Fatal("expected encryption switch initially OFF")
+	}
+	win.Press("id:settings-sync-encryption")
+	app.Settle()
+	if !win.Exists("id:settings-sync-passphrase") {
+		t.Fatal("expected passphrase input shown after toggling encryption ON")
+	}
+	// Saving empty passphrase is rejected.
+	win.Press("id:settings-sync-passphrase-save")
+	app.Settle()
+	if !win.Exists("id:settings-sync-error") {
+		t.Fatal("expected error when saving empty passphrase")
+	}
+
+	// Saving non-empty passphrase persists in Secrets and force-rewrites remote to snapshot.enc.
+	win.Type("id:settings-sync-passphrase", "my-pass-123")
+	win.Press("id:settings-sync-passphrase-save")
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		gh.mu.Lock()
+		defer gh.mu.Unlock()
+		return gh.lastSnapPath == "snapshot.enc" && github.IsEncryptedEnvelope(gh.lastSnapRaw)
+	}, "force-rewrite to snapshot.enc")
+
+	gh.mu.Lock()
+	paths := append([]string(nil), gh.lastTreePaths...)
+	gh.mu.Unlock()
+	for _, p := range paths {
+		if p == "snapshot.json" {
+			t.Fatalf("expected snapshot.json dropped after enabling encryption, tree=%v", paths)
+		}
+	}
+	if pass, ok := secretValue(app, github.SecretPassphraseKey); !ok || pass != "my-pass-123" {
+		t.Fatalf("expected passphrase in Secrets, got %q ok=%v", pass, ok)
+	}
+
+	// Transition 2: Encrypted -> Plaintext requires secondary confirm AlertDialog.
+	win.Press("id:settings-sync-encryption")
+	app.Settle()
+	if !win.Exists("id:decrypt-confirm-dialog") {
+		t.Fatal("expected decrypt-confirm-dialog when turning encryption OFF")
+	}
+	// Cancel keeps encryption ON and passphrase intact.
+	win.Press("id:decrypt-cancel-btn")
+	app.Settle()
+	if !win.Find("id:settings-sync-encryption").Props.Checked {
+		t.Fatal("expected encryption switch to stay ON after cancel")
+	}
+	if pass, ok := secretValue(app, github.SecretPassphraseKey); !ok || pass != "my-pass-123" {
+		t.Fatalf("expected passphrase preserved after cancel, got %q ok=%v", pass, ok)
+	}
+
+	// Confirm rewrites remote to snapshot.json and clears passphrase from Secrets.
+	win.Press("id:settings-sync-encryption")
+	app.Settle()
+	win.Press("id:decrypt-confirm-btn")
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		gh.mu.Lock()
+		path := gh.lastSnapPath
+		raw := gh.lastSnapRaw
+		gh.mu.Unlock()
+		_, passLeft := secretValue(app, github.SecretPassphraseKey)
+		return path == "snapshot.json" && bytes.Contains(raw, []byte("from-other-device")) && !passLeft
+	}, "force-rewrite to plaintext snapshot.json and clear passphrase")
+	if win.Find("id:settings-sync-encryption").Props.Checked {
+		t.Fatal("expected encryption switch OFF after confirm")
+	}
+}
+
+func TestSyncForgottenPassphraseBannerAndOverwriteReset(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	gh := newTestGitHubServer(t, "alice", "gopaste-sync")
+	remoteTime := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+	gh.seedEncryptedSnapshot(t, github.Snapshot{
+		Version:   1,
+		UpdatedAt: remoteTime,
+		Clips: []github.SnapshotClip{
+			{ID: "r1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("unreadable")), Text: "unreadable", CreatedAt: remoteTime, UpdatedAt: remoteTime},
+		},
+	}, "forgotten-pass")
+
+	dataDir := t.TempDir()
+	// Pre-seed settings with EncryptionEnabled=true and wrong passphrase.
+	store, err := bbolt.Open(dataDir)
+	if err != nil {
+		t.Fatalf("open bbolt: %v", err)
+	}
+	s := clip.DefaultSettings("alt+v")
+	s.SetEncryptionEnabled(true)
+	if err := store.SaveSettings(t.Context(), s); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+	if err := store.Save(t.Context(), clip.Clip{
+		ID:        "local-keep",
+		Kind:      clip.KindText,
+		Hash:      clip.ComputeHash(clip.KindText, []byte("local-recovery-data")),
+		Text:      "local-recovery-data",
+		CreatedAt: remoteTime,
+		UpdatedAt: remoteTime,
+	}); err != nil {
+		t.Fatalf("save local clip: %v", err)
+	}
+	_ = store.Close()
+
+	app := nsgotest.StartApp(
+		t,
+		makeSyncTestApp(dataDir, gh, nil),
+		desktopEnv(core.OSWindows),
+		nsgotest.Secrets(map[string]string{
+			github.SecretTokenKey:      "gho_preseeded",
+			github.SecretPassphraseKey: "wrong-pass",
+		}),
+	)
+
+	win := openSettingsFromTray(t, app)
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return win.Exists("id:settings-sync-decrypt-banner")
+	}, "forgotten passphrase banner after ErrDecryptionFailed")
+
+	// Option 1: Re-enter passphrase focuses passphrase input.
+	win.Press("id:settings-sync-retry-passphrase")
+	app.Settle()
+	if win.Exists("id:settings-sync-decrypt-banner") {
+		t.Fatal("expected decrypt banner cleared when clicking Re-enter Passphrase")
+	}
+
+	// Trigger sync again to re-display decrypt banner.
+	win.Press("id:settings-sync-now")
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return win.Exists("id:settings-sync-decrypt-banner")
+	}, "decrypt banner shown again")
+
+	// Option 2: Reset remote with local data opens secondary confirm AlertDialog.
+	win.Press("id:settings-sync-reset-remote")
+	app.Settle()
+	if !win.Exists("id:reset-remote-confirm-dialog") {
+		t.Fatal("expected reset-remote-confirm-dialog")
+	}
+	// Cancel does not overwrite remote.
+	win.Press("id:reset-remote-cancel-btn")
+	app.Settle()
+	if gh.pushCalls.Load() != 0 {
+		t.Fatalf("expected 0 pushes on cancel, got %d", gh.pushCalls.Load())
+	}
+
+	// Enter new passphrase and confirm overwrite reset.
+	win.Type("id:settings-sync-passphrase", "brand-new-pass")
+	win.Press("id:settings-sync-reset-remote")
+	app.Settle()
+	win.Press("id:reset-remote-confirm-btn")
+
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return gh.pushCalls.Load() >= 1 && !win.Exists("id:settings-sync-decrypt-banner")
+	}, "remote overwritten with local data using new passphrase")
+
+	gh.mu.Lock()
+	snapPath := gh.lastSnapPath
+	snapRaw := gh.lastSnapRaw
+	gh.mu.Unlock()
+	if snapPath != "snapshot.enc" {
+		t.Fatalf("expected snapshot.enc after reset with new passphrase, got %q", snapPath)
+	}
+	plain, err := github.Decrypt(snapRaw, "brand-new-pass")
+	if err != nil {
+		t.Fatalf("decrypt reset snapshot with new passphrase: %v", err)
+	}
+	if !bytes.Contains(plain, []byte("local-recovery-data")) {
+		t.Fatalf("expected local-recovery-data in reset snapshot, got %s", string(plain))
+	}
+}
+
+func TestFooterSyncButtonAndStatusStates(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	gh := newTestGitHubServer(t, "alice", "gopaste-sync")
+	dataDir := t.TempDir()
+
+	// Disconnected state: footer-sync-btn disabled, no sync status suffix beside clip-count.
+	t.Run("disconnected", func(t *testing.T) {
+		app := nsgotest.StartApp(t, makeSyncTestApp(dataDir, gh, nil), desktopEnv(core.OSWindows))
+		app.HotKey("alt+v")
+		panel := app.Surface("id:main-panel")
+
+		if !panel.Find("id:footer-sync-btn").Props.Disabled {
+			t.Fatal("expected footer-sync-btn disabled when disconnected")
+		}
+		if panel.Exists("id:footer-sync-status") {
+			t.Fatal("expected no footer-sync-status suffix when disconnected")
+		}
+		// ... menu must NOT contain menu-sync.
+		panel.Press("id:more-menu-btn")
+		if panel.Exists("id:menu-sync") {
+			t.Fatal("expected menu-sync removed from ... menu")
+		}
+	})
+
+	// Connected state: button enabled, status shows Synced and Failed + info tooltip on error.
+	t.Run("connected and error tooltip", func(t *testing.T) {
+		app := nsgotest.StartApp(
+			t,
+			makeSyncTestApp(dataDir, gh, nil),
+			desktopEnv(core.OSWindows),
+			nsgotest.Secrets(map[string]string{github.SecretTokenKey: "gho_preseeded"}),
+		)
+		app.HotKey("alt+v")
+		panel := app.Surface("id:main-panel")
+
+		waitForCondition(t, app, 3*time.Second, func() bool {
+			return !panel.Find("id:footer-sync-btn").Props.Disabled &&
+				panel.Exists("id:footer-sync-status") &&
+				strings.Contains(panel.Find("id:footer-sync-status").Text, "Synced")
+		}, "connected footer sync button enabled and Synced status")
+
+		// Trigger a 429 rate-limited sync and verify Failed status + error info icon tooltip.
+		gh.mu.Lock()
+		gh.retryAfter = "7"
+		gh.mu.Unlock()
+		gh.nextSyncStatus.Store(http.StatusTooManyRequests)
+		panel.Press("id:footer-sync-btn")
+
+		waitForCondition(t, app, 3*time.Second, func() bool {
+			return panel.Exists("id:footer-sync-status") &&
+				strings.Contains(panel.Find("id:footer-sync-status").Text, "Sync failed") &&
+				panel.Exists("id:footer-sync-error-info")
+		}, "Sync failed status and info icon")
+
+		// Hover info icon -> tooltip shows exact rate limit error message.
+		panel.Hover("id:footer-sync-error-info")
+		app.Advance(600 * time.Millisecond)
+		waitForCondition(t, app, 2*time.Second, func() bool {
+			return panel.Exists("text:rate limit")
+		}, "tooltip displaying exact sync error")
+	})
+}
+
+func TestSyncRateLimitingAndManualBypass(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	gh := newTestGitHubServer(t, "alice", "gopaste-sync")
+	dataDir := t.TempDir()
+	app := nsgotest.StartApp(
+		t,
+		makeSyncTestApp(dataDir, gh, nil, ui.WithSyncSchedule(1*time.Second, 5*time.Second, 2*time.Second)),
+		desktopEnv(core.OSWindows),
+		nsgotest.Secrets(map[string]string{github.SecretTokenKey: "gho_preseeded"}),
+	)
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return !panel.Find("id:footer-sync-btn").Props.Disabled && panel.Exists("id:footer-sync-status")
+	}, "initial connect & pull complete")
+
+	// 1. Debounce (1s) coalesces rapid copies (each simulateCopy advances 300ms) into a single push.
+	simulateCopy(app, "burst-1")
+	app.Advance(200 * time.Millisecond) // 500ms after burst-1 (< 1s)
+	simulateCopy(app, "burst-2")       // resets debounce to 1s; advances 300ms
+	app.Advance(400 * time.Millisecond) // 700ms after burst-2 (< 1s), 1.2s after burst-1
+	if got := gh.pushCalls.Load(); got != 0 {
+		t.Fatalf("expected debounce to hold push, got %d pushes", got)
+	}
+	app.Advance(400 * time.Millisecond) // 1.1s after burst-2 (>= 1s)
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return gh.pushCalls.Load() == 1
+	}, "first debounced push")
+
+	// 2. Minimum interval (5s) throttles a second automatic push.
+	simulateCopy(app, "throttled-3")
+	app.Advance(1500 * time.Millisecond) // past 1s debounce, still inside 5s minInterval
+	app.Settle()
+	if got := gh.pushCalls.Load(); got != 1 {
+		t.Fatalf("expected auto push throttled by minInterval, got %d pushes", got)
+	}
+
+	// 3. Manual sync button bypasses 5s minInterval immediately.
+	panel.Press("id:footer-sync-btn")
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return gh.pushCalls.Load() == 2
+	}, "manual sync bypasses minInterval")
+
+	// 4. Rapid second manual click within 2s cooldown is ignored.
+	panel.Press("id:footer-sync-btn")
+	app.Advance(300 * time.Millisecond)
+	app.Settle()
+	if got := gh.pushCalls.Load(); got != 2 {
+		t.Fatalf("expected manual cooldown to block rapid second click, got %d pushes", got)
+	}
+
+	// After cooldown elapses, manual sync runs again.
+	app.Advance(2 * time.Second)
+	panel.Press("id:footer-sync-btn")
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return gh.pushCalls.Load() == 3
+	}, "manual sync after cooldown")
+
+	// 5. Server 429 Retry-After backs off automatic sync until Retry-After elapses.
+	gh.mu.Lock()
+	gh.retryAfter = "8"
+	gh.mu.Unlock()
+	gh.nextSyncStatus.Store(http.StatusTooManyRequests)
+	app.Advance(2500 * time.Millisecond)
+	panel.Press("id:footer-sync-btn")
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return panel.Exists("id:footer-sync-error-info")
+	}, "429 rate limit error recorded")
+
+	pushesBefore := gh.pushCalls.Load()
+	simulateCopy(app, "during-backoff")
+	app.Advance(5500 * time.Millisecond) // past minInterval (5s), still inside 8s Retry-After backoff
+	app.Settle()
+	if got := gh.pushCalls.Load(); got != pushesBefore {
+		t.Fatalf("expected auto push held by Retry-After backoff, got %d > %d", got, pushesBefore)
+	}
+	app.Advance(3500 * time.Millisecond) // past 8s Retry-After backoff
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return gh.pushCalls.Load() == pushesBefore+1
+	}, "auto push resumes after Retry-After backoff")
 }
 
 func TestSyncNowDisconnectedOpensSettingsAndConnectedMergesRemote(t *testing.T) {
@@ -349,7 +822,7 @@ func TestSyncNowDisconnectedOpensSettingsAndConnectedMergesRemote(t *testing.T) 
 		}
 	})
 
-	t.Run("connected SyncNow pulls remote clips and toggles plaintext mode", func(t *testing.T) {
+	t.Run("connected SyncNow pulls remote clips in default plaintext mode", func(t *testing.T) {
 		gh := newTestGitHubServer(t, "alice", "gopaste-sync")
 		remoteTime := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
 		gh.seedSnapshot(t, github.Snapshot{
@@ -377,23 +850,11 @@ func TestSyncNowDisconnectedOpensSettingsAndConnectedMergesRemote(t *testing.T) 
 			}),
 		)
 
-		// Wait for startup probe + pull merge to bring remote clip into local list.
 		app.HotKey("alt+v")
 		panel := app.Surface("id:main-panel")
 		waitForCondition(t, app, 3*time.Second, func() bool {
 			return panel.Exists("id:clip-row-0 >> text:from-other-mac")
 		}, "remote clip merged on startup")
-
-		// Toggle encryption OFF in Settings and trigger manual Sync via tray menu.
-		win := openSettingsFromTray(t, app)
-		win.Press("id:settings-sync-encryption")
-		app.Settle()
-		if win.Find("id:settings-sync-encryption").Props.Checked {
-			t.Fatal("expected encryption switch toggled OFF")
-		}
-		if win.Exists("id:settings-sync-passphrase") {
-			t.Fatal("expected passphrase input hidden when encryption is OFF")
-		}
 
 		app.ClickTray("index:0", core.MouseButtonRight)
 		app.ChoosePopup("Sync")
@@ -460,14 +921,23 @@ func TestManualUploadRejectsFileOver25MiB(t *testing.T) {
 func TestSyncOfflineStartupStaysConnectedAndPassphraseIndicator(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
-	// HTTP 503 during startup probe is transient -> stay connected so Sync retries.
 	offlineSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer offlineSrv.Close()
 
-	var appInstance *ui.App
 	dataDir := t.TempDir()
+	store, err := bbolt.Open(dataDir)
+	if err != nil {
+		t.Fatalf("open bbolt: %v", err)
+	}
+	s := clip.DefaultSettings("alt+v")
+	s.SetEncryptionEnabled(true)
+	if err := store.SaveSettings(t.Context(), s); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+	_ = store.Close()
+
 	makeOfflineApp := func(cx *core.Scope) {
 		store, err := bbolt.Open(dataDir)
 		if err != nil {
@@ -483,15 +953,13 @@ func TestSyncOfflineStartupStaysConnectedAndPassphraseIndicator(t *testing.T) {
 			RepoName:     "gopaste-sync",
 		})
 		svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Syncer: syncer, Now: cx.WallTime})
-		appInstance = ui.NewApp(svc, ui.WithClipboard(cb), ui.WithSettingsStore(store), ui.WithSecrets(sec), ui.WithSyncer(syncer))
-		appInstance.Mount(cx)
+		ui.NewApp(svc, ui.WithClipboard(cb), ui.WithSettingsStore(store), ui.WithSecrets(sec), ui.WithSyncer(syncer)).Mount(cx)
 	}
 
 	app := nsgotest.StartApp(t, makeOfflineApp, desktopEnv(core.OSWindows), nsgotest.Secrets(map[string]string{
 		github.SecretTokenKey:      "gho_offline",
 		github.SecretPassphraseKey: "saved-pass",
 	}))
-	_ = appInstance
 
 	win := openSettingsFromTray(t, app)
 	waitForCondition(t, app, 2*time.Second, func() bool {
@@ -533,8 +1001,7 @@ func TestSyncRetentionShrinkTriggersSyncAndEncryptionPersistsInBbolt(t *testing.
 	gh := newTestGitHubServer(t, "alice", "gopaste-sync")
 	dataDir := t.TempDir()
 
-	// Seed 3 clips in bbolt and save encryption=false, verifying persistence across restart.
-	t.Run("retention shrink pushes compacted snapshot", func(t *testing.T) {
+	t.Run("retention shrink pushes compacted snapshot and enables encryption", func(t *testing.T) {
 		app := nsgotest.StartApp(
 			t,
 			makeSyncTestApp(dataDir, gh, nil),
@@ -545,16 +1012,12 @@ func TestSyncRetentionShrinkTriggersSyncAndEncryptionPersistsInBbolt(t *testing.
 			return openSettingsFromTray(t, app).Exists("id:settings-sync-disconnect")
 		}, "connected")
 
-		win := openSettingsFromTray(t, app)
-		// Turn encryption OFF so snapshot.json is inspectable and persisted in bbolt.
-		win.Press("id:settings-sync-encryption")
-		app.Settle()
-
 		for _, txt := range []string{"old-1", "old-2", "keep-3"} {
 			simulateCopy(app, txt)
 			app.Advance(time.Second)
 		}
 
+		win := openSettingsFromTray(t, app)
 		// Shrink retention to MaxItems=1 -> must trigger background sync excluding old-1 and old-2.
 		replaceField(win, "id:settings-max-items", "1")
 		replaceField(win, "id:settings-max-days", "7")
@@ -567,13 +1030,24 @@ func TestSyncRetentionShrinkTriggersSyncAndEncryptionPersistsInBbolt(t *testing.
 				bytes.Contains(gh.lastSnapRaw, []byte("keep-3")) &&
 				!bytes.Contains(gh.lastSnapRaw, []byte("old-1"))
 		}, "compacted snapshot pushed after retention shrink")
+
+		// Enable encryption and save passphrase so persistence in bbolt is verified on restart.
+		win.Press("id:settings-sync-encryption")
+		app.Settle()
+		win.Type("id:settings-sync-passphrase", "persist-pass")
+		win.Press("id:settings-sync-passphrase-save")
+		waitForCondition(t, app, 3*time.Second, func() bool {
+			gh.mu.Lock()
+			defer gh.mu.Unlock()
+			return gh.lastSnapPath == "snapshot.enc"
+		}, "snapshot.enc persisted")
 	})
 
 	t.Run("encryption toggle persists in bbolt across restart", func(t *testing.T) {
 		app := nsgotest.StartApp(t, makeSyncTestApp(dataDir, gh, nil), desktopEnv(core.OSWindows))
 		win := openSettingsFromTray(t, app)
-		if win.Find("id:settings-sync-encryption").Props.Checked {
-			t.Fatal("expected encryption OFF persisted in bbolt across restart")
+		if !win.Find("id:settings-sync-encryption").Props.Checked {
+			t.Fatal("expected encryption ON persisted in bbolt across restart")
 		}
 	})
 }

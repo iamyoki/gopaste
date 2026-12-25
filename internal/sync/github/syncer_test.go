@@ -462,7 +462,7 @@ func TestSyncerEncryptedAndPlaintextRoundTrip(t *testing.T) {
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	pngBytes := []byte("\x89PNG\r\n\x1a\nfake-image-payload")
 
-	t.Run("encryption ON is default and hides payload", func(t *testing.T) {
+	t.Run("encryption OFF is default and explicit ON hides payload", func(t *testing.T) {
 		fg := newFakeGitHub(t, "alice", "gopaste-sync")
 		fg.omitLargeBody = true
 		secA := newMemSecrets()
@@ -471,9 +471,10 @@ func TestSyncerEncryptedAndPlaintextRoundTrip(t *testing.T) {
 		mediaA := newMemMedia(t)
 
 		sA := NewSyncerWithConfig(secA, mediaA, Config{APIBaseURL: fg.server.URL})
-		if !sA.EncryptionEnabled() {
-			t.Fatal("expected encryption enabled by default")
+		if sA.EncryptionEnabled() {
+			t.Fatal("expected encryption disabled by default")
 		}
+		sA.SetEncryptionEnabled(true)
 		imgPath, err := mediaA.SaveMedia(clip.ComputeHash(clip.KindImage, pngBytes), pngBytes)
 		if err != nil {
 			t.Fatalf("SaveMedia: %v", err)
@@ -894,5 +895,239 @@ func TestSyncerAuthenticatedUserErrorClassification(t *testing.T) {
 				t.Fatalf("errors.Is(ErrUnauthorized) = %v, want %v (err=%v)", got, tc.wantAuth, err)
 			}
 		})
+	}
+}
+
+func TestSyncerCustomRepoName(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "my-custom-clips")
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "gho_tok")
+
+	s := NewSyncerWithConfig(sec, newMemMedia(t), Config{
+		APIBaseURL: fg.server.URL,
+		ClientID:   "cid",
+	})
+	s.SetRepoName("  my-custom-clips  ")
+	if got := s.Config().RepoName; got != "my-custom-clips" {
+		t.Fatalf("Config().RepoName = %q, want my-custom-clips", got)
+	}
+
+	repo, err := s.EnsurePrivateRepo(context.Background(), "alice")
+	if err != nil {
+		t.Fatalf("EnsurePrivateRepo custom repo: %v", err)
+	}
+	if repo.FullName != "alice/my-custom-clips" || !fg.createdRepo || !fg.createdPriv {
+		t.Fatalf("unexpected custom repo info: %+v created=%v priv=%v", repo, fg.createdRepo, fg.createdPriv)
+	}
+
+	s.SetRepoName("   ")
+	if got := s.Config().RepoName; got != DefaultRepoName {
+		t.Fatalf("empty SetRepoName should fall back to %q, got %q", DefaultRepoName, got)
+	}
+}
+
+func TestSyncerRateLimitErrorParsing(t *testing.T) {
+	resetUnix := fmt.Sprintf("%d", time.Now().Add(45*time.Second).Unix())
+	httpDate := time.Now().Add(20 * time.Second).UTC().Format(http.TimeFormat)
+
+	cases := []struct {
+		name      string
+		status    int
+		headers   map[string]string
+		body      string
+		wantRL    bool
+		minRetry  time.Duration
+		maxRetry  time.Duration
+	}{
+		{
+			name:     "429 Retry-After seconds",
+			status:   http.StatusTooManyRequests,
+			headers:  map[string]string{"Retry-After": "12"},
+			body:     `{"message":"rate limit exceeded"}`,
+			wantRL:   true,
+			minRetry: 12 * time.Second,
+			maxRetry: 12 * time.Second,
+		},
+		{
+			name:     "429 Retry-After HTTP date",
+			status:   http.StatusTooManyRequests,
+			headers:  map[string]string{"Retry-After": httpDate},
+			body:     `{"message":"slow down"}`,
+			wantRL:   true,
+			minRetry: 10 * time.Second,
+			maxRetry: 25 * time.Second,
+		},
+		{
+			name:     "403 secondary rate limit with Retry-After",
+			status:   http.StatusForbidden,
+			headers:  map[string]string{"Retry-After": "30"},
+			body:     `{"message":"You have exceeded a secondary rate limit."}`,
+			wantRL:   true,
+			minRetry: 30 * time.Second,
+			maxRetry: 30 * time.Second,
+		},
+		{
+			name:     "403 primary rate limit remaining 0 with X-RateLimit-Reset",
+			status:   http.StatusForbidden,
+			headers:  map[string]string{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": resetUnix},
+			body:     `{"message":"API rate limit exceeded"}`,
+			wantRL:   true,
+			minRetry: 30 * time.Second,
+			maxRetry: 50 * time.Second,
+		},
+		{
+			name:     "403 rate limit message without headers uses default backoff",
+			status:   http.StatusForbidden,
+			body:     `{"message":"You have exceeded a secondary rate limit."}`,
+			wantRL:   true,
+			minRetry: 60 * time.Second,
+			maxRetry: 60 * time.Second,
+		},
+		{
+			name:    "403 permission denied is NOT RateLimitError",
+			status:  http.StatusForbidden,
+			body:    `{"message":"Resource not accessible by integration"}`,
+			wantRL:  false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				for k, v := range tc.headers {
+					w.Header().Set(k, v)
+				}
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+
+			sec := newMemSecrets()
+			_ = sec.Set(context.Background(), SecretTokenKey, "tok")
+			s := NewSyncerWithConfig(sec, nil, Config{APIBaseURL: srv.URL})
+			_, err := s.AuthenticatedUser(context.Background())
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			var rlErr *RateLimitError
+			gotRL := errors.As(err, &rlErr)
+			if gotRL != tc.wantRL {
+				t.Fatalf("errors.As(RateLimitError) = %v, want %v (err=%v)", gotRL, tc.wantRL, err)
+			}
+			if tc.wantRL {
+				if rlErr.StatusCode != tc.status {
+					t.Fatalf("StatusCode = %d, want %d", rlErr.StatusCode, tc.status)
+				}
+				if rlErr.RetryAfter < tc.minRetry || rlErr.RetryAfter > tc.maxRetry {
+					t.Fatalf("RetryAfter = %v, want in [%v, %v]", rlErr.RetryAfter, tc.minRetry, tc.maxRetry)
+				}
+			}
+		})
+	}
+}
+
+func TestSyncerEncryptionTransitionsForceRewrite(t *testing.T) {
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	pngBytes := []byte("\x89PNG\r\n\x1a\ntransition-img")
+	imgHash := clip.ComputeHash(clip.KindImage, pngBytes)
+
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "tok")
+	media := newMemMedia(t)
+	imgPath, err := media.SaveMedia(imgHash, pngBytes)
+	if err != nil {
+		t.Fatalf("SaveMedia: %v", err)
+	}
+
+	clips := []clip.Clip{
+		{ID: "1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("hello")), Text: "hello", CreatedAt: now, UpdatedAt: now},
+		{ID: "2", Kind: clip.KindImage, Hash: imgHash, MediaPath: imgPath, CreatedAt: now, UpdatedAt: now},
+	}
+
+	s := NewSyncerWithConfig(sec, media, Config{APIBaseURL: fg.server.URL})
+
+	// 1. Start plaintext (default).
+	if err := s.PushSnapshot(context.Background(), clips); err != nil {
+		t.Fatalf("initial plaintext PushSnapshot: %v", err)
+	}
+	fg.mu.Lock()
+	files := fg.currentFilesLocked("main")
+	fg.mu.Unlock()
+	if _, ok := files["snapshot.json"]; !ok {
+		t.Fatalf("expected snapshot.json in plaintext state, got %v", files)
+	}
+	if _, ok := files["media/"+imgHash+".png"]; !ok {
+		t.Fatalf("expected plaintext media blob, got %v", files)
+	}
+
+	// 2. Plaintext -> Encrypted force-rewrite drops snapshot.json and plaintext media/*.
+	_ = sec.Set(context.Background(), SecretPassphraseKey, "pass-1")
+	s.SetEncryptionEnabled(true)
+	if err := s.ForceRewriteSnapshot(context.Background(), clips, nil); err != nil {
+		t.Fatalf("ForceRewriteSnapshot encrypt: %v", err)
+	}
+	fg.mu.Lock()
+	files = fg.currentFilesLocked("main")
+	commit := fg.lastCommitReq
+	patch := fg.lastRefPatch
+	fg.mu.Unlock()
+	if _, hasPlain := files["snapshot.json"]; hasPlain {
+		t.Fatalf("expected snapshot.json dropped after enabling encryption, got %v", files)
+	}
+	if _, hasPlainMedia := files["media/"+imgHash+".png"]; hasPlainMedia {
+		t.Fatalf("expected plaintext media dropped after enabling encryption, got %v", files)
+	}
+	if _, hasEnc := files["snapshot.enc"]; !hasEnc {
+		t.Fatalf("expected snapshot.enc after enabling encryption, got %v", files)
+	}
+	if _, hasEncMedia := files["media/"+imgHash+".png.enc"]; !hasEncMedia {
+		t.Fatalf("expected encrypted media blob after enabling encryption, got %v", files)
+	}
+	if len(commit.Parents) != 0 || !patch.Force {
+		t.Fatalf("expected orphan single commit force update, parents=%v force=%v", commit.Parents, patch.Force)
+	}
+
+	// 3. Encrypted -> Plaintext force-rewrite drops snapshot.enc and encrypted media/*.
+	s.SetEncryptionEnabled(false)
+	if err := s.ForceRewriteSnapshot(context.Background(), clips, nil); err != nil {
+		t.Fatalf("ForceRewriteSnapshot decrypt: %v", err)
+	}
+	fg.mu.Lock()
+	files = fg.currentFilesLocked("main")
+	fg.mu.Unlock()
+	if _, hasEnc := files["snapshot.enc"]; hasEnc {
+		t.Fatalf("expected snapshot.enc dropped after disabling encryption, got %v", files)
+	}
+	if _, hasEncMedia := files["media/"+imgHash+".png.enc"]; hasEncMedia {
+		t.Fatalf("expected encrypted media dropped after disabling encryption, got %v", files)
+	}
+	if _, hasPlain := files["snapshot.json"]; !hasPlain {
+		t.Fatalf("expected snapshot.json after disabling encryption, got %v", files)
+	}
+
+	// 4. Forgotten-passphrase overwrite reset: remote has unreadable snapshot.enc,
+	// ForceRewriteSnapshot overwrites it with local history using new passphrase.
+	_ = sec.Set(context.Background(), SecretPassphraseKey, "old-lost-pass")
+	s.SetEncryptionEnabled(true)
+	if err := s.ForceRewriteSnapshot(context.Background(), clips, nil); err != nil {
+		t.Fatalf("seed lost-pass snapshot: %v", err)
+	}
+	_ = sec.Set(context.Background(), SecretPassphraseKey, "new-pass")
+	if _, err := s.PullSnapshot(context.Background()); !errors.Is(err, ErrDecryptionFailed) {
+		t.Fatalf("expected ErrDecryptionFailed with wrong pass, got %v", err)
+	}
+	localOnly := []clip.Clip{
+		{ID: "9", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("recovered")), Text: "recovered", CreatedAt: now, UpdatedAt: now},
+	}
+	if err := s.ForceRewriteSnapshot(context.Background(), localOnly, nil); err != nil {
+		t.Fatalf("ForceRewriteSnapshot reset: %v", err)
+	}
+	pulled, err := s.PullSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("PullSnapshot after reset: %v", err)
+	}
+	if len(pulled) != 1 || pulled[0].Text != "recovered" {
+		t.Fatalf("expected recovered clip after overwrite reset, got %+v", pulled)
 	}
 }

@@ -227,3 +227,34 @@ func (s *Service) Sync(ctx context.Context, pushAfterMerge bool) error {
 	}
 	return s.syncer.PushSnapshot(ctx, finalClips)
 }
+
+type forceRewriter interface {
+	ForceRewriteSnapshot(ctx context.Context, clips []Clip, deleted map[string]time.Time) error
+}
+
+// ForcePushSnapshot overwrites the remote Sync Snapshot from local Clip History
+// and tombstones without pulling or merging remote data first. Used by
+// encryption boundary transitions and forgotten-passphrase recovery resets.
+func (s *Service) ForcePushSnapshot(ctx context.Context) error {
+	if s.store == nil || s.syncer == nil {
+		return ErrNotConfigured
+	}
+	clips, err := s.store.List(ctx, Filter{})
+	if err != nil {
+		return err
+	}
+	var deleted map[string]time.Time
+	if tsStore, hasTS := s.store.(TombstoneStore); hasTS {
+		deleted, err = tsStore.ListTombstones(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	if fr, ok := s.syncer.(forceRewriter); ok {
+		return fr.ForceRewriteSnapshot(ctx, clips, deleted)
+	}
+	if ss, ok := s.syncer.(SnapshotSyncer); ok {
+		return ss.PushSnapshotWithTombstones(ctx, clips, deleted)
+	}
+	return s.syncer.PushSnapshot(ctx, clips)
+}

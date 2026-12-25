@@ -77,10 +77,13 @@ type App struct {
 	settingsSections []SettingsSection
 	launchAtLoginFn  func(cx *core.Scope, on bool)
 	settings         *settingsState
-	syncer           *github.Syncer
-	secrets          clip.Secrets
-	syncDebounce     time.Duration
-	sync             *syncState
+	syncer             *github.Syncer
+	secrets            clip.Secrets
+	syncDebounce       time.Duration
+	syncMinInterval    time.Duration
+	syncManualCooldown time.Duration
+	syncScheduleSet    bool
+	sync               *syncState
 	media            *mediaThumbs
 	ocr              *ocrState
 	preview          *previewState
@@ -145,6 +148,9 @@ func (a *App) Mount(cx *core.Scope) {
 
 	desktop.SetShutdownMode(cx, desktop.ShutdownOnExplicit)
 
+	a.initSettings(cx)
+	a.initSync(cx)
+
 	a.mainPanel = desktop.OpenPanel(cx, desktop.PanelOptions{
 		Width:      780,
 		Height:     520,
@@ -173,9 +179,6 @@ func (a *App) Mount(cx *core.Scope) {
 		Panel:   a.mainPanel,
 		Menu:    func() []desktop.MenuItem { return a.trayMenu(cx) },
 	})
-
-	a.initSettings(cx)
-	a.initSync(cx)
 
 	a.watcher = newClipboardWatcher(cx, clipboardPollInterval, a.handleCaptured)
 	if a.clipboard != nil {
@@ -642,7 +645,9 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 									Style:     ui.TypeCaption,
 									StyleFunc: ui.Colored(colors.Muted),
 								},
+								a.footerSyncStatusNode(cx),
 								ui.Spacer{},
+								a.footerSyncButtonNode(cx),
 								ui.IconButton{
 									TestID:    "always-on-top-btn",
 									Icon:      squareArrowUpEnter,
@@ -672,18 +677,6 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 											Icon:     lucide.Eraser,
 											Variant:  ui.MenuItemDanger,
 											OnSelect: func() { a.clearConfirmOpen.Set(true) },
-										},
-										ui.MenuItem{
-											TestID:   "menu-sync",
-											TextFunc: func() string { return locales.MenuSync(cx) },
-											Icon:     lucide.RefreshCw,
-											OnSelect: func() {
-												if a.onSync != nil {
-													a.onSync()
-													return
-												}
-												a.SyncNow()
-											},
 										},
 										ui.MenuItem{
 											TestID:   "menu-settings",

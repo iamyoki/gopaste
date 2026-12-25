@@ -13,6 +13,8 @@ const (
 	DefaultMaxItems = 200
 	// DefaultMaxDays is the default rolling Clip History age limit in days.
 	DefaultMaxDays = 30
+	// DefaultSyncRepoName is the default private GitHub repository for sync.
+	DefaultSyncRepoName = "gopaste-sync"
 )
 
 var (
@@ -20,6 +22,8 @@ var (
 	ErrInvalidHotKey = errors.New("clip: invalid global shortcut")
 	// ErrInvalidRetention indicates retention limits are not positive integers.
 	ErrInvalidRetention = errors.New("clip: retention limits must be positive")
+	// ErrInvalidSyncRepoName indicates a custom GitHub sync repository name is invalid.
+	ErrInvalidSyncRepoName = errors.New("clip: invalid sync repository name")
 )
 
 // Settings stores user-configurable GoPaste preferences.
@@ -29,13 +33,14 @@ type Settings struct {
 	MaxDays           int    `json:"max_days"`
 	LaunchAtLogin     bool   `json:"launch_at_login"`
 	EncryptionEnabled *bool  `json:"encryption_enabled,omitempty"`
+	SyncRepoName      string `json:"sync_repo_name,omitempty"`
 }
 
 // IsEncryptionEnabled returns whether client-side Sync Snapshot encryption is
-// active, defaulting to true when unset.
+// active, defaulting to false when unset (see ADR-0002).
 func (s Settings) IsEncryptionEnabled() bool {
 	if s.EncryptionEnabled == nil {
-		return true
+		return false
 	}
 	return *s.EncryptionEnabled
 }
@@ -46,6 +51,39 @@ func (s *Settings) SetEncryptionEnabled(on bool) {
 	s.EncryptionEnabled = &v
 }
 
+// EffectiveSyncRepoName returns the trimmed custom sync repository name, or
+// DefaultSyncRepoName when empty.
+func (s Settings) EffectiveSyncRepoName() string {
+	trimmed := strings.TrimSpace(s.SyncRepoName)
+	if trimmed == "" {
+		return DefaultSyncRepoName
+	}
+	return trimmed
+}
+
+// ValidateSyncRepoName trims raw and validates it as a GitHub repository name.
+// Empty strings resolve to DefaultSyncRepoName.
+func ValidateSyncRepoName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return DefaultSyncRepoName, nil
+	}
+	if len(name) > 100 || name == "." || name == ".." {
+		return "", ErrInvalidSyncRepoName
+	}
+	for i := 0; i < len(name); i++ {
+		ch := name[i]
+		valid := (ch >= 'a' && ch <= 'z') ||
+			(ch >= 'A' && ch <= 'Z') ||
+			(ch >= '0' && ch <= '9') ||
+			ch == '-' || ch == '_' || ch == '.'
+		if !valid {
+			return "", ErrInvalidSyncRepoName
+		}
+	}
+	return name, nil
+}
+
 // SettingsStore persists user Settings locally.
 type SettingsStore interface {
 	LoadSettings(ctx context.Context) (Settings, bool, error)
@@ -54,13 +92,14 @@ type SettingsStore interface {
 
 // DefaultSettings returns GoPaste's default preferences for defaultHotKey.
 func DefaultSettings(defaultHotKey string) Settings {
-	encOn := true
+	encOn := false
 	return Settings{
 		HotKey:            NormalizeHotKey(defaultHotKey),
 		MaxItems:          DefaultMaxItems,
 		MaxDays:           DefaultMaxDays,
 		LaunchAtLogin:     false,
 		EncryptionEnabled: &encOn,
+		SyncRepoName:      DefaultSyncRepoName,
 	}
 }
 
@@ -151,6 +190,9 @@ func (s Settings) Validate() error {
 	}
 	if s.MaxItems <= 0 || s.MaxDays <= 0 {
 		return ErrInvalidRetention
+	}
+	if _, err := ValidateSyncRepoName(s.SyncRepoName); err != nil {
+		return err
 	}
 	return nil
 }
