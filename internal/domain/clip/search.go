@@ -166,8 +166,8 @@ func kindSearchKeywords(k Kind) string {
 		return "audio mp3 wav m4a flac 音频 录音 音乐"
 	case KindFile:
 		return "file pdf doc zip 文件 文档"
-	case "color":
-		return "color hex rgb hsl 颜色 色值"
+	case KindColor:
+		return "color colors colour hex rgb rgba hsl hsla 颜色 色值 色彩 调色"
 	default:
 		return string(k)
 	}

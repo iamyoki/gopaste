@@ -98,7 +98,7 @@ func TestFuzzyMatcherBilingualKindKeywordsWithoutFuzzyNoise(t *testing.T) {
 	clips := []Clip{
 		{ID: "c-text", Kind: KindText, Text: "note", UpdatedAt: base},
 		{ID: "c-link", Kind: KindLink, URL: "https://example.com", UpdatedAt: base.Add(time.Minute)},
-		{ID: "c-color", Kind: Kind("color"), Text: "#ff6600", UpdatedAt: base.Add(2 * time.Minute)},
+		{ID: "c-color", Kind: KindColor, Text: "#ff6600", UpdatedAt: base.Add(2 * time.Minute)},
 		{ID: "c-image", Kind: KindImage, FileName: "a.png", UpdatedAt: base.Add(3 * time.Minute)},
 		{ID: "c-video", Kind: KindVideo, FileName: "v.mp4", UpdatedAt: base.Add(4 * time.Minute)},
 		{ID: "c-audio", Kind: KindAudio, FileName: "m.m4a", UpdatedAt: base.Add(5 * time.Minute)},
