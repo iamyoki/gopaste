@@ -17,6 +17,7 @@ filterAudio: 音频
 filterFile: 文件
 actionOpenFile: 打开
 actionRevealFile: 在文件管理器中显示
+actionSaveFile: 另存为
 emptyHistory: 复制任意内容，这里会自动捕获。
 noMatches: 没有匹配的 Clip
 previewTitle: 预览
@@ -33,7 +34,12 @@ previewAudioError: 无法播放该音频文件。
 previewQuickLook: 快速预览
 previewMetaName: 文件名
 previewMetaSize: 大小
+previewMetaFormat: 格式
+previewMetaDuration: 时长
 previewMetaPath: 路径
+windowMinimize: 最小化
+windowMaximize: 最大化
+windowRestore: 还原
 previewOCRLabel: OCR Text
 ocrRecognizing: 正在识别文字…
 ocrEmpty: 暂未识别到文字。

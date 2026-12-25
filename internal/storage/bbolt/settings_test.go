@@ -28,6 +28,8 @@ func TestStoreSettingsRoundTripAcrossReopen(t *testing.T) {
 		MaxItems:      50,
 		MaxDays:       14,
 		LaunchAtLogin: true,
+		PreviewWidth:  1040,
+		PreviewHeight: 720,
 	}
 	if err := store.SaveSettings(ctx, want); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
