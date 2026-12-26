@@ -15,12 +15,8 @@ import (
 )
 
 func formatSyncError(cx *core.Scope, err error) string {
-	var rlErr *clip.RateLimitError
-	if errors.As(err, &rlErr) {
-		secs := int(rlErr.RetryAfter.Round(time.Second).Seconds())
-		if secs < 1 {
-			secs = 1
-		}
+	if rlErr, ok := errors.AsType[*clip.RateLimitError](err); ok {
+		secs := max(int(rlErr.RetryAfter.Round(time.Second).Seconds()), 1)
 		return locales.SyncErrorRateLimited(cx, strconv.Itoa(secs))
 	}
 	switch {
@@ -585,7 +581,9 @@ func uploadSourceFileView(cx *core.Scope, st *syncController, c clip.Clip) core.
 				},
 			},
 			core.Show{
-				When: func() bool { return st.uploadClipID.Get() == clipCopy.ID && st.uploadError.Get() == "" && st.uploadStatus.Get() != "" },
+				When: func() bool {
+					return st.uploadClipID.Get() == clipCopy.ID && st.uploadError.Get() == "" && st.uploadStatus.Get() != ""
+				},
 				Then: func(cx *core.Scope) core.Node {
 					return core.Text{
 						TestID:      "upload-status",

@@ -420,11 +420,11 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			}
 			if previewTrigger != nil {
 				mediaChildren = append(mediaChildren, core.View{
-					TestID:  "detail-media-open-preview",
-					Role:    core.RoleButton,
-					Desktop: mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(c)),
-					Style:   core.Style{Cursor: core.CursorPointer, CornerRadius: 8, Overflow: core.Hidden},
-					OnPress: func(core.PressEvent) { a.openPreviewPanel() },
+					TestID:   "detail-media-open-preview",
+					Role:     core.RoleButton,
+					Desktop:  mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(c)),
+					Style:    core.Style{Cursor: core.CursorPointer, CornerRadius: 8, Overflow: core.Hidden},
+					OnPress:  func(core.PressEvent) { a.openPreviewPanel() },
 					Children: []core.Node{previewTrigger},
 				})
 			}
@@ -532,8 +532,8 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 					},
 				},
 				hstack(core.Style{Gap: 8},
-					shortcutActionButton(cx, "copy-btn", lucide.Copy, locales.Copy, false, true, a.copySelected),
-					shortcutActionButton(cx, "paste-btn", lucide.ClipboardPaste, locales.Paste, true, false, a.pasteSelected),
+					shortcutActionButton(cx, "copy-btn", locales.Copy, false, true, a.copySelected),
+					shortcutActionButton(cx, "paste-btn", locales.Paste, true, false, a.pasteSelected),
 				),
 			},
 		}
@@ -566,18 +566,18 @@ func shortcutKeycap(cx *core.Scope, primary bool, icons ...func() *core.SVG) cor
 	for _, iconFn := range icons {
 		kids = append(kids, core.Icon{
 			SVG:   iconFn(),
-			Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)},
+			Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)},
 		})
 	}
 	return core.View{
 		Style: core.Style{
 			Direction:  core.Row,
 			AlignItems: core.AlignCenter,
-			Gap:        2,
+			// Gap:        2,
 		},
 		StyleFunc: func() core.Style {
 			if primary {
-				return core.Style{Color: colors.OnAccent().Faded(0.85)}
+				return core.Style{Color: colors.OnAccent().Faded(0.8)}
 			}
 			return core.Style{Color: colors.Muted()}
 		},
@@ -588,7 +588,6 @@ func shortcutKeycap(cx *core.Scope, primary bool, icons ...func() *core.SVG) cor
 func shortcutActionButton(
 	cx *core.Scope,
 	testID string,
-	icon func() *core.SVG,
 	labelFn func(*core.Scope) string,
 	primary bool,
 	withShift bool,
@@ -607,7 +606,7 @@ func shortcutActionButton(
 		Style: core.Style{
 			Direction:    core.Row,
 			AlignItems:   core.AlignCenter,
-			Gap:          6,
+			Gap:          4,
 			Height:       core.Pt(28),
 			Padding:      core.Symmetric(0, 10),
 			CornerRadius: ui.RadiusControl,
@@ -635,10 +634,10 @@ func shortcutActionButton(
 			}
 		},
 		Children: []core.Node{
-			core.Icon{
-				SVG:   icon(),
-				Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)},
-			},
+			// core.Icon{
+			// 	SVG:   icon(),
+			// 	Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)},
+			// },
 			core.Text{
 				ContentFunc: func() string { return labelFn(cx) },
 				Style:       core.Style{FontSize: 12.5, FontWeight: ui.Medium},
