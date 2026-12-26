@@ -13,6 +13,13 @@ import (
 	"gopaste/internal/domain/clip"
 )
 
+func (a *App) resolveSourceName(sourceID, fallback string) string {
+	if a != nil && a.sourceNameFn != nil {
+		return a.sourceNameFn(sourceID, fallback)
+	}
+	return fallback
+}
+
 // WithAppIcon attaches the OS-native source-application icon extractor.
 func WithAppIcon(extractor clip.AppIcon) AppOption {
 	return func(a *App) {

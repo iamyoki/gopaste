@@ -91,6 +91,7 @@ func appWithAdapters(dataDir string, paster clip.Paster, ocr clip.OCR) func(*cor
 			ui.WithPaster(paster),
 			ui.WithOCR(ocr),
 			ui.WithAppIcon(platform.NewAppIcon()),
+			ui.WithSourceNameResolver(platform.ResolveAppName),
 			ui.WithSettingsStore(store),
 			ui.WithSecrets(secrets),
 			ui.WithSyncer(syncer),

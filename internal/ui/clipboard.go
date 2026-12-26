@@ -122,6 +122,7 @@ type clipboardWatcher struct {
 	cx               *core.Scope
 	interval         time.Duration
 	onCapture        func(clip.CaptureInput)
+	resolveSource    func(sourceID, fallback string) string
 	lastChangeCount  int64
 	selfWritePending int
 	polling          bool
@@ -242,6 +243,9 @@ func (w *clipboardWatcher) frontmostSource() (name, id string) {
 		}
 		return frontInfo{name: front.Name, id: front.ID}
 	})
+	if w.resolveSource != nil && (info.name != "" || info.id != "") {
+		info.name = w.resolveSource(info.id, info.name)
+	}
 	return info.name, info.id
 }
 

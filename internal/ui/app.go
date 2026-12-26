@@ -51,6 +51,14 @@ func WithAppInfo(info core.AppInfo) AppOption {
 	}
 }
 
+// WithSourceNameResolver registers an OS-specific hook that refines generic
+// frontmost app display names (such as "Electron" on Windows) using sourceID.
+func WithSourceNameResolver(fn func(sourceID, fallback string) string) AppOption {
+	return func(a *App) {
+		a.sourceNameFn = fn
+	}
+}
+
 // App holds GoPaste's UI state and desktop surfaces.
 type App struct {
 	svc              *clip.Service
@@ -59,6 +67,7 @@ type App struct {
 	paster         clip.Paster
 	ocrAdapter     clip.OCR
 	appIconAdapter clip.AppIcon
+	sourceNameFn   func(sourceID, fallback string) string
 	watcher        *clipboardWatcher
 	settingsStore    clip.SettingsStore
 	settingsWriter   *settingsWriter
@@ -206,6 +215,7 @@ func (a *App) Mount(cx *core.Scope) {
 	})
 
 	a.watcher = newClipboardWatcher(cx, clipboardPollInterval, a.handleCaptured)
+	a.watcher.resolveSource = a.resolveSourceName
 	if a.clipboard != nil {
 		a.clipboard.setOnSelfWrite(a.watcher.markSelfWrite)
 	}

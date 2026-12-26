@@ -562,8 +562,8 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 		metaRows := []core.Node{
 			metaRow(cx, locales.MetaKind(cx), kindBadgeLabel(cx, c.Kind), true),
 		}
-		if c.Source != "" {
-			metaRows = append(metaRows, metaRow(cx, locales.MetaSource(cx), c.Source, false))
+		if src := a.resolveSourceName(c.SourceID, c.Source); src != "" {
+			metaRows = append(metaRows, metaRow(cx, locales.MetaSource(cx), src, false))
 		}
 		metaRows = append(metaRows, metaRow(cx, locales.MetaTime(cx), formatRelativeTime(cx, c.UpdatedAt), false))
 		if syncRow := a.syncMetaRowNode(cx, c); syncRow != nil {
