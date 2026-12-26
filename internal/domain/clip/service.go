@@ -145,6 +145,14 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 			if in.Source != "" {
 				existing.Source = in.Source
 			}
+			if in.SourceID != "" {
+				existing.SourceID = in.SourceID
+			}
+		} else if existing.SourceID == "" && in.SourceID != "" {
+			existing.SourceID = in.SourceID
+			if existing.Source == "" && in.Source != "" {
+				existing.Source = in.Source
+			}
 		}
 		if fileName != "" && existing.FileName == "" {
 			existing.FileName = fileName
@@ -186,6 +194,7 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 		FileSize:  fileSize,
 		MediaPath: mediaPath,
 		Source:    in.Source,
+		SourceID:  in.SourceID,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}

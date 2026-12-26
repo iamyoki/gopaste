@@ -55,10 +55,11 @@ func WithAppInfo(info core.AppInfo) AppOption {
 type App struct {
 	svc              *clip.Service
 	appInfo          core.AppInfo
-	clipboard        *ScopeClipboard
-	paster           clip.Paster
-	ocrAdapter       clip.OCR
-	watcher          *clipboardWatcher
+	clipboard      *ScopeClipboard
+	paster         clip.Paster
+	ocrAdapter     clip.OCR
+	appIconAdapter clip.AppIcon
+	watcher        *clipboardWatcher
 	settingsStore    clip.SettingsStore
 	settingsWriter   *settingsWriter
 	settingsSections []SettingsSection
@@ -69,6 +70,7 @@ type App struct {
 	syncSched        syncSchedule
 	sync             *syncController
 	media            *mediaThumbs
+	appIcons         *appIcons
 	ocr              *ocrState
 	preview          *previewState
 	quickLookFn      func(cx *core.Scope, path string) bool
@@ -101,9 +103,10 @@ type App struct {
 	panelLastPosSet    bool
 	panelLastX         float32
 	panelLastY         float32
-	panelFramedByApp   bool
-	panelRestoring     bool
-	stopPanelRestore   func() bool
+	panelFramedByApp     bool
+	panelRestoring       bool
+	stopPanelRestore     func() bool
+	panelBlurHiddenAt    int64
 
 	mainPanel    *desktop.Window
 	previewPanel *desktop.Window
@@ -139,6 +142,7 @@ func (a *App) Mount(cx *core.Scope) {
 	a.accessibilityDenied = core.NewSignal(cx, false)
 	a.pasteError = core.NewSignal(cx, "")
 	a.media = newMediaThumbs(cx)
+	a.appIcons = newAppIcons(cx, a.appIconAdapter)
 	a.ocr = newOCRState(a, cx)
 	a.preview = newPreviewState(cx, a.quickLookFn)
 
@@ -162,15 +166,10 @@ func (a *App) Mount(cx *core.Scope) {
 		Material:   core.WindowMaterialPopover,
 		Key:        "gopaste-main",
 	}
-	if prefs.PanelMoved {
-		panelOpts.Frame = core.WindowFrame{
-			X:      core.Points(prefs.PanelX),
-			Y:      core.Points(prefs.PanelY),
-			Width:  core.Points(initW),
-			Height: core.Points(initH),
-			Move:   true,
-		}
-	}
+	// Do not pass panelOpts.Frame here: on Windows 11, NSGo skips placePanel()
+	// (and its SetWindowPos call) whenever panelFramed is true, leaving WS_POPUP
+	// Acrylic stuck on its opaque #545454 fallback. showMainPanelWithFrame restores
+	// the saved position via ShowAt instead.
 	a.mainPanel = desktop.OpenPanel(cx, panelOpts, a.mainPanelView)
 
 	previewW, previewH := clip.DefaultPreviewWidth, clip.DefaultPreviewHeight
@@ -202,7 +201,7 @@ func (a *App) Mount(cx *core.Scope) {
 		Icon:     trayIconPNG,
 		Template: false,
 		Tooltip:  locales.TrayTooltip(cx),
-		Panel:    a.mainPanel,
+		OnClick:  a.toggleMainPanelFromTray,
 		Menu:     func() []desktop.MenuItem { return a.trayMenu(cx) },
 	})
 
@@ -224,6 +223,28 @@ func (a *App) toggleMainPanel() {
 		return
 	}
 	a.showAndFocusSearch()
+}
+
+func (a *App) toggleMainPanelFromTray() {
+	if a.mainPanel == nil {
+		return
+	}
+	if a.mainPanel.Visible() {
+		a.panelBlurHiddenAt = 0
+		a.hidePanels()
+		return
+	}
+	// Clicking the taskbar tray icon while open can blur-hide the panel just
+	// before OnClick fires; treat that pair as closing instead of reopening.
+	if a.panelBlurHiddenAt > 0 && a.root != nil {
+		now := a.root.WallTime().UnixMilli()
+		elapsed := now - a.panelBlurHiddenAt
+		a.panelBlurHiddenAt = 0
+		if elapsed >= 0 && elapsed < 350 {
+			return
+		}
+	}
+	a.showMainPanelAtBottomRight()
 }
 
 func (a *App) showAndFocusSearch() {
@@ -362,6 +383,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 			mainVis := a.mainPanel != nil && core.Untracked(cx, a.mainPanel.Visible)
 			prevVis := a.previewPanel != nil && core.Untracked(cx, a.previewPanel.Visible)
 			if mainVis || prevVis {
+				a.panelBlurHiddenAt = cx.WallTime().UnixMilli()
 				a.hidePanels()
 			}
 		}
@@ -376,6 +398,15 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 			cx.AfterFunc(0, func() { a.searchRef.Focus() })
 		}
 		wasVisible = vis
+	})
+
+	prevSelectedID := a.selectedID.GetUntracked()
+	cx.Effect(func() {
+		curID := a.selectedID.Get()
+		if curID != prevSelectedID {
+			prevSelectedID = curID
+			a.ocr.resetExpanded()
+		}
 	})
 
 	a.registerMainPanelShortcuts(cx)
@@ -435,7 +466,6 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 								},
 								a.footerSyncStatusNode(cx),
 								ui.Spacer{},
-								a.restoreSizeButton(cx),
 								a.footerSyncButtonNode(cx),
 								ui.IconButton{
 									TestID:    "always-on-top-btn",
@@ -481,36 +511,18 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 						core.Dynamic(func(cx *core.Scope) core.Node {
 							c, ok := a.selectedClip()
 							if !ok {
-								return core.Text{ContentFunc: func() string { return locales.AppName(cx) }, Style: ui.TypeLabel}
+								return hstack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 8},
+									core.Text{ContentFunc: func() string { return locales.AppName(cx) }, Style: ui.TypeLabel},
+									ui.Spacer{},
+									a.restoreSizeButton(cx),
+								)
 							}
 							metaText := formatRelativeTime(cx, c.UpdatedAt)
-							if c.Source != "" {
-								metaText += " · " + c.Source
+							headerChildren := make([]core.Node, 0, 4)
+							if iconNode := a.appIcons.iconNode(c.SourceID, "detail-app-icon", 16); iconNode != nil {
+								headerChildren = append(headerChildren, iconNode)
 							}
-							kind := c.Kind
-							return hstack(core.Style{Gap: 8},
-								ui.Tooltip{
-									TextFunc: func() string { return kindBadgeLabel(cx, kind) },
-									Trigger: core.View{
-										TestID:    "detail-kind-icon",
-										Role:      core.RoleImage,
-										LabelFunc: func() string { return kindBadgeLabel(cx, kind) },
-										Style: core.Style{
-											Width:          core.Pt(22),
-											Height:         core.Pt(22),
-											AlignItems:     core.AlignCenter,
-											JustifyContent: core.JustifyCenter,
-											CornerRadius:   6,
-										},
-										Children: []core.Node{
-											core.Icon{
-												SVG:       kindIcon(kind)(),
-												Style:     core.Style{Width: core.Pt(15), Height: core.Pt(15)},
-												StyleFunc: func() core.Style { return core.Style{Color: kindTint(cx, colors, kind)} },
-											},
-										},
-									},
-								},
+							headerChildren = append(headerChildren,
 								core.Text{
 									TestID:    "detail-header-meta",
 									Content:   metaText,
@@ -518,7 +530,10 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 									Style:     ui.TypeCaption,
 									StyleFunc: ui.Colored(colors.Muted),
 								},
+								ui.Spacer{},
+								a.restoreSizeButton(cx),
 							)
+							return hstack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 8}, headerChildren...)
 						}),
 					},
 					Content: []core.Node{

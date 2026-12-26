@@ -142,8 +142,8 @@ clipCount: "共 {count} 条"
 moreActions: 更多
 toggleSidebar: 切换侧边栏
 resizeSidebar: 调整侧边栏宽度
-restoreSize: 还原
-restoreSizeTooltip: 还原尺寸和位置
+restoreSize: 还原窗口
+restoreSizeTooltip: 还原到默认的尺寸和位置
 clearSearch: 清除搜索
 pin: 置顶
 unpin: 取消置顶
@@ -158,6 +158,8 @@ confirmClear: 清空
 metaKind: 类别
 metaSource: 来源
 metaTime: 时间
+metaSync: 同步
+syncMetaNotYet: 未同步
 metaFile: 规格
 kindTextBadge: 文本
 kindLinkBadge: 链接

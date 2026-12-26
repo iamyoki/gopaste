@@ -90,13 +90,9 @@ func TestMainPanelPolishToolbarDragDeleteAndSelectable(t *testing.T) {
 			t.Fatal("expected always-on-top-btn present")
 		}
 
-		// Detail header uses icon + tooltip/label instead of English badge text.
-		if panel.Exists("id:detail-kind-badge") {
-			t.Fatal("detail-kind-badge should be replaced by detail-kind-icon")
-		}
-		kindIcon := panel.Find("id:detail-kind-icon")
-		if kindIcon.Props.Label != "Text" {
-			t.Fatalf("detail-kind-icon Label = %q, want %q", kindIcon.Props.Label, "Text")
+		// Detail header omits Clip Kind icons and badges.
+		if panel.Exists("id:detail-kind-badge") || panel.Exists("id:detail-kind-icon") {
+			t.Fatal("detail-kind-badge and detail-kind-icon should be removed")
 		}
 
 		// Detail body text is natively selectable.
@@ -132,16 +128,13 @@ func TestMainPanelPolishToolbarDragDeleteAndSelectable(t *testing.T) {
 		if got := panel.Find("id:search-input").Input.Placeholder; got != "搜索内容或类别" {
 			t.Fatalf("zh placeholder = %q, want %q", got, "搜索内容或类别")
 		}
-		if got := panel.Find("id:detail-kind-icon").Props.Label; got != "文本" {
-			t.Fatalf("zh detail-kind-icon Label = %q, want %q", got, "文本")
+		if panel.Exists("id:detail-kind-icon") {
+			t.Fatal("zh detail-kind-icon should be removed")
 		}
 		if !panel.Exists("text:文本") {
 			t.Fatalf("expected localized zh metadata kind '文本', texts=%v", panel.Texts())
 		}
 		panel.Press("id:clip-row-1")
-		if got := panel.Find("id:detail-kind-icon").Props.Label; got != "链接" {
-			t.Fatalf("zh detail-kind-icon Label for link = %q, want %q", got, "链接")
-		}
 		if !panel.Exists("text:链接") {
 			t.Fatalf("expected localized zh metadata kind '链接', texts=%v", panel.Texts())
 		}

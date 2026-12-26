@@ -90,6 +90,7 @@ func appWithAdapters(dataDir string, paster clip.Paster, ocr clip.OCR) func(*cor
 			ui.WithClipboard(cb),
 			ui.WithPaster(paster),
 			ui.WithOCR(ocr),
+			ui.WithAppIcon(platform.NewAppIcon()),
 			ui.WithSettingsStore(store),
 			ui.WithSecrets(secrets),
 			ui.WithSyncer(syncer),

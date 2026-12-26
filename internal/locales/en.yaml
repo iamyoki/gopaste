@@ -142,8 +142,8 @@ clipCount: "{count} clips"
 moreActions: More
 toggleSidebar: Toggle sidebar
 resizeSidebar: Resize sidebar
-restoreSize: Restore
-restoreSizeTooltip: Restore size and position
+restoreSize: Restore window
+restoreSizeTooltip: Restore default size and position
 clearSearch: Clear search
 pin: Pin
 unpin: Unpin
@@ -158,6 +158,8 @@ confirmClear: Clear
 metaKind: Kind
 metaSource: Source
 metaTime: Time
+metaSync: Sync
+syncMetaNotYet: Not synced yet
 metaFile: File
 kindTextBadge: Text
 kindLinkBadge: Link

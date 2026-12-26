@@ -151,6 +151,12 @@ type Paster interface {
 	Paste(ctx context.Context) error
 }
 
+// AppIcon extracts a PNG icon for a source application identifier (executable
+// path or AUMID on Windows, bundle identifier on macOS).
+type AppIcon interface {
+	ExtractIcon(ctx context.Context, sourceID string) ([]byte, error)
+}
+
 // Syncer synchronizes Clip History snapshots with a remote private repository.
 type Syncer interface {
 	PushSnapshot(ctx context.Context, clips []Clip) error

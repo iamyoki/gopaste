@@ -267,6 +267,10 @@ func TestPreviewPanelImageZoomAndOCRCard(t *testing.T) {
 	if !ocrPreview.Exists("id:preview-ocr-card") {
 		t.Fatal("expected preview-ocr-card when OCRText is populated")
 	}
+	if ocrPreview.Exists("id:preview-ocr-text") {
+		t.Fatal("expected preview-ocr-text collapsed by default")
+	}
+	ocrPreview.Press("id:preview-ocr-card-toggle")
 	if got := ocrPreview.Find("id:preview-ocr-text").Text; got != "Invoice #2026-042" {
 		t.Fatalf("preview-ocr-text = %q, want %q", got, "Invoice #2026-042")
 	}
@@ -615,6 +619,10 @@ func TestImageRowAndOCRCardNormalization(t *testing.T) {
 		t.Fatalf("expected clip-row-1 to display normalized OCR %q, texts=%v", wantOCR, panel.Texts())
 	}
 	panel.Press("id:clip-row-1")
+	if panel.Exists("id:detail-ocr-text") {
+		t.Fatal("expected detail-ocr-text collapsed by default")
+	}
+	panel.Press("id:detail-ocr-toggle")
 	if got := panel.Find("id:detail-ocr-text").Text; got != wantOCR {
 		t.Fatalf("detail-ocr-text = %q, want %q", got, wantOCR)
 	}
@@ -627,6 +635,10 @@ func TestImageRowAndOCRCardNormalization(t *testing.T) {
 
 	panel.Key("space")
 	preview := app.Surface("id:preview-panel")
+	if preview.Exists("id:preview-ocr-text") {
+		t.Fatal("expected preview-ocr-text collapsed by default")
+	}
+	preview.Press("id:preview-ocr-card-toggle")
 	if got := preview.Find("id:preview-ocr-text").Text; got != wantOCR {
 		t.Fatalf("preview-ocr-text = %q, want %q", got, wantOCR)
 	}

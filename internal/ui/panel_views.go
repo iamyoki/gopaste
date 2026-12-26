@@ -166,11 +166,81 @@ func (a *App) searchBar(cx *core.Scope) core.Node {
 	}
 }
 
+const (
+	listFadePx           = 24.0
+	detailMediaMaxHeight = 360.0
+	detailMediaFallbackH = 280.0
+)
+
+func listScrollMask(fadeTop, fadeBottom bool, viewportH float64) *core.Gradient {
+	if !fadeTop && !fadeBottom {
+		return nil
+	}
+	stops := make([]core.ColorStop, 0, 4)
+	if fadeTop {
+		fadeLen := listFadePx
+		if viewportH > 0 && fadeLen > viewportH*0.2 {
+			fadeLen = viewportH * 0.2
+		}
+		stops = append(stops,
+			core.ColorStop{Color: core.RGBA(0, 0), At: core.Pt(0)},
+			core.ColorStop{Color: core.RGBA(0, 1), At: core.Pt(core.Points(fadeLen))},
+		)
+	} else {
+		stops = append(stops, core.ColorStop{Color: core.RGBA(0, 1), At: core.Pt(0)})
+	}
+	if fadeBottom {
+		if viewportH > listFadePx*2 {
+			stops = append(stops,
+				core.ColorStop{Color: core.RGBA(0, 1), At: core.Pt(core.Points(viewportH - listFadePx))},
+				core.ColorStop{Color: core.RGBA(0, 0), At: core.Pct(100)},
+			)
+		} else {
+			stops = append(stops,
+				core.ColorStop{Color: core.RGBA(0, 1), At: core.Pct(88)},
+				core.ColorStop{Color: core.RGBA(0, 0), At: core.Pct(100)},
+			)
+		}
+	} else {
+		stops = append(stops, core.ColorStop{Color: core.RGBA(0, 1), At: core.Pct(100)})
+	}
+	return &core.Gradient{
+		Kind:  core.GradientLinear,
+		Angle: 180,
+		Stops: stops,
+	}
+}
+
 func (a *App) flatClipList(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
+	fadeTop := core.NewSignal(cx, false)
+	fadeBottom := core.NewSignal(cx, false)
+	viewportH := core.NewSignal(cx, 0.0)
+	// Seed bottom fade when the list changes and has enough rows to overflow
+	// before the first scroll event reports exact ContentSize.
+	cx.Effect(func() {
+		n := len(a.clips.Get())
+		if viewportH.GetUntracked() <= 0 {
+			fadeBottom.Set(n >= 8)
+		}
+	})
 	return core.Scroll{
 		TestID: "clip-list",
 		Style:  ui.FillRest,
+		StyleFunc: func() core.Style {
+			mask := listScrollMask(fadeTop.Get(), fadeBottom.Get(), viewportH.Get())
+			return core.Style{Mask: mask}
+		},
+		OnScroll: func(ev core.ScrollEvent) {
+			vh := float64(ev.Size.Height)
+			ch := float64(ev.ContentSize.Height)
+			oy := float64(ev.Offset.Y)
+			if vh > 0 {
+				viewportH.Set(vh)
+			}
+			fadeTop.Set(oy > 1)
+			fadeBottom.Set(ch > 0 && vh > 0 && oy+vh < ch-1)
+		},
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				list := a.clips.Get()
@@ -193,7 +263,6 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 				} else {
 					for i, c := range list {
 						id := c.ID
-						kind := c.Kind
 						preview := rowPreviewText(c)
 
 						pinWrap := core.View{
@@ -228,30 +297,26 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 							},
 						}
 
-						thumb := a.media.thumbnailNode(c, fmt.Sprintf("clip-thumb-%d", i), core.Pt(32), core.Pt(32), core.Cover)
-						var leading core.Node = core.Icon{
-							SVG:       kindIcon(kind)(),
-							Style:     core.Style{Width: core.Pt(15), Height: core.Pt(15), FlexShrink: core.NoShrink},
-							StyleFunc: func() core.Style { return core.Style{Color: kindTint(cx, colors, kind)} },
+						rowChildren := make([]core.Node, 0, 4)
+						if appIcon := a.appIcons.iconNode(c.SourceID, fmt.Sprintf("clip-app-icon-%d", i), 16); appIcon != nil {
+							rowChildren = append(rowChildren, appIcon)
 						}
+						thumb := a.media.thumbnailNode(c, fmt.Sprintf("clip-thumb-%d", i), core.Pt(32), core.Pt(32), core.Cover)
 						if c.Kind == clip.KindColor {
 							if cv, ok := clip.ParseCSSColor(c.Text); ok {
-								leading = colorSwatch(cx, cv, 16, fmt.Sprintf("clip-swatch-%d", i))
+								rowChildren = append(rowChildren, colorSwatch(cx, cv, 16, fmt.Sprintf("clip-swatch-%d", i)))
 							}
 						} else if c.Kind == clip.KindImage && thumb != nil {
-							leading = thumb
+							rowChildren = append(rowChildren, thumb)
 						} else if c.Kind == clip.KindVideo && thumb != nil {
 							videoPath := c.FilePath
-							iconFallback := leading
-							leading = core.Dynamic(func(_ *core.Scope) core.Node {
+							rowChildren = append(rowChildren, core.Dynamic(func(_ *core.Scope) core.Node {
 								if a.media.videoFrame(videoPath) != nil {
 									return thumb
 								}
-								return iconFallback
-							})
+								return nil
+							}))
 						}
-
-						rowChildren := []core.Node{leading}
 						if preview != "" {
 							rowChildren = append(rowChildren, core.Text{
 								Content:  preview,
@@ -389,8 +454,37 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			var previewTrigger core.Node
 			switch c.Kind {
 			case clip.KindImage:
-				if thumb := a.media.thumbnailNode(c, "detail-media", core.Pct(100), core.Pt(240), core.Contain); thumb != nil {
-					previewTrigger = thumb
+				if c.MediaPath != "" {
+					mediaPath := c.MediaPath
+					previewTrigger = core.Image{
+						TestID:     "detail-media",
+						Source:     core.ImageSource{URI: mediaPath},
+						ResizeMode: core.Contain,
+						StyleFunc: func() core.Style {
+							h := detailMediaFallbackH
+							if imgW, imgH, ok := a.media.imageDims(mediaPath); ok && imgW > 0 && imgH > 0 {
+								availW := float64(a.panelWidth.Get()) - 310 - 48
+								if availW < 240 {
+									availW = 240
+								}
+								scaled := availW * float64(imgH) / float64(imgW)
+								if scaled < 120 {
+									scaled = 120
+								}
+								if scaled > detailMediaMaxHeight {
+									scaled = detailMediaMaxHeight
+								}
+								h = scaled
+							}
+							return core.Style{
+								Width:        core.Pct(100),
+								Height:       core.Pt(core.Points(h)),
+								MaxHeight:    core.Pt(detailMediaMaxHeight),
+								CornerRadius: 6,
+								FlexShrink:   core.NoShrink,
+							}
+						},
+					}
 				}
 			case clip.KindVideo:
 				if c.FilePath != "" && a.media != nil {
@@ -404,7 +498,8 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 								ResizeMode: core.Contain,
 								Style: core.Style{
 									Width:        core.Pct(100),
-									Height:       core.Pt(240),
+									MaxHeight:    core.Pt(detailMediaMaxHeight),
+									Height:       core.Pt(detailMediaFallbackH),
 									CornerRadius: 6,
 									FlexShrink:   core.NoShrink,
 								},
@@ -452,9 +547,6 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 					Children: []core.Node{openBtn},
 				})
 			}
-			if upload := a.uploadSourceFileNode(cx, c); upload != nil {
-				mediaChildren = append(mediaChildren, upload)
-			}
 			bodyNode = vstack(core.Style{Gap: 10}, mediaChildren...)
 		}
 
@@ -474,9 +566,12 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			metaRows = append(metaRows, metaRow(cx, locales.MetaSource(cx), c.Source, false))
 		}
 		metaRows = append(metaRows, metaRow(cx, locales.MetaTime(cx), formatRelativeTime(cx, c.UpdatedAt), false))
+		if syncRow := a.syncMetaRowNode(cx, c); syncRow != nil {
+			metaRows = append(metaRows, syncRow)
+		}
 		metaSection := vstack(core.Style{Padding: core.Edges{Top: 4}}, metaRows...)
 		if c.Kind == clip.KindImage || isFileLikeKind(c.Kind) {
-			metaSection = vstack(core.Style{Gap: 8, Padding: core.Edges{Top: 4}},
+			metaSection = vstack(core.Style{Padding: core.Edges{Top: 4}},
 				metaSection,
 				a.previewMetaCard(cx, c),
 			)

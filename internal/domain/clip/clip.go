@@ -45,6 +45,7 @@ type Clip struct {
 	FileSize  int64
 	MediaPath string
 	Source    string
+	SourceID  string
 	OCRText   string
 	OCRBlocks []OCRBlock
 	Pinned    bool
@@ -61,6 +62,7 @@ type CaptureInput struct {
 	FileName  string
 	FileSize  int64
 	Source    string
+	SourceID  string
 	Sensitive bool
 }
 

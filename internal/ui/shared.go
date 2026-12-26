@@ -49,14 +49,7 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 	}
 	return core.View{
 		TestID: "preview-meta-card",
-		Style: core.Style{
-			Padding:      core.Symmetric(6, 12),
-			CornerRadius: 8,
-			FlexShrink:   core.NoShrink,
-		},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Inset()}
-		},
+		Style:  core.Style{FlexShrink: core.NoShrink},
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				rows := make([]core.Node, 0, 5)
@@ -64,42 +57,52 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 					if value == "" && trailing == nil {
 						return
 					}
-					var borders core.Edges
-					if len(rows) > 0 {
-						borders = core.Edges{Top: 1}
-					}
 					sel := core.SelectableAuto
 					if selectable {
 						sel = core.SelectableOn
 					}
-					rowChildren := []core.Node{
-						core.Text{
-							ContentFunc: func() string { return labelFn(cx) },
-							Style:       core.Style{FontSize: 12, Width: core.Pt(56), FlexShrink: core.NoShrink},
-							StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
-						},
+					valChildren := []core.Node{
 						core.Text{
 							TestID:     testID,
 							Content:    value,
 							Selectable: sel,
-							Style:      core.Style{FontSize: 12, FlexGrow: 1, MinWidth: core.Pt(0)},
+							Style:      ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextAlign: core.TextAlignRight}),
+							StyleFunc:  ui.Colored(colors.Text),
 						},
 					}
 					if trailing != nil {
-						rowChildren = append(rowChildren, trailing)
+						valChildren = append(valChildren, trailing)
 					}
 					rows = append(rows, core.View{
 						Style: core.Style{
-							Direction:  core.Row,
-							AlignItems: core.AlignCenter,
-							Gap:        10,
-							Padding:    core.Symmetric(5, 0),
-							Borders:    borders,
+							Direction:      core.Row,
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifySpaceBetween,
+							Gap:            12,
+							Padding:        core.Symmetric(6, 0),
+							Borders:        core.Edges{Top: 1},
 						},
 						StyleFunc: func() core.Style {
 							return core.Style{BorderColor: colors.Line()}
 						},
-						Children: rowChildren,
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: func() string { return labelFn(cx) },
+								Style:       ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}),
+								StyleFunc:   ui.Colored(colors.Muted),
+							},
+							core.View{
+								Style: core.Style{
+									Direction:      core.Row,
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifyEnd,
+									Gap:            6,
+									FlexGrow:       1,
+									MinWidth:       core.Pt(0),
+								},
+								Children: valChildren,
+							},
+						},
 					})
 				}
 

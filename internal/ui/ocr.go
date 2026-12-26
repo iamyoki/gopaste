@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -36,14 +37,16 @@ func WithOCR(ocr clip.OCR) AppOption {
 // ocrState manages GoPaste's low-priority serialized background OCR queue.
 // Status/error maps and signals are accessed exclusively on the engine goroutine.
 type ocrState struct {
-	app     *App
-	root    *core.Scope
-	ctx     context.Context
-	version *core.Signal[int]
+	app           *App
+	root          *core.Scope
+	ctx           context.Context
+	version       *core.Signal[int]
+	expandVersion *core.Signal[int]
 
-	status   map[string]ocrJobStatus
-	errors   map[string]string
-	inFlight map[string]bool
+	status       map[string]ocrJobStatus
+	errors       map[string]string
+	inFlight     map[string]bool
+	expandedClip map[string]string
 
 	mu         sync.Mutex
 	queue      []ocrJob
@@ -53,15 +56,45 @@ type ocrState struct {
 
 func newOCRState(app *App, root *core.Scope) *ocrState {
 	return &ocrState{
-		app:      app,
-		root:     root,
-		ctx:      root.Context(),
-		version:  core.NewSignal(root, 0),
-		status:   make(map[string]ocrJobStatus),
-		errors:   make(map[string]string),
-		inFlight: make(map[string]bool),
-		wake:     make(chan struct{}, 1),
+		app:           app,
+		root:          root,
+		ctx:           root.Context(),
+		version:       core.NewSignal(root, 0),
+		expandVersion: core.NewSignal(root, 0),
+		status:        make(map[string]ocrJobStatus),
+		errors:        make(map[string]string),
+		inFlight:      make(map[string]bool),
+		expandedClip:  make(map[string]string),
+		wake:          make(chan struct{}, 1),
 	}
+}
+
+func (o *ocrState) isExpanded(slot, clipID string) bool {
+	if o == nil || clipID == "" {
+		return false
+	}
+	_ = o.expandVersion.Get()
+	return o.expandedClip[slot] == clipID
+}
+
+func (o *ocrState) toggleExpanded(slot, clipID string) {
+	if o == nil || clipID == "" {
+		return
+	}
+	if o.expandedClip[slot] == clipID {
+		delete(o.expandedClip, slot)
+	} else {
+		o.expandedClip[slot] = clipID
+	}
+	o.expandVersion.Set(o.expandVersion.GetUntracked() + 1)
+}
+
+func (o *ocrState) resetExpanded() {
+	if o == nil || len(o.expandedClip) == 0 {
+		return
+	}
+	clear(o.expandedClip)
+	o.expandVersion.Set(o.expandVersion.GetUntracked() + 1)
 }
 
 func (o *ocrState) bump() {
@@ -272,6 +305,8 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 	id := c.ID
 	kind := c.Kind
 	initialOCR := c.OCRText
+	slot := ids.card
+	isExpanded := func() bool { return a.ocr.isExpanded(slot, id) }
 
 	cardStyle := core.Style{
 		Padding:      core.All(12),
@@ -393,9 +428,37 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 					FlexShrink:     core.NoShrink,
 				},
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5},
+					base.Button{
+						TestID:    ids.card + "-toggle",
+						LabelFunc: func() string { return locales.PreviewOCRLabel(cx) },
+						Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+						OnPress:   func(core.PressEvent) { a.ocr.toggleExpanded(slot, id) },
+						Style: core.Style{
+							Direction:    core.Row,
+							AlignItems:   core.AlignCenter,
+							Gap:          5,
+							Background:   core.Transparent,
+							CornerRadius: 6,
+							Padding:      core.Symmetric(2, 4),
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Hover:        &core.Style{Background: colors.Text().Faded(0.06)},
+								FocusVisible: ui.FocusRing(cx, 0),
+							}
+						},
 						Children: []core.Node{
+							core.Dynamic(func(_ *core.Scope) core.Node {
+								chev := lucide.ChevronRight()
+								if isExpanded() {
+									chev = lucide.ChevronDown()
+								}
+								return core.Icon{
+									SVG:       chev,
+									Style:     core.Style{Width: core.Pt(13), Height: core.Pt(13)},
+									StyleFunc: ui.Colored(colors.Muted),
+								}
+							}),
 							core.Icon{
 								SVG:       lucide.Sparkles(),
 								Style:     core.Style{Width: core.Pt(13), Height: core.Pt(13)},
@@ -441,7 +504,10 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 					}),
 				},
 			},
-			body,
+			core.Show{
+				When: isExpanded,
+				Then: func(*core.Scope) core.Node { return body },
+			},
 		},
 	}
 }

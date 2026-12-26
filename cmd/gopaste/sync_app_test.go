@@ -700,14 +700,14 @@ func TestFooterSyncButtonAndStatusStates(t *testing.T) {
 	gh := newTestGitHubServer(t, "alice", "gopaste-sync")
 	dataDir := t.TempDir()
 
-	// Disconnected state: footer-sync-btn disabled, no sync status suffix beside clip-count.
+	// Disconnected state: footer-sync-btn hidden, no sync status suffix beside clip-count.
 	t.Run("disconnected", func(t *testing.T) {
 		app := nsgotest.StartApp(t, makeSyncTestApp(dataDir, gh, nil), desktopEnv(core.OSWindows))
 		app.HotKey("alt+v")
 		panel := app.Surface("id:main-panel")
 
-		if !panel.Find("id:footer-sync-btn").Props.Disabled {
-			t.Fatal("expected footer-sync-btn disabled when disconnected")
+		if panel.Exists("id:footer-sync-btn") {
+			t.Fatal("expected footer-sync-btn hidden when disconnected")
 		}
 		if panel.Exists("id:footer-sync-status") {
 			t.Fatal("expected no footer-sync-status suffix when disconnected")

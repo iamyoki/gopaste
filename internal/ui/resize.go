@@ -243,18 +243,94 @@ func (a *App) initPanelSize(cx *core.Scope, w, h float32, prefs clip.Settings) {
 	a.stopPanelRestore = nil
 }
 
+const (
+	nsgoPanelGap     core.Points = 6
+	trayCornerMargin core.Points = 12
+)
+
+func computeBottomRightPanelFrame(display core.DisplayInfo, width, height core.Points) core.WindowFrame {
+	work := display.VisibleFrame
+	if work.Size.Width <= 0 || work.Size.Height <= 0 {
+		work = display.Frame
+	}
+	if work.Size.Width <= 0 || work.Size.Height <= 0 {
+		return core.WindowFrame{Width: width, Height: height, Move: false}
+	}
+	x := work.Origin.X + work.Size.Width - width - trayCornerMargin
+	y := work.Origin.Y + work.Size.Height - height - trayCornerMargin
+	if x < work.Origin.X {
+		x = work.Origin.X
+	}
+	if y < work.Origin.Y {
+		y = work.Origin.Y
+	}
+	return core.WindowFrame{X: roundPt(x), Y: roundPt(y), Width: width, Height: height, Move: true}
+}
+
+func (a *App) showMainPanelAtBottomRight() {
+	if a.mainPanel == nil {
+		return
+	}
+	a.panelBlurHiddenAt = 0
+	showAtFrame := func(disp core.DisplayInfo) {
+		w := core.Points(a.panelWidth.GetUntracked())
+		h := core.Points(a.panelHeight.GetUntracked())
+		f := computeBottomRightPanelFrame(disp, w, h)
+		// Guard frame tracking so tray placement does not overwrite the user's
+		// remembered hotkey position.
+		a.beginPanelRestoreGuard()
+		if f.Move {
+			target := core.Bounds{Origin: core.Point{X: f.X, Y: f.Y - nsgoPanelGap}}
+			_ = a.mainPanel.ShowAt(target, core.PlaceBottom, core.AlignStart)
+			a.mainPanel.SetFrame(core.WindowFrame{Width: f.Width, Height: f.Height, Move: false})
+		} else {
+			a.mainPanel.Show()
+		}
+		a.mainPanel.Focus()
+		if a.root != nil {
+			a.root.Run(func() {
+				a.root.AfterFunc(0, func() { a.searchRef.Focus() })
+			})
+		}
+	}
+	if a.root == nil {
+		showAtFrame(core.DisplayInfo{})
+		return
+	}
+	desktop.CursorPoint(a.root, func(pt core.Point, available bool) {
+		if a.mainPanel == nil || a.root == nil || a.root.Disposed() {
+			return
+		}
+		var disp core.DisplayInfo
+		if available {
+			disp, _ = displayAtPoint(a.root, pt)
+		}
+		if disp.Frame.Size.Width <= 0 && disp.VisibleFrame.Size.Width <= 0 {
+			disp = activeDisplay(a.root, a.mainPanel.Frame())
+		}
+		showAtFrame(disp)
+	})
+}
+
 func (a *App) showMainPanelWithFrame() {
 	moved := a.panelMoved != nil && a.panelMoved.GetUntracked()
 	if moved && a.panelLastPosSet {
+		// Use ShowAt (plus size-only SetFrame with Move: false) so NSGo keeps
+		// panelFramed=false and runs SetWindowPos on Show, keeping Windows 11
+		// Acrylic live with zero polling or DWM hacks.
+		target := core.Bounds{
+			Origin: core.Point{
+				X: core.Points(a.panelLastX),
+				Y: core.Points(a.panelLastY) - nsgoPanelGap,
+			},
+		}
+		_ = a.mainPanel.ShowAt(target, core.PlaceBottom, core.AlignStart)
 		a.mainPanel.SetFrame(core.WindowFrame{
-			X:      core.Points(a.panelLastX),
-			Y:      core.Points(a.panelLastY),
 			Width:  core.Points(a.panelWidth.GetUntracked()),
 			Height: core.Points(a.panelHeight.GetUntracked()),
-			Move:   true,
+			Move:   false,
 		})
 		a.panelFramedByApp = true
-		a.mainPanel.Show()
 		return
 	}
 	a.mainPanel.Show()
@@ -287,7 +363,9 @@ func (a *App) showMainPanelWithFrame() {
 			a.panelDefaultX = float32(next.X)
 			a.panelDefaultY = float32(next.Y)
 			a.panelDefaultPosSet = true
-			a.mainPanel.SetFrame(next)
+			target := core.Bounds{Origin: core.Point{X: next.X, Y: next.Y - nsgoPanelGap}}
+			_ = a.mainPanel.ShowAt(target, core.PlaceBottom, core.AlignStart)
+			a.mainPanel.SetFrame(core.WindowFrame{Width: next.Width, Height: next.Height, Move: false})
 		}
 	})
 }
@@ -444,7 +522,7 @@ func (a *App) restoreSizeButton(cx *core.Scope) core.Node {
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return ui.Tooltip{
-				Placement: core.PlaceTop,
+				Placement: core.PlaceBottom,
 				TextFunc:  func() string { return locales.RestoreSizeTooltip(cx) },
 				Trigger: base.Button{
 					TestID:    "restore-size-btn",

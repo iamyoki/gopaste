@@ -118,6 +118,10 @@ func (a *App) uploadSourceFileNode(cx *core.Scope, c clip.Clip) core.Node {
 	return uploadSourceFileView(cx, a.sync, c)
 }
 
+func (a *App) syncMetaRowNode(cx *core.Scope, c clip.Clip) core.Node {
+	return syncMetaRowView(cx, a.sync, c)
+}
+
 func footerSyncStatusView(cx *core.Scope, st *syncController) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
@@ -208,59 +212,69 @@ func footerSyncButtonView(cx *core.Scope, st *syncController, onSync, fallbackSy
 		}
 	}
 
-	return ui.Tooltip{
-		Placement: core.PlaceTop,
-		TextFunc:  tipText,
-		Trigger: base.Button{
-			TestID:    "footer-sync-btn",
-			LabelFunc: tipText,
-			Disabled:  isDisabled,
-			OnPress:   onPress,
-			Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-			Style: core.Style{
-				Width:          core.Pt(26),
-				Height:         core.Pt(26),
-				AlignItems:     core.AlignCenter,
-				JustifyContent: core.JustifyCenter,
-				CornerRadius:   6,
-			},
-			StyleFunc: func() core.Style {
-				if isDisabled() {
-					return core.Style{
-						Color:   colors.Muted(),
-						Opacity: core.Alpha(0.45),
-					}
-				}
-				if isSyncing() {
-					return core.Style{
-						Background: colors.Accent().Faded(0.16),
-						Color:      colors.Accent(),
-					}
-				}
-				return core.Style{
-					Color: colors.Muted(),
-					Hover: &core.Style{
-						Background: colors.Text().Faded(0.08),
-						Color:      colors.Text(),
+	return core.Show{
+		When: func() bool {
+			if onSync != nil {
+				return true
+			}
+			return st != nil && st.connected.Get()
+		},
+		Then: func(cx *core.Scope) core.Node {
+			return ui.Tooltip{
+				Placement: core.PlaceTop,
+				TextFunc:  tipText,
+				Trigger: base.Button{
+					TestID:    "footer-sync-btn",
+					LabelFunc: tipText,
+					Disabled:  isDisabled,
+					OnPress:   onPress,
+					Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+					Style: core.Style{
+						Width:          core.Pt(26),
+						Height:         core.Pt(26),
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifyCenter,
+						CornerRadius:   6,
 					},
-				}
-			},
-			Children: []core.Node{
-				core.Icon{
-					SVG: lucide.RefreshCw(),
 					StyleFunc: func() core.Style {
-						iconStyle := core.Style{Width: core.Pt(14), Height: core.Pt(14)}
-						if isSyncing() {
-							iconStyle.Animation = core.KeyframeAnimation{
-								Keyframes: core.KeyframesSpin,
-								Duration:  time.Second,
-								Easing:    core.Linear,
+						if isDisabled() {
+							return core.Style{
+								Color:   colors.Muted(),
+								Opacity: core.Alpha(0.45),
 							}
 						}
-						return iconStyle
+						if isSyncing() {
+							return core.Style{
+								Background: colors.Accent().Faded(0.16),
+								Color:      colors.Accent(),
+							}
+						}
+						return core.Style{
+							Color: colors.Muted(),
+							Hover: &core.Style{
+								Background: colors.Text().Faded(0.08),
+								Color:      colors.Text(),
+							},
+						}
+					},
+					Children: []core.Node{
+						core.Icon{
+							SVG: lucide.RefreshCw(),
+							StyleFunc: func() core.Style {
+								iconStyle := core.Style{Width: core.Pt(14), Height: core.Pt(14)}
+								if isSyncing() {
+									iconStyle.Animation = core.KeyframeAnimation{
+										Keyframes: core.KeyframesSpin,
+										Duration:  time.Second,
+										Easing:    core.Linear,
+									}
+								}
+								return iconStyle
+							},
+						},
 					},
 				},
-			},
+			}
 		},
 	}
 }
@@ -551,48 +565,147 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 	}
 }
 
+func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node {
+	if st == nil {
+		return nil
+	}
+	colors := ui.ColorsOf(cx)
+	clipCopy := c
+	return core.Show{
+		When: st.connected.Get,
+		Then: func(cx *core.Scope) core.Node {
+			valChildren := []core.Node{
+				core.Text{
+					TestID: "detail-meta-sync-value",
+					ContentFunc: func() string {
+						if st.syncing.Get() {
+							return locales.SyncStatusSyncing(cx)
+						}
+						if ts := st.lastSyncedAt.Get(); !ts.IsZero() {
+							return formatRelativeTime(cx, ts)
+						}
+						return locales.SyncMetaNotYet(cx)
+					},
+					Style:     ui.TypeCaption.Merge(core.Style{TextAlign: core.TextAlignRight}),
+					StyleFunc: ui.Colored(colors.Text),
+				},
+			}
+			if isFileLikeKind(clipCopy.Kind) && clipCopy.FilePath != "" {
+				valChildren = append(valChildren, ui.IconButton{
+					TestID:    "action-upload-source",
+					Icon:      lucide.CloudUpload,
+					LabelFunc: func() string { return locales.ActionUploadSource(cx) },
+					Tooltip:   func() string { return locales.ActionUploadSource(cx) },
+					Variant:   ui.IconButtonGhost,
+					Size:      22,
+					IconSize:  13,
+					Disabled:  st.uploading.Get,
+					OnPress:   func() { st.uploadClipSource(clipCopy) },
+				})
+			}
+			return core.View{
+				TestID: "detail-meta-sync",
+				Style:  core.Style{Gap: 4},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{
+							Direction:      core.Row,
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifySpaceBetween,
+							Gap:            12,
+							Padding:        core.Symmetric(6, 0),
+							Borders:        core.Edges{Top: 1},
+						},
+						StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: func() string { return locales.MetaSync(cx) },
+								Style:       ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}),
+								StyleFunc:   ui.Colored(colors.Muted),
+							},
+							core.View{
+								Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: 6},
+								Children: valChildren,
+							},
+						},
+					},
+					core.Show{
+						When: func() bool { return st.uploadClipID.Get() == clipCopy.ID && st.uploadError.Get() != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Text{
+								TestID:      "upload-error",
+								ContentFunc: st.uploadError.Get,
+								Style:       ui.TypeCaption.Merge(core.Style{TextAlign: core.TextAlignRight}),
+								StyleFunc:   ui.Colored(colors.Down),
+							}
+						},
+					},
+					core.Show{
+						When: func() bool {
+							return st.uploadClipID.Get() == clipCopy.ID && st.uploadError.Get() == "" && st.uploadStatus.Get() != ""
+						},
+						Then: func(cx *core.Scope) core.Node {
+							return core.Text{
+								TestID:      "upload-status",
+								ContentFunc: st.uploadStatus.Get,
+								Style:       ui.TypeCaption.Merge(core.Style{TextAlign: core.TextAlignRight}),
+								StyleFunc:   ui.Colored(colors.Up),
+							}
+						},
+					},
+				},
+			}
+		},
+	}
+}
+
 func uploadSourceFileView(cx *core.Scope, st *syncController, c clip.Clip) core.Node {
 	if st == nil || !isFileLikeKind(c.Kind) || c.FilePath == "" {
 		return nil
 	}
 	colors := ui.ColorsOf(cx)
 	clipCopy := c
-	return core.View{
-		Style: core.Style{Gap: 6},
-		Children: []core.Node{
-			ui.Button{
-				TestID:   "action-upload-source",
-				TextFunc: func() string { return locales.ActionUploadSource(cx) },
-				Icon:     lucide.CloudUpload,
-				Variant:  ui.ButtonOutline,
-				Size:     ui.SizeSmall,
-				Disabled: st.uploading.Get,
-				OnPress:  func() { st.uploadClipSource(clipCopy) },
-			},
-			core.Show{
-				When: func() bool { return st.uploadClipID.Get() == clipCopy.ID && st.uploadError.Get() != "" },
-				Then: func(cx *core.Scope) core.Node {
-					return core.Text{
-						TestID:      "upload-error",
-						ContentFunc: st.uploadError.Get,
-						Style:       core.Style{FontSize: 12},
-						StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
-					}
+	return core.Show{
+		When: st.connected.Get,
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{Gap: 6},
+				Children: []core.Node{
+					ui.Button{
+						TestID:   "action-upload-source",
+						TextFunc: func() string { return locales.ActionUploadSource(cx) },
+						Icon:     lucide.CloudUpload,
+						Variant:  ui.ButtonOutline,
+						Size:     ui.SizeSmall,
+						Disabled: st.uploading.Get,
+						OnPress:  func() { st.uploadClipSource(clipCopy) },
+					},
+					core.Show{
+						When: func() bool { return st.uploadClipID.Get() == clipCopy.ID && st.uploadError.Get() != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Text{
+								TestID:      "upload-error",
+								ContentFunc: st.uploadError.Get,
+								Style:       core.Style{FontSize: 12},
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
+							}
+						},
+					},
+					core.Show{
+						When: func() bool {
+							return st.uploadClipID.Get() == clipCopy.ID && st.uploadError.Get() == "" && st.uploadStatus.Get() != ""
+						},
+						Then: func(cx *core.Scope) core.Node {
+							return core.Text{
+								TestID:      "upload-status",
+								ContentFunc: st.uploadStatus.Get,
+								Style:       core.Style{FontSize: 12},
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Up()} },
+							}
+						},
+					},
 				},
-			},
-			core.Show{
-				When: func() bool {
-					return st.uploadClipID.Get() == clipCopy.ID && st.uploadError.Get() == "" && st.uploadStatus.Get() != ""
-				},
-				Then: func(cx *core.Scope) core.Node {
-					return core.Text{
-						TestID:      "upload-status",
-						ContentFunc: st.uploadStatus.Get,
-						Style:       core.Style{FontSize: 12},
-						StyleFunc:   func() core.Style { return core.Style{Color: colors.Up()} },
-					}
-				},
-			},
+			}
 		},
 	}
 }

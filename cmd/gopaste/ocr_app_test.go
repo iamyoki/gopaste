@@ -104,6 +104,11 @@ func TestAsyncOCRNonBlockingSearchDetailPreviewCopyRerecognizeAndPersist(t *test
 		if !panel.Exists("id:detail-ocr") {
 			t.Fatal("expected detail-ocr card rendered immediately for image clip")
 		}
+		// OCR Text area starts collapsed by default.
+		if panel.Exists("id:detail-ocr-status") {
+			t.Fatal("expected detail-ocr body collapsed by default")
+		}
+		panel.Press("id:detail-ocr-toggle")
 		waitForSurfaceCondition(t, app, "detail-ocr-status recognizing", func() bool {
 			return panel.Exists("id:detail-ocr-status") && strings.Contains(panel.Find("id:detail-ocr-status").Text, "Recognizing")
 		})
@@ -120,11 +125,16 @@ func TestAsyncOCRNonBlockingSearchDetailPreviewCopyRerecognizeAndPersist(t *test
 
 		// Re-select the image clip row and open Preview Panel while OCR is still running.
 		panel.Press("id:clip-row-0")
+		panel.Press("id:detail-ocr-toggle")
 		panel.Key("space")
 		preview := app.Surface("id:preview-panel")
 		if !preview.Exists("id:preview-ocr-card") {
 			t.Fatal("expected preview-ocr-card rendered for image clip")
 		}
+		if preview.Exists("id:preview-ocr-status") {
+			t.Fatal("expected preview-ocr-card body collapsed by default")
+		}
+		preview.Press("id:preview-ocr-card-toggle")
 		if !preview.Exists("id:preview-ocr-status") || !strings.Contains(preview.Find("id:preview-ocr-status").Text, "Recognizing") {
 			t.Fatalf("expected preview recognizing status while OCR blocked")
 		}
@@ -178,8 +188,8 @@ func TestAsyncOCRNonBlockingSearchDetailPreviewCopyRerecognizeAndPersist(t *test
 		if !panel.Exists("id:clip-row-0") || panel.Exists("id:clip-row-1") {
 			t.Fatalf("expected exactly 1 clip matching OCR text '2026-991', clip-count=%q", panel.Find("id:clip-count").Text)
 		}
-		if got := panel.Find("id:detail-kind-icon").Props.Label; got != "Image" {
-			t.Fatalf("expected detail-kind-icon Image for matched clip, got %q", got)
+		if !panel.Exists("text:Image") {
+			t.Fatalf("expected Image metadata value for matched clip, texts=%v", panel.Texts())
 		}
 		panel.Press("id:search-clear")
 
@@ -232,6 +242,7 @@ func TestAsyncOCRNonBlockingSearchDetailPreviewCopyRerecognizeAndPersist(t *test
 		if !rPanel.Exists("id:clip-row-0") || rPanel.Exists("id:clip-row-1") {
 			t.Fatalf("expected persisted OCRText searchable after restart, clip-count=%q", rPanel.Find("id:clip-count").Text)
 		}
+		rPanel.Press("id:detail-ocr-toggle")
 		if got := rPanel.Find("id:detail-ocr-text").Text; got != finalOCR {
 			t.Fatalf("persisted detail-ocr-text = %q, want %q", got, finalOCR)
 		}

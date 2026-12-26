@@ -224,23 +224,25 @@ func (w *clipboardWatcher) poll() {
 	})
 }
 
-func (w *clipboardWatcher) frontmostSource() string {
+func (w *clipboardWatcher) frontmostSource() (name, id string) {
 	if w.cx == nil || w.cx.Disposed() {
-		return ""
+		return "", ""
 	}
-	return core.Untracked(w.cx, func() string {
+	type frontInfo struct {
+		name string
+		id   string
+	}
+	info := core.Untracked(w.cx, func() frontInfo {
 		if !desktop.CanReadFrontmostApp(w.cx) {
-			return ""
+			return frontInfo{}
 		}
 		front := desktop.FrontmostApp(w.cx)
-		if front.Name == "" {
-			return ""
-		}
 		if selfID := core.App().ID; selfID != "" && front.ID == selfID {
-			return ""
+			return frontInfo{}
 		}
-		return front.Name
+		return frontInfo{name: front.Name, id: front.ID}
 	})
+	return info.name, info.id
 }
 
 func (w *clipboardWatcher) readAndEmitContent(seenCount int64, finish func()) {
@@ -249,7 +251,7 @@ func (w *clipboardWatcher) readAndEmitContent(seenCount int64, finish func()) {
 			finish()
 			return
 		}
-		source := w.frontmostSource()
+		source, sourceID := w.frontmostSource()
 		var fileInputs []clip.CaptureInput
 		for _, raw := range uris {
 			f, err := core.FileFromURL(raw)
@@ -268,6 +270,7 @@ func (w *clipboardWatcher) readAndEmitContent(seenCount int64, finish func()) {
 				FileName: f.Name,
 				FileSize: size,
 				Source:   source,
+				SourceID: sourceID,
 			})
 		}
 		if len(fileInputs) > 0 {
@@ -280,18 +283,18 @@ func (w *clipboardWatcher) readAndEmitContent(seenCount int64, finish func()) {
 			})
 			return
 		}
-		w.readAndEmitImageOrText(seenCount, source, finish)
+		w.readAndEmitImageOrText(seenCount, source, sourceID, finish)
 	})
 }
 
-func (w *clipboardWatcher) readAndEmitImageOrText(seenCount int64, source string, finish func()) {
+func (w *clipboardWatcher) readAndEmitImageOrText(seenCount int64, source, sourceID string, finish func()) {
 	w.cx.HasClipboardImage(func(hasImage bool) {
 		if w.aborted() {
 			finish()
 			return
 		}
 		if !hasImage {
-			w.readAndEmitText(seenCount, source, finish)
+			w.readAndEmitText(seenCount, source, sourceID, finish)
 			return
 		}
 		w.cx.ReadClipboardImage(func(img core.ClipboardImage, ok bool, err error) {
@@ -300,7 +303,7 @@ func (w *clipboardWatcher) readAndEmitImageOrText(seenCount int64, source string
 				return
 			}
 			if err != nil || !ok || len(img.PNG) == 0 {
-				w.readAndEmitText(seenCount, source, finish)
+				w.readAndEmitText(seenCount, source, sourceID, finish)
 				return
 			}
 			data := img.PNG
@@ -310,6 +313,7 @@ func (w *clipboardWatcher) readAndEmitImageOrText(seenCount int64, source string
 						Kind:      clip.KindImage,
 						ImageData: data,
 						Source:    source,
+						SourceID:  sourceID,
 					})
 				}
 			})
@@ -317,7 +321,7 @@ func (w *clipboardWatcher) readAndEmitImageOrText(seenCount int64, source string
 	})
 }
 
-func (w *clipboardWatcher) readAndEmitText(seenCount int64, source string, finish func()) {
+func (w *clipboardWatcher) readAndEmitText(seenCount int64, source, sourceID string, finish func()) {
 	w.cx.ReadClipboard(func(text string) {
 		if w.aborted() {
 			finish()
@@ -326,9 +330,10 @@ func (w *clipboardWatcher) readAndEmitText(seenCount int64, source string, finis
 		w.commitIfUnchanged(seenCount, finish, func() {
 			if w.onCapture != nil {
 				w.onCapture(clip.CaptureInput{
-					Kind:   clip.KindText,
-					Text:   text,
-					Source: source,
+					Kind:     clip.KindText,
+					Text:     text,
+					Source:   source,
+					SourceID: sourceID,
 				})
 			}
 		})

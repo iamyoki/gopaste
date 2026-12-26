@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -344,9 +345,69 @@ func TestMainPanelMoveAlwaysOnTopRestoreAndHideReopen(t *testing.T) {
 
 		app.HotKey("alt+v")
 		app.Settle()
-		req, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetFrame)
-		if !ok || req.Frame.X != 160 || req.Frame.Y != 210 || !req.Frame.Move {
-			t.Fatalf("expected reopen to reapply moved frame (160, 210), got %+v (ok=%v)", req, ok)
+		showReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowShow)
+		if !ok || showReq.AnchorBounds.Origin.X != 160 || showReq.AnchorBounds.Origin.Y != 204 || showReq.Placement == 0 || showReq.Align == 0 {
+			t.Fatalf("expected reopen to call ShowAt(160, 204, PlaceBottom, AlignStart), got %+v (ok=%v)", showReq, ok)
+		}
+		sizeReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetFrame)
+		if !ok || sizeReq.Frame.Move || sizeReq.Frame.Width != ui.DefaultMainPanelWidth || sizeReq.Frame.Height != ui.DefaultMainPanelHeight {
+			t.Fatalf("expected reopen to apply size-only frame %dx%d (Move:false), got %+v (ok=%v)", ui.DefaultMainPanelWidth, ui.DefaultMainPanelHeight, sizeReq, ok)
 		}
 	})
+}
+
+func TestTrayClickOpensBottomRightAndTogglesHide(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	disp := core.DisplayInfo{
+		Frame:        core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1920, Height: 1080}},
+		VisibleFrame: core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1920, Height: 1040}},
+	}
+	env := func(lc core.Lifecycle) nsgotest.Option {
+		return nsgotest.Environment(core.Environment{
+			OS:        core.OSWindows,
+			Idiom:     core.IdiomDesktop,
+			Locale:    "en-US",
+			Lifecycle: lc,
+			Displays:  []core.DisplayInfo{disp},
+		})
+	}
+
+	app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), env(core.LifecycleActive))
+	panel := app.Surface("id:main-panel")
+
+	// First tray click opens at bottom-right (1920 - 780 - 12 = 1128, 1040 - 520 - 12 = 508 -> anchor Y = 502).
+	app.ClickTray("index:0", core.MouseButtonLeft)
+	app.Settle()
+	showReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowShow)
+	if !ok || showReq.AnchorBounds.Origin.X != 1128 || showReq.AnchorBounds.Origin.Y != 502 {
+		t.Fatalf("expected tray open at bottom-right anchor (1128, 502), got %+v (ok=%v)", showReq, ok)
+	}
+
+	// Second tray click while visible hides the panel.
+	app.ClickTray("index:0", core.MouseButtonLeft)
+	app.Settle()
+	reqs := panel.Window()
+	if len(reqs) == 0 || reqs[len(reqs)-1].Action != nsgotest.WindowHide {
+		t.Fatalf("expected second tray click to hide panel, last=%+v", reqs[len(reqs)-1])
+	}
+
+	// Reopen via tray, simulate taskbar click blur-hide, then immediate tray click must NOT reopen.
+	app.Advance(500 * time.Millisecond)
+	app.ClickTray("index:0", core.MouseButtonLeft)
+	app.Settle()
+	app.SetEnvironment(core.Environment{
+		OS:        core.OSWindows,
+		Idiom:     core.IdiomDesktop,
+		Locale:    "en-US",
+		Lifecycle: core.LifecycleInactive,
+		Displays:  []core.DisplayInfo{disp},
+	})
+	app.Advance(50 * time.Millisecond)
+	app.ClickTray("index:0", core.MouseButtonLeft)
+	app.Settle()
+	reqs = panel.Window()
+	if len(reqs) == 0 || reqs[len(reqs)-1].Action != nsgotest.WindowHide {
+		t.Fatalf("expected blur-hide + tray click not to reopen panel, last=%+v", reqs[len(reqs)-1])
+	}
 }

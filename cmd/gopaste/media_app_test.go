@@ -125,8 +125,11 @@ func TestImageCaptureDedupThumbnailWriteBackAndGC(t *testing.T) {
 	if !panel.Exists("id:detail-media") {
 		t.Fatal("expected media preview rendered in detail pane for selected image")
 	}
-	if got := panel.Find("id:detail-kind-icon").Props.Label; got != "Image" {
-		t.Fatalf("expected detail-kind-icon Image for row 0, got %q", got)
+	if panel.Exists("id:detail-kind-icon") {
+		t.Fatal("expected detail-kind-icon removed for image row")
+	}
+	if !panel.Exists("text:Image") {
+		t.Fatalf("expected Image metadata value for row 0, texts=%v", panel.Texts())
 	}
 
 	// Select older image (row 1 = imgB), then Copy -> writes PNG bytes back and hides panel.
@@ -199,8 +202,8 @@ func TestVideoAudioFileCaptureWriteBackAndOpenReveal(t *testing.T) {
 	app.HotKey("alt+v")
 	panel := app.Surface("id:main-panel")
 
-	if got := panel.Find("id:detail-kind-icon").Props.Label; got != "File" {
-		t.Fatalf("expected detail-kind-icon File for row 0, got %q", got)
+	if panel.Exists("id:detail-kind-icon") {
+		t.Fatal("expected detail-kind-icon removed for file row")
 	}
 	if !panel.Exists("id:clip-row-0 >> text:report.pdf") {
 		t.Fatal("expected report.pdf at clip-row-0")
@@ -209,15 +212,15 @@ func TestVideoAudioFileCaptureWriteBackAndOpenReveal(t *testing.T) {
 		t.Fatal("expected open and reveal controls in detail pane for file clip")
 	}
 	panel.Press("id:clip-row-1")
-	if got := panel.Find("id:detail-kind-icon").Props.Label; got != "Audio" {
-		t.Fatalf("expected detail-kind-icon Audio for row 1, got %q", got)
+	if !panel.Exists("text:Audio") {
+		t.Fatalf("expected Audio metadata value for row 1, texts=%v", panel.Texts())
 	}
 	if !panel.Exists("id:clip-row-1 >> text:voice.mp3") {
 		t.Fatal("expected voice.mp3 at clip-row-1")
 	}
 	panel.Press("id:clip-row-2")
-	if got := panel.Find("id:detail-kind-icon").Props.Label; got != "Video" {
-		t.Fatalf("expected detail-kind-icon Video for row 2, got %q", got)
+	if !panel.Exists("text:Video") {
+		t.Fatalf("expected Video metadata value for row 2, texts=%v", panel.Texts())
 	}
 	if !panel.Exists("id:clip-row-2 >> text:demo.mp4") {
 		t.Fatal("expected demo.mp4 at clip-row-2")

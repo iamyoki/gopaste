@@ -54,6 +54,7 @@ type clipRecord struct {
 	FileSize  int64     `json:"file_size,omitempty"`
 	MediaPath string    `json:"media_path,omitempty"`
 	Source    string          `json:"source,omitempty"`
+	SourceID  string          `json:"source_id,omitempty"`
 	OCRText   string          `json:"ocr_text,omitempty"`
 	OCRBlocks []clip.OCRBlock `json:"ocr_blocks,omitempty"`
 	Pinned    bool            `json:"pinned,omitempty"`
@@ -77,6 +78,7 @@ func toRecord(c clip.Clip) clipRecord {
 		FileSize:  c.FileSize,
 		MediaPath: c.MediaPath,
 		Source:    c.Source,
+		SourceID:  c.SourceID,
 		OCRText:   c.OCRText,
 		OCRBlocks: blocks,
 		Pinned:    c.Pinned,
@@ -101,6 +103,7 @@ func (r clipRecord) toClip() clip.Clip {
 		FileSize:  r.FileSize,
 		MediaPath: r.MediaPath,
 		Source:    r.Source,
+		SourceID:  r.SourceID,
 		OCRText:   r.OCRText,
 		OCRBlocks: blocks,
 		Pinned:    r.Pinned,

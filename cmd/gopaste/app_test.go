@@ -230,8 +230,8 @@ func TestBackgroundCaptureTextLinkAndSkipSensitive(t *testing.T) {
 	if !panel.Exists("id:clip-row-0 >> text:win-allowed") {
 		t.Fatal("expected win-allowed at clip-row-0")
 	}
-	if got := panel.Find("id:detail-kind-icon").Props.Label; got != "Text" {
-		t.Fatalf("expected detail-kind-icon Text for row 0, got %q", got)
+	if panel.Exists("id:detail-kind-icon") {
+		t.Fatal("expected detail-kind-icon removed")
 	}
 	if !panel.Exists("id:clip-row-1 >> text:https://nsgo.dev/docs") {
 		t.Fatal("expected URL at clip-row-1")
@@ -243,10 +243,10 @@ func TestBackgroundCaptureTextLinkAndSkipSensitive(t *testing.T) {
 		t.Fatal("expected sensitive clips to be skipped (no clip-row-3)")
 	}
 
-	// Selecting the link row shows the Link badge and clickable ui.Link.
+	// Selecting the link row shows the localized Link metadata value and clickable link button.
 	panel.Press("id:clip-row-1")
-	if got := panel.Find("id:detail-kind-icon").Props.Label; got != "Link" {
-		t.Fatalf("expected detail-kind-icon Link for link row, got %q", got)
+	if !panel.Exists("text:Link") {
+		t.Fatalf("expected Link metadata value for link row, texts=%v", panel.Texts())
 	}
 	if !panel.Exists("id:detail-link") {
 		t.Fatal("expected clickable ui.Link (id:detail-link) for Link clip")
@@ -364,15 +364,15 @@ func TestHistoryPersistsAcrossAppRestart(t *testing.T) {
 		if !panel.Exists("id:clip-row-0 >> text:https://example.com/saved") {
 			t.Fatal("expected saved URL restored at clip-row-0 after restart")
 		}
-		if got := panel.Find("id:detail-kind-icon").Props.Label; got != "Link" {
-			t.Fatalf("expected restored detail-kind-icon Link, got %q", got)
+		if !panel.Exists("id:detail-link") {
+			t.Fatal("expected restored link detail for row 0")
 		}
 		if !panel.Exists("id:clip-row-1 >> text:persisted note") {
 			t.Fatal("expected persisted note restored at clip-row-1 after restart")
 		}
 		panel.Press("id:clip-row-1")
-		if got := panel.Find("id:detail-kind-icon").Props.Label; got != "Text" {
-			t.Fatalf("expected restored detail-kind-icon Text for row 1, got %q", got)
+		if got := panel.Find("id:detail-body-text").Text; got != "persisted note" {
+			t.Fatalf("expected restored text detail for row 1, got %q", got)
 		}
 	})
 }
@@ -468,8 +468,8 @@ func TestKeyboardNavigationTypeToSearchAndEsc(t *testing.T) {
 	if panel.Find("id:search-input").Focused {
 		t.Fatal("expected search-input to blur on Arrow Down")
 	}
-	if got := panel.Find("id:detail-kind-icon").Props.Label; got != "Link" {
-		t.Fatalf("after Arrow Down expected detail kind icon Link, got %q", got)
+	if !panel.Exists("id:detail-link") {
+		t.Fatal("after Arrow Down expected link detail selected")
 	}
 
 	// Arrow Right cycles visible Clip Kinds (All -> Text).
@@ -695,8 +695,11 @@ func TestMainPanelMenuHasNoQuitItemAndSourceCapturedFromFrontmost(t *testing.T) 
 	app.HotKey("alt+v")
 	panel := app.Surface("id:main-panel")
 
-	if !strings.Contains(panel.Find("id:detail-header-meta").Text, "VS Code") {
-		t.Fatalf("expected Source 'VS Code' in detail header, got %q", panel.Find("id:detail-header-meta").Text)
+	if strings.Contains(panel.Find("id:detail-header-meta").Text, "VS Code") {
+		t.Fatalf("expected detail header time to omit Source name, got %q", panel.Find("id:detail-header-meta").Text)
+	}
+	if !panel.Exists("text:VS Code") {
+		t.Fatalf("expected Source 'VS Code' in detail metadata section, texts=%v", panel.Texts())
 	}
 
 	panel.Press("id:more-menu-btn")

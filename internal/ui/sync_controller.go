@@ -117,6 +117,7 @@ type syncController struct {
 
 	connected              *core.Signal[bool]
 	hasSynced              *core.Signal[bool]
+	lastSyncedAt           *core.Signal[time.Time]
 	user                   *core.Signal[string]
 	repo                   *core.Signal[string]
 	repoNameDraft          *core.Signal[string]
@@ -172,6 +173,7 @@ func newSyncController(opts syncControllerOptions) *syncController {
 		onOpenSettings:         opts.onOpenSettings,
 		connected:              core.NewSignal(cx, false),
 		hasSynced:              core.NewSignal(cx, false),
+		lastSyncedAt:           core.NewSignal(cx, time.Time{}),
 		user:                   core.NewSignal(cx, ""),
 		repo:                   core.NewSignal(cx, ""),
 		repoNameDraft:          core.NewSignal(cx, opts.initialRepo),
@@ -380,6 +382,7 @@ func (c *syncController) handleSyncError(err error, fromAutoSync bool) {
 	if errors.Is(err, clip.ErrSyncUnauthorized) {
 		c.connected.Set(false)
 		c.hasSynced.Set(false)
+		c.lastSyncedAt.Set(time.Time{})
 		c.user.Set("")
 		c.repo.Set("")
 	}
@@ -459,6 +462,7 @@ func (c *syncController) runSync(pushAfterMerge, fromAutoSync bool) {
 			}
 			c.syncing.Set(false)
 			c.hasSynced.Set(true)
+			c.lastSyncedAt.Set(c.now())
 			c.errorMsg.Set("")
 			c.decryptFailed.Set(false)
 			c.reenteringPassphrase = false
@@ -594,6 +598,7 @@ func (c *syncController) connect() {
 			c.waitingCode.Set("")
 			c.connected.Set(true)
 			c.hasSynced.Set(false)
+			c.lastSyncedAt.Set(time.Time{})
 			c.user.Set(login)
 			c.repo.Set(repoInfo.FullName)
 			c.errorMsg.Set("")
@@ -632,6 +637,7 @@ func (c *syncController) disconnect() {
 	}
 	c.connected.Set(false)
 	c.hasSynced.Set(false)
+	c.lastSyncedAt.Set(time.Time{})
 	c.reenteringPassphrase = false
 	c.user.Set("")
 	c.repo.Set("")
@@ -773,6 +779,7 @@ func (c *syncController) runForcedEncryptionTransition(opts forcedTransitionOpts
 			syncer.SetEncryptionEnabled(opts.targetEnc)
 			c.syncing.Set(false)
 			c.hasSynced.Set(true)
+			c.lastSyncedAt.Set(c.now())
 			c.encryptionOn.Set(opts.targetEnc)
 			c.passphraseConfigured.Set(opts.targetEnc)
 			if opts.clearDraft {
@@ -984,6 +991,7 @@ func (c *syncController) retryDecryptWithPassphrase(pass string, passGen uint64)
 			}
 			c.syncing.Set(false)
 			c.hasSynced.Set(true)
+			c.lastSyncedAt.Set(c.now())
 			c.encryptionOn.Set(true)
 			c.passphraseConfigured.Set(true)
 			c.decryptFailed.Set(false)
