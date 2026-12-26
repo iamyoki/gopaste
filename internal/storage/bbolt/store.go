@@ -38,6 +38,11 @@ var (
 	errStoreClosed = errors.New("bbolt: store is closed")
 )
 
+var (
+	_ clip.Store          = (*Store)(nil)
+	_ clip.TombstoneStore = (*Store)(nil)
+)
+
 type clipRecord struct {
 	ID        string    `json:"id"`
 	Kind      clip.Kind `json:"kind"`

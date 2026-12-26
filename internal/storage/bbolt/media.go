@@ -19,6 +19,11 @@ const (
 	mediaTempPref = ".tmp-"
 )
 
+var (
+	_ clip.MediaStore  = (*Store)(nil)
+	_ clip.MediaLookup = (*Store)(nil)
+)
+
 func (s *Store) mediaDir() string {
 	return filepath.Join(s.dataDir, mediaDirName)
 }

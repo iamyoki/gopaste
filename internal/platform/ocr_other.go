@@ -10,6 +10,8 @@ import (
 
 type stubOCR struct{}
 
+var _ clip.OCR = stubOCR{}
+
 // NewOCR returns a no-op OCR adapter on unsupported platforms.
 func NewOCR() clip.OCR { return stubOCR{} }
 

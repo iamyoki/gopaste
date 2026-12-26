@@ -216,8 +216,12 @@ func NewSyncerWithConfig(secrets clip.Secrets, media clip.MediaStore, cfg Config
 	}
 }
 
-// Compile-time check that *Syncer implements clip.SyncClient.
-var _ clip.SyncClient = (*Syncer)(nil)
+// Compile-time checks for the clip sync ports implemented by *Syncer.
+var (
+	_ clip.Syncer         = (*Syncer)(nil)
+	_ clip.SyncClient     = (*Syncer)(nil)
+	_ clip.SnapshotSyncer = (*Syncer)(nil)
+)
 
 // TokenKey returns the OS keychain key used for the GitHub OAuth token.
 func (s *Syncer) TokenKey() string { return SecretTokenKey }

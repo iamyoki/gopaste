@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/nsgo-dev/nsgo/core"
+
+	"gopaste/internal/domain/clip"
 )
 
 // ScopeSecrets adapts NSGo's OS keychain Secrets API to clip.Secrets.
@@ -11,6 +13,8 @@ import (
 type ScopeSecrets struct {
 	secrets core.Secrets
 }
+
+var _ clip.Secrets = (*ScopeSecrets)(nil)
 
 // NewScopeSecrets constructs a ScopeSecrets backed by cx.Secrets().
 func NewScopeSecrets(cx *core.Scope) *ScopeSecrets {

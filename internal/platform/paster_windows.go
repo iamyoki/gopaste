@@ -53,6 +53,8 @@ func buildPasteInputs() [4]input {
 
 type windowsPaster struct{}
 
+var _ clip.Paster = windowsPaster{}
+
 // NewPaster returns the Windows Auto-Paste adapter using SendInput (Ctrl+V).
 func NewPaster() clip.Paster { return windowsPaster{} }
 

@@ -23,6 +23,8 @@ type ScopeClipboard struct {
 	onSelfWrite func()
 }
 
+var _ clip.Clipboard = (*ScopeClipboard)(nil)
+
 // NewClipboard constructs a ScopeClipboard bound to the app root scope.
 func NewClipboard(cx *core.Scope) *ScopeClipboard {
 	return &ScopeClipboard{cx: cx}

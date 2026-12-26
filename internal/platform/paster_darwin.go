@@ -82,6 +82,8 @@ func loadDarwinPasteFuncs() error {
 
 type darwinPaster struct{}
 
+var _ clip.Paster = darwinPaster{}
+
 // NewPaster returns the macOS Auto-Paste adapter using CGEvent (Cmd+V).
 func NewPaster() clip.Paster { return darwinPaster{} }
 

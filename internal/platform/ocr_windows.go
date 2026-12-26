@@ -412,6 +412,11 @@ func writeBytesToStream(ras *comObject, data []byte) error {
 
 type windowsOCR struct{}
 
+var (
+	_ clip.OCR           = windowsOCR{}
+	_ clip.StructuredOCR = windowsOCR{}
+)
+
 // NewOCR returns the Windows offline OCR adapter backed by WinRT OcrEngine.
 func NewOCR() clip.OCR { return windowsOCR{} }
 

@@ -114,6 +114,11 @@ func visionRectToOCRBlock(text string, x, y, w, h float64) clip.OCRBlock {
 
 type darwinOCR struct{}
 
+var (
+	_ clip.OCR           = darwinOCR{}
+	_ clip.StructuredOCR = darwinOCR{}
+)
+
 // NewOCR returns the macOS offline OCR adapter backed by Apple Vision via purego.
 func NewOCR() clip.OCR { return darwinOCR{} }
 

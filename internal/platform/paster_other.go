@@ -10,6 +10,8 @@ import (
 
 type stubPaster struct{}
 
+var _ clip.Paster = stubPaster{}
+
 // NewPaster returns a no-op Auto-Paste adapter on unsupported platforms.
 func NewPaster() clip.Paster { return stubPaster{} }
 

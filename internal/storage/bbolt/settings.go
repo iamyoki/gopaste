@@ -12,6 +12,8 @@ import (
 
 var metaSettingsKey = []byte("settings")
 
+var _ clip.SettingsStore = (*Store)(nil)
+
 // LoadSettings reads persisted user settings from the meta bucket.
 // It returns found=false when no settings have been saved yet.
 func (s *Store) LoadSettings(ctx context.Context) (clip.Settings, bool, error) {
