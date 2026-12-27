@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+### Added
+- Native file drag-out (`DragFiles`) on file and media **Clip** rows (`Image`, `Video`, `Audio`, `File`) in the **Main Panel** left list, preserving single-click selection, double-click **Auto-Paste**, and pin toggles (#23).
+- Always-on-Top **Auto-Paste** focus restoration (`clip.FocusRestorer` with Windows/macOS adapters), keeping **Main Panel** and **Preview Panel** visible on Apply, recapturing focus on app switch while pinned, and safely falling back to copy-only if focus cannot be restored (#21).
+- `clip.FileAccess` domain port keeping `internal/domain/clip` free of direct host filesystem imports for future Web/remote portability.
+- Architecture dependency-boundary test (`internal/domain/clip/deps_test.go`) and NSGo v0.7.0 gotchas reference (`docs/agents/nsgo-gotchas.md`).
+- Project `README.md` with split platform badges linked to the latest release.
+
+### Changed
+- Classified copied local image files (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.bmp`, `.svg`, `.heic`, `.heif`, `.avif`, `.tiff`, `.tif`, `.ico`) as `Image` **Clips** by reference with no local 10 MiB limit, full local preview and **OCR Text**, `WriteFiles` write-back (falling back to cached media `WriteImage`), and **Sync Snapshot** file-path fallback preserving original extensions within the 10 MiB sync upload cap (#20).
+- Visually distinguished left-list `Image` **OCR Text** with reduced opacity, left-to-right fade-out gradient mask, and a right-aligned `ScanText` icon; unified the right-side OCR card icon to `ScanText` (#23).
+- Adopted NSGo's floating overlay scrollbar theme across **Main Panel**, **Preview Panel**, and Settings; aligned list row edges (`8pt`) with the search bar; moved **Restore window** to the bottom-left footer beside Always on Top as a `RotateCcwSquare` icon button with updated tooltip (`还原窗口默认尺寸和位置`); trimmed leading `共` from Simplified Chinese **Clip** counts (#24).
+- Polished the Settings window: aligned the heading with `12pt` horizontal padding, moved Reset Default left of the shortcut recorder as a conditional `RotateCcw` icon button, removed transient success status lines and unused locale keys, and increased section spacing to `20pt` (#26).
+- Switched app and tray icons to E2 and optimized CI to skip docs/meta-only changes and cancel superseded runs on `main`.
+
+### Fixed
+- Set `LSUIElement` in macOS `Info.plist` to keep GoPaste out of the Dock and kept **Main Panel** at `WindowLevelFloating` while shown on macOS so it floats above active apps like Finder (#22).
+- Fixed **Main Panel** position resetting after dragging and opening/closing **Preview Panel**, eliminated violent move/resize flicker when dragging after clicking **Restore window**, stopped tray open + resize without drag from overwriting remembered hotkey coordinates, and prevented tray → hide → hotkey reopen from flashing at the bottom-right corner (#22).
+- Truncated metadata Name and Path rows to a single line with explicit `EllipsizeTail` and full-text hover tooltips, and disabled window drag across all metadata value rows (`Kind`, `Source`, `Time`, `Sync`, `Name`, `Size`, `Format`, `Duration`, `Path`) so text can be drag-selected consistently (#25).
+
 ## [0.2.0] - 2026-12-27
 
 ### Added
@@ -40,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/iamyoki/gopaste/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/iamyoki/gopaste/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/iamyoki/gopaste/releases/tag/v0.1.0
