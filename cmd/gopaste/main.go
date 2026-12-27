@@ -46,14 +46,18 @@ func appWithDataDir(dataDir string) func(*core.Scope) {
 }
 
 func appWithPaster(dataDir string, paster clip.Paster) func(*core.Scope) {
-	return appWithAdapters(dataDir, paster, platform.NewOCR())
+	return appWithAdapters(dataDir, paster, platform.NewOCR(), platform.NewFocusRestorer())
+}
+
+func appWithPasterAndFocus(dataDir string, paster clip.Paster, focus clip.FocusRestorer) func(*core.Scope) {
+	return appWithAdapters(dataDir, paster, platform.NewOCR(), focus)
 }
 
 func appWithOCR(dataDir string, ocr clip.OCR) func(*core.Scope) {
-	return appWithAdapters(dataDir, platform.NewPaster(), ocr)
+	return appWithAdapters(dataDir, platform.NewPaster(), ocr, platform.NewFocusRestorer())
 }
 
-func appWithAdapters(dataDir string, paster clip.Paster, ocr clip.OCR) func(*core.Scope) {
+func appWithAdapters(dataDir string, paster clip.Paster, ocr clip.OCR, focus clip.FocusRestorer) func(*core.Scope) {
 	return func(cx *core.Scope) {
 		store, err := bbolt.Open(dataDir)
 		if err != nil {
@@ -89,6 +93,7 @@ func appWithAdapters(dataDir string, paster clip.Paster, ocr clip.OCR) func(*cor
 		ui.NewApp(svc,
 			ui.WithClipboard(cb),
 			ui.WithPaster(paster),
+			ui.WithFocusRestorer(focus),
 			ui.WithOCR(ocr),
 			ui.WithAppIcon(platform.NewAppIcon()),
 			ui.WithSourceNameResolver(platform.ResolveAppName),

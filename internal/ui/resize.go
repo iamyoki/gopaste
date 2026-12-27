@@ -271,6 +271,9 @@ func (a *App) showMainPanelAtBottomRight() {
 	if a.mainPanel == nil {
 		return
 	}
+	if a.focusRestorer != nil {
+		a.focusRestorer.Capture()
+	}
 	a.panelBlurHiddenAt = 0
 	showAtFrame := func(disp core.DisplayInfo) {
 		w := core.Points(a.panelWidth.GetUntracked())
