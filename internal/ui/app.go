@@ -65,6 +65,7 @@ type App struct {
 	appInfo          core.AppInfo
 	clipboard      *ScopeClipboard
 	paster         clip.Paster
+	focusRestorer  clip.FocusRestorer
 	ocrAdapter     clip.OCR
 	appIconAdapter clip.AppIcon
 	sourceNameFn   func(sourceID, fallback string) string
@@ -261,6 +262,9 @@ func (a *App) showAndFocusSearch() {
 	if a.mainPanel == nil {
 		return
 	}
+	if a.focusRestorer != nil {
+		a.focusRestorer.Capture()
+	}
 	a.showMainPanelWithFrame()
 	a.mainPanel.Focus()
 	if a.root != nil {
@@ -374,6 +378,7 @@ func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 
 func (a *App) mainPanelView(cx *core.Scope) core.Node {
 	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto, System: ui.SystemAuto})
+	base.SetScrollbarTheme(cx, ui.ScrollbarTheme(cx))
 	colors := ui.ColorsOf(cx)
 
 	cx.Effect(func() {
@@ -477,6 +482,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 								a.footerSyncStatusNode(cx),
 								ui.Spacer{},
 								a.footerSyncButtonNode(cx),
+								a.restoreSizeButton(cx),
 								ui.IconButton{
 									TestID:    "always-on-top-btn",
 									Icon:      squareArrowUpEnter,
@@ -523,12 +529,10 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 							if !ok {
 								return hstack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 8},
 									core.Text{ContentFunc: func() string { return locales.AppName(cx) }, Style: ui.TypeLabel},
-									ui.Spacer{},
-									a.restoreSizeButton(cx),
 								)
 							}
 							metaText := formatRelativeTime(cx, c.UpdatedAt)
-							headerChildren := make([]core.Node, 0, 4)
+							headerChildren := make([]core.Node, 0, 2)
 							if iconNode := a.appIcons.iconNode(c.SourceID, "detail-app-icon", 16); iconNode != nil {
 								headerChildren = append(headerChildren, iconNode)
 							}
@@ -540,8 +544,6 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 									Style:     ui.TypeCaption,
 									StyleFunc: ui.Colored(colors.Muted),
 								},
-								ui.Spacer{},
-								a.restoreSizeButton(cx),
 							)
 							return hstack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 8}, headerChildren...)
 						}),

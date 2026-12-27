@@ -13,15 +13,15 @@ import (
 )
 
 // draggableScrollContent keeps WindowDragOn across empty scrollable backgrounds
-// while leaving a 14pt right margin so NSGo's 12pt scrollbar grab strip hits
-// core.Scroll directly instead of HTCAPTION.
-func draggableScrollContent(testID string, padding core.Edges, gap core.Points, children []core.Node) core.Node {
+// while leaving rightMargin uncovered on the right edge so NSGo's overlay
+// scrollbar track/thumb hits the scrollbar directly instead of HTCAPTION.
+func draggableScrollContent(testID string, rightMargin core.Points, padding core.Edges, gap core.Points, children []core.Node) core.Node {
 	return core.View{
 		TestID:  testID,
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 		Style: core.Style{
 			MinHeight: core.Pct(100),
-			Margin:    core.Edges{Right: 14},
+			Margin:    core.Edges{Right: rightMargin},
 			Padding:   padding,
 			Gap:       gap,
 		},
@@ -426,7 +426,8 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 
 				return draggableScrollContent(
 					"clip-list-content",
-					core.Edges{Right: 0, Bottom: 12, Left: 10},
+					8,
+					core.Edges{Right: 0, Bottom: 12, Left: 8},
 					2,
 					children,
 				)
@@ -506,15 +507,14 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			var previewTrigger core.Node
 			switch c.Kind {
 			case clip.KindImage:
-				if c.MediaPath != "" {
-					mediaPath := c.MediaPath
+				if imgPath := clipFilePath(c); imgPath != "" {
 					previewTrigger = core.Image{
 						TestID:     "detail-media",
-						Source:     core.ImageSource{URI: mediaPath},
+						Source:     core.ImageSource{URI: imgPath},
 						ResizeMode: core.Contain,
 						StyleFunc: func() core.Style {
 							h := detailMediaFallbackH
-							if imgW, imgH, ok := a.media.imageDims(mediaPath); ok && imgW > 0 && imgH > 0 {
+							if imgW, imgH, ok := a.media.imageDims(imgPath); ok && imgW > 0 && imgH > 0 {
 								availW := float64(a.panelWidth.Get()) - 310 - 48
 								if availW < 240 {
 									availW = 240
@@ -692,7 +692,8 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				Children: []core.Node{
 					draggableScrollContent(
 						"detail-scroll-content",
-						core.Edges{Top: 16, Right: 2, Bottom: 16, Left: 16},
+						10,
+						core.Edges{Top: 16, Right: 6, Bottom: 16, Left: 16},
 						14,
 						[]core.Node{
 							bodyNode,
@@ -811,7 +812,12 @@ func metaRow(cx *core.Scope, key, val string, first bool) core.Node {
 		StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
 		Children: []core.Node{
 			core.Text{Content: key, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
-			core.Text{Content: val, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Text)},
+			selectableMetaValue(core.Text{
+				Content:    val,
+				Selectable: core.SelectableOn,
+				Style:      ui.TypeCaption.Merge(core.Style{TextAlign: core.TextAlignRight}),
+				StyleFunc:  ui.Colored(colors.Text),
+			}),
 		},
 	}
 }

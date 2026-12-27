@@ -14,6 +14,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+
+	"gopaste/internal/domain/clip"
 )
 
 func makeTestPNG(t *testing.T, r, g, b uint8) []byte {
@@ -472,5 +474,141 @@ func TestClipListRowDragFilesMissingFileGuard(t *testing.T) {
 		waitForSurfaceCondition(t, restarted, "missing file row clears DragFiles", func() bool {
 			return len(panel.Find("id:clip-row-0").Props.DragFileList()) == 0
 		})
+	})
+}
+
+func TestImageFileCaptureRefOnlyPreviewOCRWriteBackAndActions(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	srcDir := t.TempDir()
+	imgPath := filepath.Join(srcDir, "photo.png")
+	pngBytes := makeTestPNG(t, 20, 180, 90)
+	if err := os.WriteFile(imgPath, pngBytes, 0o600); err != nil {
+		t.Fatalf("write photo.png: %v", err)
+	}
+
+	// Oversized valid PNG (>10 MiB) by appending zero padding after IEND — still decodes as 2x2 PNG.
+	bigImgPath := filepath.Join(srcDir, "wallpaper.PNG")
+	bigBytes := make([]byte, (10<<20)+1024)
+	copy(bigBytes, pngBytes)
+	if err := os.WriteFile(bigImgPath, bigBytes, 0o600); err != nil {
+		t.Fatalf("write wallpaper.PNG: %v", err)
+	}
+
+	t.Run("classifies local image files as Image ref-only with OCR preview actions and write-back", func(t *testing.T) {
+		dataDir := t.TempDir()
+		fakeOCR := newGatedOCR()
+		app := nsgotest.StartApp(t, appWithOCR(dataDir, fakeOCR), desktopEnv(core.OSWindows))
+
+		simulateFilesCopy(app, []string{imgPath})
+		waitForOCRStart(t, fakeOCR.started, 1)
+		fakeOCR.release <- ocrCallResult{text: "Photo Banner"}
+
+		app.Advance(time.Second)
+		simulateFilesCopy(app, []string{bigImgPath})
+		waitForOCRStart(t, fakeOCR.started, 2)
+		fakeOCR.release <- ocrCallResult{text: "Wallpaper 4K"}
+
+		waitForSurfaceCondition(t, app, "OCR text populated", func() bool {
+			app.HotKey("alt+v")
+			p := app.Surface("id:main-panel")
+			return p.Exists("id:clip-row-0 >> text:Wallpaper 4K") && p.Exists("id:clip-row-1 >> text:Photo Banner")
+		})
+
+		// Ref-only: no files duplicated into local media storage.
+		if mediaFiles := listMediaFiles(t, dataDir); len(mediaFiles) != 0 {
+			t.Fatalf("expected 0 media files for local image files, got %v", mediaFiles)
+		}
+
+		panel := app.Surface("id:main-panel")
+		if !panel.Exists("id:clip-thumb-0") || !panel.Exists("id:clip-thumb-1") {
+			t.Fatal("expected thumbnails rendered for file-referenced image rows")
+		}
+		if !panel.Exists("id:detail-media") {
+			t.Fatal("expected detail media preview for >10 MiB file-referenced image")
+		}
+		if !panel.Exists("text:Image") {
+			t.Fatalf("expected Image metadata value for >10 MiB file-referenced image, texts=%v", panel.Texts())
+		}
+		if !panel.Exists("id:action-open-file") || !panel.Exists("id:action-reveal-file") || !panel.Exists("id:action-save-file") {
+			t.Fatal("expected open, reveal, and save-as actions for file-referenced image clip")
+		}
+		if got := panel.Find("id:preview-file-name").Text; got != "wallpaper.PNG" {
+			t.Fatalf("preview-file-name = %q, want wallpaper.PNG", got)
+		}
+		if got := panel.Find("id:preview-file-path").Text; got != bigImgPath {
+			t.Fatalf("preview-file-path = %q, want %q", got, bigImgPath)
+		}
+		if !panel.Exists("id:preview-file-size") || !panel.Exists("id:preview-file-format") {
+			t.Fatal("expected size and format metadata for file-referenced image clip")
+		}
+
+		// Exercise Open and Reveal actions.
+		panel.Press("id:action-open-file")
+		if len(app.OpenedFiles) != 1 || app.OpenedFiles[0].Path != bigImgPath {
+			t.Fatalf("unexpected OpenedFiles: %+v", app.OpenedFiles)
+		}
+		panel.Press("id:action-reveal-file")
+		if len(app.RevealedFiles) != 1 || app.RevealedFiles[0] != bigImgPath {
+			t.Fatalf("unexpected RevealedFiles: %+v", app.RevealedFiles)
+		}
+
+		// Open Preview Panel and confirm image preview, OCR card, and Open action render without metadata card.
+		panel.Key("down")
+		panel.Key("up")
+		panel.Key("space")
+		preview := app.Surface("id:preview-panel")
+		if !preview.Exists("id:preview-image") {
+			t.Fatal("expected preview-image in Preview Panel for file-referenced image clip")
+		}
+		if !preview.Exists("id:preview-ocr-card") {
+			t.Fatal("expected preview-ocr-card in Preview Panel for file-referenced image clip")
+		}
+		if !preview.Exists("id:action-open-file") {
+			t.Fatal("expected action-open-file in Preview Panel for file-referenced image clip")
+		}
+		if preview.Exists("id:preview-meta-card") {
+			t.Fatal("expected no preview-meta-card in Preview Panel")
+		}
+
+		// Copy writes original file path back to ClipboardFiles (not ClipboardImage).
+		app.ClipboardFiles = nil
+		app.ClipboardImage = nil
+		panel.Press("id:clip-row-1")
+		panel.Press("id:copy-btn")
+		if len(app.ClipboardImage) != 0 {
+			t.Fatalf("expected ClipboardImage empty when original file exists, got %d bytes", len(app.ClipboardImage))
+		}
+		if len(app.ClipboardFiles) != 1 {
+			t.Fatalf("expected 1 clipboard file URL after copy, got %v", app.ClipboardFiles)
+		}
+		gotFile, err := core.FileFromURL(app.ClipboardFiles[0])
+		if err != nil || gotFile.Path != imgPath {
+			t.Fatalf("write-back got %+v err=%v, want %q", gotFile, err, imgPath)
+		}
+	})
+
+	t.Run("historical File clip for image path stays untouched", func(t *testing.T) {
+		dataDir := t.TempDir()
+		now := time.Now().UTC()
+		seed := clip.Clip{
+			ID:        "legacy-file-img",
+			Kind:      clip.KindFile,
+			Hash:      clip.ComputeHash(clip.KindFile, []byte(imgPath)),
+			FilePath:  imgPath,
+			FileName:  "photo.png",
+			FileSize:  int64(len(pngBytes)),
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		app := nsgotest.StartApp(t, appWithSeededStore(t, dataDir, []clip.Clip{seed}), desktopEnv(core.OSWindows))
+		app.HotKey("alt+v")
+		panel := app.Surface("id:main-panel")
+		if !panel.Exists("id:clip-row-0 >> text:photo.png") {
+			t.Fatal("expected historical File clip photo.png listed")
+		}
+		if !panel.Exists("text:File") {
+			t.Fatalf("expected historical File clip to remain KindFile, texts=%v", panel.Texts())
+		}
 	})
 }

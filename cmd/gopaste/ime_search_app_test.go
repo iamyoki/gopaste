@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -52,9 +53,13 @@ func TestMainPanelPolishToolbarDragDeleteAndSelectable(t *testing.T) {
 			t.Fatalf("expected kind filter icons right-aligned in toolbar: scrollRight=%v lastBtnRight=%v (diff=%v)", scrollRight, lastBtnRight, diff)
 		}
 
-		// Scrollable list and detail content keep WindowDragOn on background while leaving
-		// at least 12pt uncovered on the right edge for NSGo's scrollbar grab strip.
+		// Scrollable list and detail content use NSGo's overlay scrollbar theme
+		// (HideIndicator=true hides the classic OS scrollbar), keep WindowDragOn
+		// on empty backgrounds, and leave the overlay scrollbar strip uncovered.
 		listScroll := panel.Find("id:clip-list")
+		if !listScroll.Scroll.HideIndicator {
+			t.Fatal("clip-list should use NSGo overlay scrollbar theme (HideIndicator=true)")
+		}
 		listContent := panel.Find("id:clip-list-content")
 		if listContent.Props.WindowDrag != core.WindowDragOn {
 			t.Fatalf("clip-list-content WindowDrag = %v, want WindowDragOn", listContent.Props.WindowDrag)
@@ -64,19 +69,33 @@ func TestMainPanelPolishToolbarDragDeleteAndSelectable(t *testing.T) {
 		}
 		listGap := (listScroll.Bounds().Origin.X + listScroll.Bounds().Size.Width) -
 			(listContent.Bounds().Origin.X + listContent.Bounds().Size.Width)
-		if listGap < 12 {
-			t.Fatalf("clip-list-content right margin gap = %v, want >= 12pt to keep scrollbar draggable", listGap)
+		if listGap < 8 {
+			t.Fatalf("clip-list-content right margin gap = %v, want >= 8pt to keep overlay scrollbar thumb draggable", listGap)
+		}
+
+		// Left list row edges align horizontally (8pt left and right) with the search bar.
+		searchBar := panel.Find("id:search-bar")
+		firstRow := panel.Find("id:clip-row-0")
+		barLeft := searchBar.Bounds().Origin.X
+		barRight := searchBar.Bounds().Origin.X + searchBar.Bounds().Size.Width
+		rowLeft := firstRow.Bounds().Origin.X
+		rowRight := firstRow.Bounds().Origin.X + firstRow.Bounds().Size.Width
+		if math.Abs(float64(rowLeft-barLeft)) > 0.5 || math.Abs(float64(rowRight-barRight)) > 0.5 {
+			t.Fatalf("clip-row-0 horizontal edges [%v, %v] do not align with search-bar [%v, %v]", rowLeft, rowRight, barLeft, barRight)
 		}
 
 		detailScroll := panel.Find("id:detail-scroll")
+		if !detailScroll.Scroll.HideIndicator {
+			t.Fatal("detail-scroll should use NSGo overlay scrollbar theme (HideIndicator=true)")
+		}
 		detailContent := panel.Find("id:detail-scroll-content")
 		if detailContent.Props.WindowDrag != core.WindowDragOn {
 			t.Fatalf("detail-scroll-content WindowDrag = %v, want WindowDragOn", detailContent.Props.WindowDrag)
 		}
 		detailGap := (detailScroll.Bounds().Origin.X + detailScroll.Bounds().Size.Width) -
 			(detailContent.Bounds().Origin.X + detailContent.Bounds().Size.Width)
-		if detailGap < 12 {
-			t.Fatalf("detail-scroll-content right margin gap = %v, want >= 12pt to keep scrollbar draggable", detailGap)
+		if detailGap < 10 {
+			t.Fatalf("detail-scroll-content right margin gap = %v, want >= 10pt to keep overlay scrollbar draggable", detailGap)
 		}
 		if row.Props.WindowDrag != core.WindowDragOn {
 			t.Fatalf("kind-toolbar-row WindowDrag = %v, want WindowDragOn", row.Props.WindowDrag)
@@ -128,6 +147,16 @@ func TestMainPanelPolishToolbarDragDeleteAndSelectable(t *testing.T) {
 		if got := panel.Find("id:search-input").Input.Placeholder; got != "搜索内容或类别" {
 			t.Fatalf("zh placeholder = %q, want %q", got, "搜索内容或类别")
 		}
+		if got := panel.Find("id:clip-count").Text; got != "2 条" {
+			t.Fatalf("zh clip-count = %q, want %q", got, "2 条")
+		}
+		panel.Press("id:filter-text")
+		app.Settle()
+		if got := panel.Find("id:clip-count").Text; got != "1 条" {
+			t.Fatalf("zh singular clip-count = %q, want %q", got, "1 条")
+		}
+		panel.Press("id:filter-all")
+		app.Settle()
 		if panel.Exists("id:detail-kind-icon") {
 			t.Fatal("zh detail-kind-icon should be removed")
 		}
@@ -139,6 +168,61 @@ func TestMainPanelPolishToolbarDragDeleteAndSelectable(t *testing.T) {
 			t.Fatalf("expected localized zh metadata kind '链接', texts=%v", panel.Texts())
 		}
 	})
+}
+
+func findFirstScroll(v *nsgotest.View) *nsgotest.View {
+	if v == nil {
+		return nil
+	}
+	if v.Kind == nsgotest.KindScroll {
+		return v
+	}
+	for _, ch := range v.Children {
+		if found := findFirstScroll(ch); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func TestOverlayScrollbarThemeAcrossWindows(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	now := time.Now().UTC()
+	seeds := []clip.Clip{
+		{ID: "c1", Kind: clip.KindText, Hash: "h-c1", Text: "hello overlay scrollbars\nline 2\nline 3", CreatedAt: now, UpdatedAt: now},
+	}
+
+	app := nsgotest.StartApp(t, appWithSeededStore(t, t.TempDir(), seeds), desktopEnv(core.OSWindows))
+	app.HotKey("alt+v")
+	app.Settle()
+
+	panel := app.Surface("id:main-panel")
+	for _, id := range []string{"clip-list", "detail-scroll"} {
+		if !panel.Find("id:" + id).Scroll.HideIndicator {
+			t.Fatalf("main-panel %s should use NSGo overlay scrollbar theme (HideIndicator=true)", id)
+		}
+	}
+
+	panel.Key("space")
+	app.Settle()
+	preview := app.Surface("id:preview-panel")
+	previewScroll := findFirstScroll(preview.Find("id:preview-panel"))
+	if previewScroll == nil {
+		t.Fatal("expected scroll view inside preview-panel")
+	}
+	if !previewScroll.Scroll.HideIndicator {
+		t.Fatal("preview-panel scroll view should use NSGo overlay scrollbar theme (HideIndicator=true)")
+	}
+
+	settings := openSettingsFromTray(t, app)
+	settingsScroll := findFirstScroll(settings.Find("id:settings-window"))
+	if settingsScroll == nil {
+		t.Fatal("expected scroll view inside settings-window")
+	}
+	if !settingsScroll.Scroll.HideIndicator {
+		t.Fatal("settings-window scroll view should use NSGo overlay scrollbar theme (HideIndicator=true)")
+	}
 }
 
 func TestIMESearchIdleSpacePreviewAndComposition(t *testing.T) {

@@ -397,6 +397,19 @@ func TestClassifyFilePath(t *testing.T) {
 		{"/tmp/note.ogg", KindAudio},
 		{"/tmp/call.opus", KindAudio},
 		{"/tmp/legacy.wma", KindAudio},
+		{"/tmp/photo.png", KindImage},
+		{"C:\\Pictures\\SHOT.JPG", KindImage},
+		{"/tmp/pic.jpeg", KindImage},
+		{"/tmp/anim.GIF", KindImage},
+		{"/tmp/modern.webp", KindImage},
+		{"/tmp/bitmap.BMP", KindImage},
+		{"/tmp/vector.svg", KindImage},
+		{"/tmp/apple.HEIC", KindImage},
+		{"/tmp/apple.heif", KindImage},
+		{"/tmp/next.avif", KindImage},
+		{"/tmp/scan.TIFF", KindImage},
+		{"/tmp/scan.tif", KindImage},
+		{"/tmp/favicon.ICO", KindImage},
 		{"/tmp/report.pdf", KindFile},
 		{"/tmp/archive.zip", KindFile},
 		{"/tmp/noext", KindFile},
@@ -514,6 +527,138 @@ func TestFileVideoAudioCaptureRefOnlyAndWriteBack(t *testing.T) {
 	}
 	if media.saves != 0 {
 		t.Fatalf("expected no media saves for file refs, got %d", media.saves)
+	}
+}
+
+func TestImageFileCaptureRefOnlyReadImageOCRAndWriteBack(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 27, 5, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "poster.png")
+	imgBytes := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 9, 8, 7, 6}
+	if err := os.WriteFile(imgPath, imgBytes, 0o600); err != nil {
+		t.Fatalf("write %s: %v", imgPath, err)
+	}
+
+	store := newFakeStore()
+	media := newFakeMediaStore()
+	cb := &fakeClipboard{}
+	ocr := &fakeOCR{text: "poster headline"}
+	svc := NewService(ServiceOptions{
+		Store:     store,
+		Media:     media,
+		Clipboard: cb,
+		OCR:       ocr,
+		Now:       func() time.Time { return now },
+	})
+
+	// Empty ImageData and empty FilePath must still be rejected.
+	if _, stored, err := svc.Capture(ctx, CaptureInput{Kind: KindImage}); err != nil || stored {
+		t.Fatalf("empty KindImage capture: stored=%v err=%v, want false, nil", stored, err)
+	}
+
+	// Historical File clip at the exact same path must remain untouched.
+	hist, stored, err := svc.Capture(ctx, CaptureInput{Kind: KindFile, FilePath: imgPath, FileSize: int64(len(imgBytes))})
+	if err != nil || !stored || hist.Kind != KindFile {
+		t.Fatalf("historical KindFile capture: clip=%+v stored=%v err=%v", hist, stored, err)
+	}
+
+	// File-referenced Image capture stores metadata with no local media copy and no local size cap.
+	const bigSize = int64(12 << 20)
+	c, stored, err := svc.Capture(ctx, CaptureInput{
+		Kind:     KindImage,
+		FilePath: imgPath,
+		FileSize: bigSize,
+	})
+	if err != nil || !stored {
+		t.Fatalf("file-ref KindImage capture: stored=%v err=%v", stored, err)
+	}
+	if c.ID == hist.ID || c.Hash == hist.Hash {
+		t.Fatalf("file-ref KindImage must not collide with historical KindFile clip")
+	}
+	if c.Kind != KindImage || c.FilePath != imgPath || c.FileName != "poster.png" || c.FileSize != bigSize {
+		t.Fatalf("unexpected file-ref Image clip: %+v", c)
+	}
+	if c.MediaPath != "" {
+		t.Fatalf("expected ref-only Image clip (MediaPath empty), got %q", c.MediaPath)
+	}
+	if media.saves != 0 {
+		t.Fatalf("expected 0 media saves for file-ref Image clip, got %d", media.saves)
+	}
+
+	// Historical KindFile clip is still intact in store.
+	if stillHist, err := store.Get(ctx, hist.ID); err != nil || stillHist.Kind != KindFile {
+		t.Fatalf("historical File clip altered or missing: clip=%+v err=%v", stillHist, err)
+	}
+
+	// Pin and duplicate-capture by same FilePath: deduplicates and preserves Pin & OCRText without saving media.
+	if _, err := svc.TogglePin(ctx, c.ID); err != nil {
+		t.Fatalf("TogglePin: %v", err)
+	}
+	updated, err := svc.RecognizeOCR(ctx, c.ID)
+	if err != nil {
+		t.Fatalf("RecognizeOCR on file-ref Image: %v", err)
+	}
+	if ocr.runs != 1 || !bytes.Equal(ocr.got, imgBytes) {
+		t.Fatalf("OCR got runs=%d bytes=%v, want runs=1 bytes=%v", ocr.runs, ocr.got, imgBytes)
+	}
+	if updated.OCRText != "poster headline" || !updated.Pinned {
+		t.Fatalf("unexpected clip after OCR: %+v", updated)
+	}
+
+	now = now.Add(time.Minute)
+	dup, stored, err := svc.Capture(ctx, CaptureInput{Kind: KindImage, FilePath: imgPath, FileSize: bigSize})
+	if err != nil || !stored {
+		t.Fatalf("duplicate file-ref capture: stored=%v err=%v", stored, err)
+	}
+	if dup.ID != c.ID || !dup.Pinned || dup.OCRText != "poster headline" || dup.MediaPath != "" {
+		t.Fatalf("duplicate file-ref lost metadata: %+v", dup)
+	}
+	if media.saves != 0 {
+		t.Fatalf("expected 0 media saves after duplicate capture, got %d", media.saves)
+	}
+
+	// ReadImage works even when Service has nil MediaStore.
+	noMediaSvc := NewService(ServiceOptions{Store: store})
+	gotBytes, err := noMediaSvc.ReadImage(dup)
+	if err != nil || !bytes.Equal(gotBytes, imgBytes) {
+		t.Fatalf("ReadImage(no media) got bytes=%v err=%v", gotBytes, err)
+	}
+
+	// Select prefers WriteFiles when the local file exists on disk.
+	if _, err := svc.Select(ctx, dup.ID, SelectCopyOnly); err != nil {
+		t.Fatalf("Select existing file-ref Image: %v", err)
+	}
+	if len(cb.files) != 1 || cb.files[0] != imgPath {
+		t.Fatalf("Select wrote files=%v, want [%q]", cb.files, imgPath)
+	}
+	if len(cb.image) != 0 {
+		t.Fatalf("expected WriteImage not called when file exists, got %d bytes", len(cb.image))
+	}
+
+	// Select falls back to WriteImage from cached MediaPath when the local file is missing.
+	cachedBytes := []byte("cached-png-fallback")
+	cachedPath, err := media.SaveMedia(dup.Hash, cachedBytes)
+	if err != nil {
+		t.Fatalf("SaveMedia: %v", err)
+	}
+	dup.MediaPath = cachedPath
+	if err := store.Save(ctx, dup); err != nil {
+		t.Fatalf("store.Save: %v", err)
+	}
+	if err := os.Remove(imgPath); err != nil {
+		t.Fatalf("remove %s: %v", imgPath, err)
+	}
+	cb.files = nil
+	cb.image = nil
+	if _, err := svc.Select(ctx, dup.ID, SelectCopyOnly); err != nil {
+		t.Fatalf("Select missing file-ref Image with cached media: %v", err)
+	}
+	if len(cb.files) != 0 {
+		t.Fatalf("expected WriteFiles not called when file missing, got %v", cb.files)
+	}
+	if !bytes.Equal(cb.image, cachedBytes) {
+		t.Fatalf("fallback WriteImage got %q, want %q", cb.image, cachedBytes)
 	}
 }
 
