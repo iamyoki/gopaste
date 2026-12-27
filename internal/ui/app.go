@@ -223,6 +223,7 @@ func (a *App) Mount(cx *core.Scope) {
 
 	a.refresh(true)
 	a.watcher.start()
+	a.registerAutomationTools(cx)
 }
 
 func (a *App) toggleMainPanel() {

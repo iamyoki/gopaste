@@ -88,8 +88,8 @@ go build -ldflags "-X main.GitHubClientID=<your-client-id>" ./cmd/gopaste
 
 ```sh
 # Start with hot reload
-task dev
-# or: go tool nsgo dev ./cmd/gopaste
+task dev                                # or: go tool nsgo dev ./cmd/gopaste
+task dev-automation                     # enable agent UI automation over `go tool nsgo mcp ./cmd/gopaste`
 
 # Common DevTools / debugging flags (forwarded before ./cmd/gopaste)
 task dev -- -devtools                   # open browser DevTools (views, state, profiler, test recorder)
@@ -97,7 +97,6 @@ task dev -- -panel                      # embed the in-app DevTools debug panel
 task dev -- -layout=bounds,grid=8       # overlay layout boxes and grid audit
 task dev -- -highlight -fps -trace      # highlight updated views, show FPS monitor, trace commits
 task dev -- -profile cpu                # capture runtime profile (cpu, heap, or trace)
-task dev -- -automation                 # enable agent UI automation over nsgo mcp
 task dev -- -lang zh-Hans               # launch with a specific locale (or pseudo locale: en-XA / ar-XB)
 
 # Check translation catalogs and vet macOS & Windows targets
@@ -140,6 +139,8 @@ docs/
   adr/               Architecture decision records
   releasing.md       Release workflow and artifact checklist
 GLOSSARY.md          Project domain terminology
+PRODUCT.md           Product scope, constraints, and MCP inspection notes
+DESIGN.md            UI design system and token guide
 ```
 
 - `internal/domain/clip` has zero dependencies on `nsgo`, `bbolt`, or any outer adapter package.
