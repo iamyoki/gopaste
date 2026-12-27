@@ -9,6 +9,11 @@ tasks:
     cmds:
       - go tool nsgo dev {{.CLI_ARGS}} ./cmd/gopaste
 
+  dev-automation:
+    desc: Start GoPaste in dev mode with -automation enabled (connectable via nsgo mcp)
+    cmds:
+      - go tool nsgo dev -automation {{.CLI_ARGS}} ./cmd/gopaste
+
   check:
     desc: Check catalogs, formatting, and vet macOS/Windows targets across the repo
     cmds:

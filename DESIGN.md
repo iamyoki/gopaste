@@ -1,0 +1,298 @@
+---
+name: GoPaste
+description: Quiet, local-first native desktop clipboard workbench for macOS and Windows
+colors:
+  electric-utility-blue: "#007aff"
+  electric-utility-blue-hover: "#006be0"
+  electric-utility-blue-pressed: "#005cbf"
+  on-accent: "#ffffff"
+  paper-canvas: "#ffffff"
+  elevated-sheet: "#ffffff"
+  recessed-well: "#f1f1f1"
+  input-well: "#fdfdfd"
+  raised-control: "#ffffff"
+  graphite-ink: "#333333"
+  code-ink: "#373737"
+  muted-ink: "rgba(51, 51, 51, 0.55)"
+  faint-ink: "rgba(51, 51, 51, 0.38)"
+  hairline-mist: "rgba(51, 51, 51, 0.12)"
+  border-edge: "rgba(51, 51, 51, 0.16)"
+  cyan-info: "#0891b2"
+  emerald-up: "#059669"
+  amber-warn: "#b45309"
+  crimson-down: "#b4444c"
+  color-kind-rose: "#db2777"
+  audio-kind-violet: "#9333ea"
+typography:
+  heading:
+    fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif"
+    fontSize: "20px"
+    fontWeight: 600
+    lineHeight: "26px"
+  title:
+    fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif"
+    fontSize: "15px"
+    fontWeight: 600
+    lineHeight: "20px"
+  body:
+    fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif"
+    fontSize: "13px"
+    fontWeight: 400
+    lineHeight: "18px"
+  label:
+    fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif"
+    fontSize: "13px"
+    fontWeight: 500
+    lineHeight: "18px"
+  caption:
+    fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif"
+    fontSize: "12px"
+    fontWeight: 400
+    lineHeight: "16px"
+  code:
+    fontFamily: "ui-monospace, SFMono-Regular, Consolas, monospace"
+    fontSize: "12px"
+    fontWeight: 400
+    lineHeight: "18px"
+rounded:
+  chip: "4px"
+  control: "8px"
+  card: "12px"
+spacing:
+  micro: "2px"
+  xs: "4px"
+  sm: "8px"
+  md: "12px"
+  lg: "16px"
+  xl: "20px"
+components:
+  button-primary:
+    backgroundColor: "{colors.electric-utility-blue}"
+    textColor: "{colors.on-accent}"
+    typography: "{typography.label}"
+    rounded: "{rounded.control}"
+    height: "28px"
+    padding: "0 12px"
+  button-primary-hover:
+    backgroundColor: "{colors.electric-utility-blue-hover}"
+  button-secondary:
+    backgroundColor: "transparent"
+    textColor: "{colors.graphite-ink}"
+    typography: "{typography.label}"
+    rounded: "{rounded.control}"
+    height: "28px"
+    padding: "0 12px"
+  button-danger-icon:
+    backgroundColor: "transparent"
+    textColor: "{colors.muted-ink}"
+    rounded: "{rounded.control}"
+    size: "28px"
+  search-bar:
+    backgroundColor: "{colors.input-well}"
+    textColor: "{colors.graphite-ink}"
+    typography: "{typography.body}"
+    rounded: "{rounded.control}"
+    height: "34px"
+    padding: "0 8px"
+  clip-row:
+    backgroundColor: "transparent"
+    textColor: "{colors.graphite-ink}"
+    typography: "{typography.body}"
+    rounded: "{rounded.control}"
+    padding: "8px"
+  ocr-card:
+    backgroundColor: "{colors.recessed-well}"
+    textColor: "{colors.graphite-ink}"
+    rounded: "{rounded.control}"
+    padding: "12px"
+  color-formats-card:
+    backgroundColor: "{colors.recessed-well}"
+    textColor: "{colors.graphite-ink}"
+    rounded: "{rounded.card}"
+    padding: "8px 12px"
+  hotkey-recorder:
+    backgroundColor: "{colors.input-well}"
+    textColor: "{colors.graphite-ink}"
+    typography: "{typography.label}"
+    rounded: "{rounded.control}"
+    height: "30px"
+    padding: "0 12px"
+---
+
+# Design System: GoPaste
+
+## Overview
+
+**Creative North Star: "The Quiet Workbench"**
+
+GoPaste is built as a calm, precision desktop instrument that stays invisible until summoned and gets out of the way the moment a Clip is pasted back. Every surface inherits NSGo's semantic system palette and native popover material so the Main Panel and Preview Panel feel like quiet hardware tools resting on top of macOS and Windows rather than web cards ported into a frame.
+
+Visual hierarchy comes from subtle surface recession, continuous rounded edges, and hairline dividers instead of heavy shadows, decorative gradients, or stacked chrome. Color is strictly functional: one system accent blue anchors primary actions, links, and active input focus, while a tiny set of categorical hues helps developers and designers distinguish Clip Kinds at a glance inside dense history lists.
+
+Confirmed visual rejections exclude ornate decoration, broad gradients, marketing-style card stacks, purely decorative color, heavy drop shadows, sharp hard-edged corners, and thick borders.
+
+**Key Characteristics:**
+- Native popover translucency (`WindowMaterialPopover`) with restrained, flat tonal layering across Main Panel, Preview Panel, and Settings.
+- Single system accent blue (`#007aff` light / `#0a84ff` dark) paired with neutral graphite ink and hairline opacity rules.
+- Consolidated desktop token scale in `internal/ui/tokens.go`: 4 font sizes / 6 semantic roles, 3 corner radii (`4 / 8 / 12px`), and a strict 4pt spacing grid (`2 / 4 / 8 / 12 / 16 / 20px`).
+- Continuous-curve corners mapped directly to NSGo's `RadiusSmall`, `RadiusControl`, and `RadiusCard`.
+- Keyboard-first cues: subtle keycap glyphs inside action buttons, clear cyan focus rings, and quiet hover states built from low-opacity text tints.
+
+## Colors
+
+A disciplined neutral palette derived from NSGo's `core.DefaultTheme()` paired with one system accent blue and strictly scoped categorical tints; dark mode mirrors every semantic role automatically via `ui.ColorsOf(cx)`.
+
+### Primary
+- **Electric Utility Blue** (`#007aff` light; hover `#006be0`, pressed `#005cbf`; dark `#0a84ff`, hover `#2793ff`, pressed `#0974e0`): Primary action button (`Auto-Paste`), Link Clip text, active search bar / hotkey recorder border, and OCR header icon. Paired with pure white **On Accent** (`#ffffff`).
+
+### Neutral
+- **Paper Canvas** (`#ffffff` light / `#1f1f1f` dark): Base window background behind Settings and page surfaces (`colors.Background`).
+- **Elevated Sheet** (`#ffffff` light / `#292929` dark): Floating popup surface (`colors.Surface`); rendered translucent with blur (`rgba(..., 0.45)` + `blur(24px)`) inside macOS system menus.
+- **Recessed Well** (`#f1f1f1` light / `#282828` dark): Embedded secondary containers (`colors.Inset`), including the OCR card, color formats card, media placeholder, media filename block, audio player card, and Preview Panel file card.
+- **Input Well** (`#fdfdfd` light / `#242424` dark): Editable control background (`colors.Field`) for the search bar and hotkey recorder.
+- **Raised Control** (`#ffffff` light / `#333333` dark): Active pill or elevated surface inside tracks (`colors.Raised`).
+- **Graphite Ink** (`#333333` light / `#eaeaea` dark): Primary text and icon ink (`colors.Text`). Also drives translucent hover (`6%` on rows and ghost controls), selection (`10%` on active Clip rows), and divider opacity ramps.
+- **Code Ink** (`#373737` light / `#dddddd` dark): Monospace values, color format outputs, and filename blocks (`colors.Code`).
+- **Muted Ink** (`rgba(51, 51, 51, 0.55)` light / `rgba(234, 234, 234, 0.55)` dark): Metadata labels, clip count, timestamps, inactive icons, secondary keycaps, and OCR preview text.
+- **Faint Ink** (`rgba(51, 51, 51, 0.38)` light / `rgba(234, 234, 234, 0.38)` dark): Placeholder and quietest hint ink (`colors.Faint`).
+- **Hairline Mist** (`rgba(51, 51, 51, 0.12)` light / `rgba(234, 234, 234, 0.10)` dark): 1px top dividers between metadata rows, color format rows, and the Main Panel footer (`colors.Line`).
+- **Border Edge** (`rgba(51, 51, 51, 0.16)` light / `rgba(234, 234, 234, 0.16)` dark): 1px outer frame for inputs, secondary buttons, popups, and swatches (`colors.Border` / `colors.FieldBorder`).
+
+### Semantic & Categorical Clip Kind Tints
+- **Cyan Info** (`#0891b2` light / `#64d2ff` dark): 2px keyboard `FocusRing` outline (`ui.FocusRing`) and informational tone.
+- **Emerald Up** (`#059669` light / `#79bea1` dark): `Image` Clip Kind icon tint and success state (`colors.Up`).
+- **Amber Warn** (`#b45309` light / `#e6b567` dark): `Video` Clip Kind icon tint and OCR/audio error/warning message (`colors.Warn`).
+- **Crimson Down** (`#b4444c` light / `#e58f95` dark): Destructive delete button hover/active tint (`14%`/`22%` fill) and Settings validation errors (`colors.Down`).
+- **Color Kind Rose** (`#db2777` light / `#f472b6` dark): `Color` Clip Kind icon tint, keeping it distinct from `Link` (Electric Utility Blue).
+- **Audio Kind Violet** (`#9333ea` light / `#c084fc` dark): `Audio` Clip Kind icon tint, keeping it distinct from `Video` (Amber Warn) and `Image` (Emerald Up).
+
+**The One Accent Rule.** Electric Utility Blue is reserved exclusively for interactive intent (primary action, links, active focus border, OCR glyph); never apply it to passive backgrounds or decorative borders.
+
+**The Semantic Token Rule.** Views bind semantic `ui.ColorsOf(cx)` roles rather than raw hex literals, with only `Color Kind Rose` and `Audio Kind Violet` explicitly branched on `cx.Dark()` for categorical distinction.
+
+## Typography
+
+**Body / UI Fonts:** System sans-serif via NSGo's native font resolver (`system-ui, -apple-system, 'Segoe UI', sans-serif`).
+**Code / Value Fonts:** Platform monospace (`core.FontMonospace` / `ui-monospace, SFMono-Regular, Consolas, monospace`).
+
+Every text node maps directly to the six aliases in `internal/ui/tokens.go` (4 distinct sizes, zero half-pixel steps), keeping scanning rhythm crisp across dense Clip History lists and detail panes. *(Live Text overlay boxes inside `preview.go` remain dynamically sized from the rendered image scale.)*
+
+### Hierarchy
+- **Heading** (`typeHeading` — `20px`, weight `600`, line-height `26px`): Settings window title (`ui.TypeHeading`).
+- **Title** (`typeTitle` — `15px`, weight `600`, line-height `20px`): Group or dialog headings (`ui.TypeTitle`).
+- **Body** (`typeBody` — `13px`, weight `400`, line-height `18px`): Search input, Clip row previews (max 2 lines), detail body copy, Link text, and OCR body (`ui.TypeBody`).
+- **Label** (`typeLabel` — `13px`, weight `500`, line-height `18px`): Header titles, fallback app label, footer shortcut action buttons (`Copy`, `Auto-Paste`), and Settings hotkey recorder (`ui.TypeLabel`).
+- **Caption** (`typeCaption` — `12px`, weight `400`, line-height `16px`): Metadata keys/values, clip counts, relative timestamps, OCR status/empty notes, OCR preview row text, zoom percentage, banners, Settings footer version, and inline validation errors (`ui.TypeCaption`). Uses `weight 600` exclusively for the OCR card header label.
+- **Code** (`typeCode` — `12px`, weight `400`, line-height `18px`, monospace): Color conversion values (`HEX`/`RGB`/`HSL`), media filenames, and technical strings (`ui.TypeCode`).
+
+**The Tight-Scale Rule.** Keep desktop UI text strictly on the 4-size NSGo scale (`12 / 13 / 15 / 20px`) via `typeHeading` / `typeTitle` / `typeBody` / `typeLabel` / `typeCaption` / `typeCode`; never introduce half-pixel or `11px` orphan sizes.
+
+## Layout
+
+Desktop-first multi-surface layout on a strict **4pt spacing grid** (`spaceXS = 4`, `spaceSM = 8`, `spaceMD = 12`, `spaceLG = 16`, `spaceXL = 20`) plus `spaceMicro = 2` for tight icon groups and scrollbar-free rows:
+
+- **Main Panel** (`ui.SidebarShellInset`): Default sidebar width `310pt` (resizable `260pt`–`420pt`), paired with a flexible detail pane and persistent 8-direction outer window resize (default frame around `780×518pt` observed at runtime).
+  - Sidebar header (`48pt` tall): right-aligned scrollable Clip Kind icon toolbar (`26×26pt` buttons, `2pt` gap, soft horizontal edge fades, max width `240pt`).
+  - Search bar (`34pt` tall, `8pt` horizontal inset above the Clip list, `8pt` vertical gap below).
+  - Clip History list: scrollable rows with `2pt` vertical gap, `8pt` left padding, and an `8pt` right margin cleared for the overlay scrollbar so drag gestures never collide with `HTCAPTION`.
+  - Scroll-edge fade: `24px` linear alpha mask fades top/bottom edges of overflowing Clip lists; OCR row previews fade smoothly rightwards (`55% → 100%`).
+  - Detail scroll pane: `16pt` padding (`4pt` right inside a `12pt` scrollbar clearance margin, maintaining `16pt` visual balance while satisfying `>= 10pt` clearance) with `12pt` vertical section rhythm.
+  - Detail footer: `8pt × 16pt` padding anchored beneath a `1px` top hairline (`Hairline Mist`), splitting destructive delete (left) from `Copy` and `Auto-Paste` (right, `8pt` gap).
+- **Preview Panel**: Standalone frameless popover window (`title bar hidden`, default/min sizes persisted in settings) with a `40pt` header bar (`0 × 12pt` padding, `8pt` gap), `16pt` padded content stage (`12pt` gap), zoom toolbar (`4pt` gap), and collapsible OCR card.
+- **Settings Window**: Single-instance `460×540pt` scrollable window using grouped `ui.FormSection` / `ui.FormRow` blocks with `16pt` outer padding and `20pt` section spacing (`spaceXL`); select dropdowns are `130pt` wide.
+
+## Elevation & Depth
+
+GoPaste uses **flat tonal layering** inside native popover windows rather than heavy card drop shadows.
+
+- **Window Shell**: Native OS translucency via `core.WindowMaterialPopover` on both Main Panel and Preview Panel (`ui.Fins` renders macOS menu glass with `blur(24px)` when available, falling back to opaque `Surface` elsewhere).
+- **In-Panel Layers**: Content groups sit flat on **Paper Canvas** or step gently down into **Recessed Well** (`#f1f1f1` / `#282828`) and **Input Well** (`#fdfdfd` / `#242424`), separated by `1px` **Hairline Mist** or **Border Edge** lines.
+- **Shadow Vocabulary** (inherited from `nsgo@v0.7.0/ui/theme.go` for floating/control surfaces only):
+  - `raised`: `0 1px 2px rgba(0, 0, 0, 0.07)` light / `0.20` dark — raised buttons and controls.
+  - `knob`: `0 1px 2px rgba(0, 0, 0, 0.20)` light / `0.35` dark — switch thumbs.
+  - `pill`: `0 1px 2px rgba(0, 0, 0, 0.14)` light / `0.40` dark — selected segmented pills.
+  - `menu` / `glass`: `0 4px 16px rgba(0, 0, 0, 0.14)` light / `0.30` dark — menus, popovers, floating toolbars.
+  - `dialog`: `0 8px 24px rgba(0, 0, 0, 0.20)` light / `0.45` dark — modal confirmation dialogs over `scrim` (`rgba(0, 0, 0, 0.18)` light / `0.50` dark).
+
+**The Flat-Well Rule.** Never add drop shadows to inline detail cards (OCR card, color format card, metadata rows, file cards); express separation with `Recessed Well` fill and `1px` `Hairline Mist` or `Border Edge` lines.
+
+## Shapes
+
+Every element uses `core.BorderCurveContinuous` (squircle-smooth native rounding) on **three exact radii** from `internal/ui/tokens.go`:
+
+- **Chip (`radiusChip` — `4px`, `ui.RadiusSmall`)**: OS-extracted source app icons (`16×16pt`), inline color swatches (`< 24pt`), and Live Text overlay chips.
+- **Control (`radiusControl` — `8px`, `ui.RadiusControl`)**: Primary/secondary buttons, delete icon button, search bar, Clip rows, OCR card, OCR toggle, thumbnails, media previews/placeholders, media filename blocks, audio player card, banners, sync buttons, and hotkey recorder.
+- **Card (`radiusCard` — `12px`, `ui.RadiusCard`)**: Color detail preview swatch (`88pt` tall), color formats card, Preview Panel file card, floating menus, popovers, and modal dialogs.
+
+Borders are strictly `1px` solid (`Border Edge` on outer controls, `Hairline Mist` on internal row separators), with `2px` `Cyan Info` outlines reserved solely for `:focus-visible` keyboard focus rings.
+
+## Components
+
+### Primary Shortcut Action Button (`Auto-Paste`)
+Compact solid-accent trigger combining localized label and subtle keycap glyph (`↵`).
+- Shape: `28px` height, `0 12px` padding, `8px` continuous radius, `1px` accent border.
+- Typography: `typeLabel` (`13px` / `500` / `18px`).
+- Colors: `Electric Utility Blue` fill & border with `On Accent` text; keycap icon at `80%` `On Accent` opacity.
+- States: Hover fades fill to `88%`, active to `78%`, keyboard focus shows `2px` `Cyan Info` ring (`offset 0`).
+
+### Secondary Shortcut Action Button (`Copy`)
+Quiet outlined sibling displaying `⇧↵` beside the label.
+- Shape: `28px` height, `0 12px` padding, `8px` continuous radius, `1px` `Hairline Mist` border.
+- Typography: `typeLabel` (`13px` / `500` / `18px`).
+- Colors: Transparent fill, `Graphite Ink` text, `Muted Ink` keycap glyphs.
+- States: Hover `6%` `Graphite Ink` tint, active `10%`, focus shows `2px` `Cyan Info` ring.
+
+### Destructive Icon Button (`Delete`)
+Icon-only trash button anchored on the left of the detail footer with tooltip.
+- Shape: `28×28px` square, `8px` radius, `15px` Lucide trash icon.
+- Colors: Transparent idle with `Muted Ink` glyph; shifts to `Crimson Down` glyph on `14%` `Crimson Down` tint on hover (`22%` on active).
+
+### Search Bar
+Single-line well keeping OS focus ready for immediate typing and IME composition.
+- Shape: `34px` height, `0 8px` padding, `8px` gap, `8px` continuous radius, `1px` border, `15px` muted search icon, optional `20×20px` clear button when non-empty.
+- Typography: `typeBody` (`13px` / `400`).
+- Colors: `Input Well` fill, `Border Edge` idle border switching to `Electric Utility Blue` when focused and actively filtering/typing; caret hides transparently while search is idle so `Space` previews stay quiet.
+
+### Clip Row
+Dense, scannable history row pairing source identity, preview, and hover-revealed pin control.
+- Shape: `8px` padding, `8px` continuous radius, `8px` horizontal gap; displays `16×16px` app icon (`4px` radius), optional `32×32px` thumbnail (`8px` radius) or `16×16px` color swatch (`4px` radius), up to 2 lines of `typeBody` (`13px`), and `22×22px` pin button (`12px` icon).
+- States: Idle transparent (`pin` hidden at `0%` opacity unless pinned); hover `6%` `Graphite Ink` tint (reveals pin button); selected `10%` `Graphite Ink` tint.
+
+### Kind Icon Toolbar
+Compact horizontal filter rail in the sidebar header showing only Clip Kinds present in history (plus `All`).
+- Shape: `26×26px` icon buttons (`14px` Lucide icons), `2px` gap, soft edge fades when scrolling.
+- Colors: Categorical tint on `Audio` (`Audio Kind Violet`); selected state handled by NSGo `ui.IconButton` active styling.
+
+### Collapsible OCR Card
+Recessed inspection card beneath media items in both Detail Pane and Preview Panel.
+- Shape: `12px` padding, `8px` continuous radius, `8px` gap; collapsed by default (resets when switching Clips), `124pt` inner scroll cap inside Main Panel.
+- Anatomy: Toggle button (`chevron` + `13px` `ScanText` icon in `Electric Utility Blue` + `12px` semibold `Muted Ink` label, `8px` radius, `2px 4px` padding) paired with ghost small action buttons (`Re-recognize`, `Copy OCR`, `4px` gap).
+- States: Idle text (`typeBody`) / empty caption / `Recognizing...` muted caption / error message in `Amber Warn`.
+
+### Color Swatch & Formats Card
+Dedicated swatch preview and copyable conversion table (`HEX`/`RGB`/`HSL`, or `HEXA`/`RGBA`/`HSLA` when translucent).
+- Shape: `88pt`-tall `12px`-rounded swatch preview above a `12px`-rounded `Recessed Well` card bordered by `1px` `Border Edge` (`12px` gap between them); internal rows padded `8px 12px` with `1px` `Hairline Mist` top dividers, `8px` gap, `44pt`-wide muted `typeCaption` label, `typeCode` monospace value, and `26×26px` ghost copy button.
+
+### Hotkey Recorder (Settings)
+Interactive key-capture pill matching input well styling.
+- Shape: Min width `160pt`, `30px` height, `0 12px` padding, `8px` continuous radius, `1px` border.
+- Typography: `typeLabel` (`13px` / `500`).
+- States: Shows formatted active shortcut in `Graphite Ink`; recording mode switches border and text to `Electric Utility Blue` and listens until non-modifier key or `Escape`.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** import and use the shared aliases in `internal/ui/tokens.go` (`spaceMicro`–`spaceXL`, `radiusChip`/`radiusControl`/`radiusCard`, `typeHeading`–`typeCode`) instead of writing raw layout, radius, or font-size literals.
+- **Do** use semantic `ui.ColorsOf(cx)` roles (`Background`, `Surface`, `Inset`, `Field`, `Text`, `Muted`, `Line`, `Border`, `Accent`, `Up`, `Warn`, `Down`, `Info`) so light and dark modes stay synchronized automatically.
+- **Do** apply `core.BorderCurveContinuous` with the three established radii (`4px`, `8px`, `12px`) and `1px` borders.
+- **Do** express depth inside panels with `Recessed Well` (`#f1f1f1` / `#282828`) and `1px` `Hairline Mist` dividers rather than card shadows.
+- **Do** reserve `Electric Utility Blue` (`#007aff` / `#0a84ff`) for interactive intent (`Auto-Paste`, links, active focus border, OCR icon) and keep `Color Kind Rose` / `Audio Kind Violet` scoped strictly to categorical Clip Kind marks.
+- **Do** keep `>= 8pt` (`spaceSM`) right-edge scrollbar clearance in `clip-list-content` and `>= 10pt` (`spaceMD = 12pt`) in `detail-scroll-content` so overlay scrollbars remain draggable on Windows.
+
+### Don't:
+- **Don't** introduce half-pixel or orphan font sizes (`11px`, `12.5px`, `13.5px`), intermediate radii (`3px`, `6px`, `10px`), or off-grid spacing (`3px`, `5px`, `6px`, `7px`, `10px`, `14px`).
+- **Don't** introduce heavy drop shadows, decorative gradients, or stacked marketing cards inside Main Panel, Preview Panel, or Settings.
+- **Don't** hardcode raw light-only hex colors for chrome, text, or surfaces (breaks dark mode and system contrast).
+- **Don't** add purely decorative accent colors or introduce new hues beyond the established Clip Kind tints and semantic status roles.
+- **Don't** use sharp `0px` corners on interactive controls/cards or thick (`>= 2px`) structural borders (reserve `2px` strictly for keyboard `FocusRing`).
+- **Don't** display sync chrome or disconnected sync metadata rows inside Main Panel while GitHub Sync is disconnected.
