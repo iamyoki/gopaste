@@ -71,16 +71,19 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 						sel = core.SelectableOn
 					}
 					maxLines := 0
+					var ellipsizeMode core.EllipsizeMode
 					if truncateWithTooltip {
 						maxLines = 1
+						ellipsizeMode = core.EllipsizeTail
 					}
 					valNode := core.Node(core.Text{
-						TestID:     testID,
-						Content:    value,
-						MaxLines:   maxLines,
-						Selectable: sel,
-						Style:      ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextAlign: core.TextAlignRight}),
-						StyleFunc:  ui.Colored(colors.Text),
+						TestID:        testID,
+						Content:       value,
+						MaxLines:      maxLines,
+						EllipsizeMode: ellipsizeMode,
+						Selectable:    sel,
+						Style:         ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextAlign: core.TextAlignRight}),
+						StyleFunc:     ui.Colored(colors.Text),
 					})
 					if selectable {
 						valNode = selectableMetaValue(valNode)

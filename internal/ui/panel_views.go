@@ -507,7 +507,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			var previewTrigger core.Node
 			switch c.Kind {
 			case clip.KindImage:
-				if imgPath := clipFilePath(c); imgPath != "" {
+				if imgPath := a.media.displayPath(c); imgPath != "" {
 					previewTrigger = core.Image{
 						TestID:     "detail-media",
 						Source:     core.ImageSource{URI: imgPath},

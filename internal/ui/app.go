@@ -118,9 +118,13 @@ type App struct {
 	panelAnchorY       core.Points
 	panelFrameFn       func(*core.Scope) core.WindowFrame
 	panelFramedByApp   bool
-	panelRestoring       bool
-	stopPanelRestore     func() bool
-	panelBlurHiddenAt    int64
+	panelRestoring    bool
+	stopPanelRestore  func() bool
+	stopFocusCapture  func() bool
+	panelTrayOpened   bool
+	panelTrayX        float32
+	panelTrayY        float32
+	panelBlurHiddenAt int64
 
 	mainPanel    *desktop.Window
 	previewPanel *desktop.Window
@@ -279,6 +283,7 @@ func (a *App) showAndFocusSearch() {
 }
 
 func (a *App) hidePanels() {
+	a.cancelPendingFocusCapture()
 	a.closePreviewPanelNoFocus()
 	a.composing.Set(false)
 	a.menuOpen.Set(false)
@@ -392,14 +397,33 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 			desktop.SetWindowLevel(cx, desktop.WindowLevelNormal)
 		}
 	})
+	cx.Cleanup(a.cancelPendingFocusCapture)
+	cx.Effect(func() {
+		if !a.alwaysOnTop.Get() {
+			a.cancelPendingFocusCapture()
+		}
+	})
 	// Edge-guard blur-hide: read Visible untracked and only hide on Active -> inactive transitions.
 	prevLC := core.Untracked(cx, cx.Env().Lifecycle)
 	cx.Effect(func() {
 		lc := cx.Env().Lifecycle()
 		wasActive := prevLC == core.LifecycleActive
 		prevLC = lc
-		if wasActive && lc != core.LifecycleActive && !a.alwaysOnTop.GetUntracked() && !a.menuOpen.GetUntracked() {
-			mainVis := a.mainPanel != nil && core.Untracked(cx, a.mainPanel.Visible)
+		if lc == core.LifecycleActive {
+			a.cancelPendingFocusCapture()
+			return
+		}
+		if !wasActive {
+			return
+		}
+		mainVis := a.mainPanel != nil && core.Untracked(cx, a.mainPanel.Visible)
+		if a.alwaysOnTop.GetUntracked() {
+			if mainVis {
+				a.scheduleFocusCapture(cx)
+			}
+			return
+		}
+		if !a.menuOpen.GetUntracked() {
 			prevVis := a.previewPanel != nil && core.Untracked(cx, a.previewPanel.Visible)
 			if mainVis || prevVis {
 				a.panelBlurHiddenAt = cx.WallTime().UnixMilli()

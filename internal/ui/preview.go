@@ -642,7 +642,7 @@ func (a *App) previewLinkNode(cx *core.Scope, c clip.Clip) core.Node {
 func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 	colors := ui.ColorsOf(cx)
 	clipID := c.ID
-	imgPath := clipFilePath(c)
+	imgPath := a.media.displayPath(c)
 	initialBlocks := c.OCRBlocks
 	liveTextOn := a.preview.liveTextOn
 	selectedOverlayText := core.NewSignal(cx, "")

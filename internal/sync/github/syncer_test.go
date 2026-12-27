@@ -1458,3 +1458,60 @@ func TestPushSnapshotReadsImageFilePathFallbackAndEnforcesSizeLimit(t *testing.T
 		t.Fatalf("synced image bytes mismatch: err=%v len=%d want=%d", err, len(gotBytes), len(smallImg))
 	}
 }
+
+func TestPushSnapshotPreservesNonSniffedImageExtensions(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	fg.repoExists = true
+	fg.repoPrivate = true
+
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "gho_ext_img")
+	media := newMemMedia(t)
+	s := NewSyncerWithConfig(sec, media, Config{
+		OAuthBaseURL: fg.server.URL,
+		APIBaseURL:   fg.server.URL,
+		ClientID:     "client-1",
+	})
+
+	dir := t.TempDir()
+	svgBytes := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>`)
+	svgPath := filepath.Join(dir, "vector.SVG")
+	if err := os.WriteFile(svgPath, svgBytes, 0o600); err != nil {
+		t.Fatalf("write vector.SVG: %v", err)
+	}
+	bmpBytes := []byte{'B', 'M', 0x36, 0, 0, 0, 0, 0, 0, 0}
+	bmpPath := filepath.Join(dir, "bitmap.bmp")
+	if err := os.WriteFile(bmpPath, bmpBytes, 0o600); err != nil {
+		t.Fatalf("write bitmap.bmp: %v", err)
+	}
+
+	now := time.Now().UTC().Truncate(time.Second)
+	hSVG := clip.ComputeHash(clip.KindImage, []byte(svgPath))
+	hBMP := clip.ComputeHash(clip.KindImage, []byte(bmpPath))
+
+	clips := []clip.Clip{
+		{ID: "i-svg", Kind: clip.KindImage, Hash: hSVG, FilePath: svgPath, FileName: "vector.SVG", FileSize: int64(len(svgBytes)), CreatedAt: now, UpdatedAt: now},
+		{ID: "i-bmp", Kind: clip.KindImage, Hash: hBMP, FilePath: bmpPath, FileName: "bitmap.bmp", FileSize: int64(len(bmpBytes)), CreatedAt: now, UpdatedAt: now},
+	}
+
+	if err := s.PushSnapshot(context.Background(), clips); err != nil {
+		t.Fatalf("PushSnapshot: %v", err)
+	}
+
+	fg.mu.Lock()
+	files := fg.currentFilesLocked("main")
+	fg.mu.Unlock()
+
+	if _, ok := files["media/"+hSVG+".svg"]; !ok {
+		t.Fatalf("expected SVG uploaded as media/%s.svg, got files: %v", hSVG, files)
+	}
+	if _, ok := files["media/"+hBMP+".bmp"]; !ok {
+		t.Fatalf("expected BMP uploaded as media/%s.bmp, got files: %v", hBMP, files)
+	}
+	if _, ok := files["media/"+hSVG+".png"]; ok {
+		t.Fatalf("did not expect SVG uploaded with .png extension")
+	}
+	if _, ok := files["media/"+hBMP+".png"]; ok {
+		t.Fatalf("did not expect BMP uploaded with .png extension")
+	}
+}

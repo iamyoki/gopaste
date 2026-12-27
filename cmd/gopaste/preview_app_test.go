@@ -1282,8 +1282,8 @@ func TestDetailMetadataTruncationTooltipAndSelection(t *testing.T) {
 	if nameView.MaxLines != 1 {
 		t.Fatalf("preview-file-name MaxLines = %d, want 1", nameView.MaxLines)
 	}
-	if nameView.Ellipsize != core.EllipsizeTail && nameView.Ellipsize != 0 {
-		t.Fatalf("preview-file-name Ellipsize = %v, want tail ellipsis", nameView.Ellipsize)
+	if nameView.Ellipsize != core.EllipsizeTail {
+		t.Fatalf("preview-file-name Ellipsize = %v, want %v", nameView.Ellipsize, core.EllipsizeTail)
 	}
 	if nameView.Props.Selectable != core.SelectableOn {
 		t.Fatalf("preview-file-name Selectable = %v, want SelectableOn", nameView.Props.Selectable)
@@ -1294,8 +1294,8 @@ func TestDetailMetadataTruncationTooltipAndSelection(t *testing.T) {
 	if pathView.MaxLines != 1 {
 		t.Fatalf("preview-file-path MaxLines = %d, want 1", pathView.MaxLines)
 	}
-	if pathView.Ellipsize != core.EllipsizeTail && pathView.Ellipsize != 0 {
-		t.Fatalf("preview-file-path Ellipsize = %v, want tail ellipsis", pathView.Ellipsize)
+	if pathView.Ellipsize != core.EllipsizeTail {
+		t.Fatalf("preview-file-path Ellipsize = %v, want %v", pathView.Ellipsize, core.EllipsizeTail)
 	}
 	if pathView.Props.Selectable != core.SelectableOn {
 		t.Fatalf("preview-file-path Selectable = %v, want SelectableOn", pathView.Props.Selectable)

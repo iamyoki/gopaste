@@ -296,6 +296,15 @@ func clipFilePath(c clip.Clip) string {
 	return ""
 }
 
+// displayPath resolves the path used for rendering and dragging an image clip,
+// falling back to MediaPath when a dual-path clip's original FilePath is missing.
+func (m *mediaThumbs) displayPath(c clip.Clip) string {
+	if c.Kind == clip.KindImage && c.MediaPath != "" && c.FilePath != "" && m != nil && m.isPathMissing(c.FilePath) {
+		return c.MediaPath
+	}
+	return clipFilePath(c)
+}
+
 func clipSuggestedName(c clip.Clip) string {
 	if c.FileName != "" {
 		return c.FileName
@@ -307,12 +316,16 @@ func clipSuggestedName(c clip.Clip) string {
 }
 
 func (m *mediaThumbs) dragFilesProps(c clip.Clip) core.DesktopViewProps {
-	path := clipFilePath(c)
-	if path == "" || !filepath.IsAbs(path) {
+	initial := clipFilePath(c)
+	if initial == "" || !filepath.IsAbs(initial) {
 		return core.DesktopViewProps{}
 	}
 	return core.DesktopViewProps{
 		DragFiles: func() []string {
+			path := m.displayPath(c)
+			if path == "" || !filepath.IsAbs(path) {
+				return nil
+			}
 			if m != nil && m.isPathMissing(path) {
 				return nil
 			}
@@ -378,6 +391,21 @@ func isFileLikeKind(kind clip.Kind) bool {
 func (m *mediaThumbs) thumbnailNode(c clip.Clip, testID string, width, height core.Length, resize core.ResizeMode) core.Node {
 	if c.Kind == clip.KindImage {
 		if path := clipFilePath(c); path != "" {
+			if c.MediaPath != "" && c.FilePath != "" && m != nil {
+				return core.Dynamic(func(_ *core.Scope) core.Node {
+					return core.Image{
+						TestID:     testID,
+						Source:     core.ImageSource{URI: m.displayPath(c)},
+						ResizeMode: resize,
+						Style: core.Style{
+							Width:        width,
+							Height:       height,
+							CornerRadius: 6,
+							FlexShrink:   core.NoShrink,
+						},
+					}
+				})
+			}
 			return core.Image{
 				TestID:     testID,
 				Source:     core.ImageSource{URI: path},

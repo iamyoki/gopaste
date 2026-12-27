@@ -542,3 +542,56 @@ func TestAutoPasteAlwaysOnTopWithoutFocusRestorerSkipsPaste(t *testing.T) {
 		t.Fatalf("expected Paster NOT to be called without focus restorer, got %d calls", got)
 	}
 }
+
+func TestAutoPasteAlwaysOnTopRecapturesFocusOnDeactivateAndCancelsQuickReturn(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	focus := &fakeFocusRestorer{restoreOK: true}
+	paster := &fakePaster{}
+	env := func(lc core.Lifecycle) core.Environment {
+		return core.Environment{
+			OS:        core.OSWindows,
+			Idiom:     core.IdiomDesktop,
+			Locale:    "en-US",
+			Lifecycle: lc,
+		}
+	}
+
+	app := nsgotest.StartApp(t, appWithPasterAndFocus(t.TempDir(), paster, focus), nsgotest.Environment(env(core.LifecycleActive)))
+	app.HotKey("alt+v")
+	if got := focus.captureCalls.Load(); got != 1 {
+		t.Fatalf("initial captureCalls = %d, want 1", got)
+	}
+
+	panel := app.Surface("id:main-panel")
+	panel.Press("id:always-on-top-btn")
+
+	// Quick Active -> Inactive -> Active inside the 80ms delay cancels the pending capture.
+	app.SetEnvironment(env(core.LifecycleInactive))
+	app.Advance(30 * time.Millisecond)
+	if got := focus.captureCalls.Load(); got != 1 {
+		t.Fatalf("captureCalls before delay elapsed = %d, want 1", got)
+	}
+	app.SetEnvironment(env(core.LifecycleActive))
+	app.Advance(100 * time.Millisecond)
+	if got := focus.captureCalls.Load(); got != 1 {
+		t.Fatalf("captureCalls after quick return to Active = %d, want 1 (cancelled)", got)
+	}
+
+	// Sustained Active -> Inactive while pinned captures the newly foregrounded app.
+	app.SetEnvironment(env(core.LifecycleInactive))
+	app.Advance(100 * time.Millisecond)
+	if got := focus.captureCalls.Load(); got != 2 {
+		t.Fatalf("captureCalls after sustained deactivation = %d, want 2", got)
+	}
+
+	// Hiding the panel while a capture timer is pending cancels it.
+	app.SetEnvironment(env(core.LifecycleActive))
+	app.SetEnvironment(env(core.LifecycleInactive))
+	app.Advance(30 * time.Millisecond)
+	app.HotKey("alt+v") // hide
+	app.Advance(100 * time.Millisecond)
+	if got := focus.captureCalls.Load(); got != 2 {
+		t.Fatalf("captureCalls after hiding before delay = %d, want 2 (cancelled)", got)
+	}
+}

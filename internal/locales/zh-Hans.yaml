@@ -59,7 +59,6 @@ settingsHotkeyRecording: "请按下快捷键…"
 settingsHotkeyApply: 应用
 settingsHotkeyReset: 恢复默认
 settingsHotkeyCurrent: "当前：{shortcut}"
-settingsHotkeySaved: "已切换为 {shortcut}"
 settingsHotkeyInvalid: 请按下包含修饰键的快捷键组合。
 settingsHotkeyTaken: "{shortcut} 已被其他应用占用，已保留原快捷键。"
 settingsHotkeyUnsupported: "当前平台不支持 {shortcut}，已保留原快捷键。"
@@ -70,7 +69,6 @@ settingsMaxDaysLabel: 保留天数
 settingsUnlimited: 不限
 settingsDaysOption: "{days} 天"
 settingsRetentionSave: 保存
-settingsRetentionSaved: 已保存。
 settingsRetentionInvalid: 留存策略参数无效。
 settingsSectionSystem: 系统
 settingsLaunchAtLoginLabel: 开机自启

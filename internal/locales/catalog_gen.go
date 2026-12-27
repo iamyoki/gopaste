@@ -62,7 +62,6 @@ var Parameters = map[string][]string{
 	"OcrErrorPrefix":            {"error_"},
 	"HotkeyHint":                {"shortcut"},
 	"SettingsHotkeyCurrent":     {"shortcut"},
-	"SettingsHotkeySaved":       {"shortcut"},
 	"SettingsHotkeyTaken":       {"shortcut"},
 	"SettingsHotkeyUnsupported": {"shortcut"},
 	"SettingsDaysOption":        {"days"},
@@ -88,7 +87,6 @@ type Translation struct {
 	OcrErrorPrefix            func(error_ string) string
 	HotkeyHint                func(shortcut string) string
 	SettingsHotkeyCurrent     func(shortcut string) string
-	SettingsHotkeySaved       func(shortcut string) string
 	SettingsHotkeyTaken       func(shortcut string) string
 	SettingsHotkeyUnsupported func(shortcut string) string
 	SettingsDaysOption        func(days string) string
@@ -176,7 +174,6 @@ const (
 	textSettingsMaxDaysLabel
 	textSettingsUnlimited
 	textSettingsRetentionSave
-	textSettingsRetentionSaved
 	textSettingsRetentionInvalid
 	textSettingsSectionSystem
 	textSettingsLaunchAtLoginLabel
@@ -338,7 +335,6 @@ var keyOfText = [numTexts]string{
 	"settingsMaxDaysLabel",
 	"settingsUnlimited",
 	"settingsRetentionSave",
-	"settingsRetentionSaved",
 	"settingsRetentionInvalid",
 	"settingsSectionSystem",
 	"settingsLaunchAtLoginLabel",
@@ -432,33 +428,33 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteAlways on topClear UnpinnedClearSyncSettingsQuitSearch clips or kinds...AllTextLinksColorsImagesVideosAudioFilesOpenReveal in FolderSave AsCopy something to see it here.No matching clipsPreviewClose previewOpen LinkCopy LinkZoom inZoom outReset zoomLive TextSelect text directly on imageCopy SelectionPlayPauseAudio playback is unavailable on this platform.Unable to play this audio file.Quick LookNameSizeFormatDurationPathMinimizeMaximizeRestoreOCR TextRecognizing text…No text recognized yet.Re-recognizeSettingsGlobal ShortcutToggle shortcutPress shortcut...Press shortcut...ApplyReset DefaultPress a shortcut with at least one modifier key.RetentionMax itemsMax daysUnlimitedSaveSaved.Invalid retention policy.SystemLaunch at loginDanger ZoneClear All HistoryClear all history?Permanently deletes all Clips, including pinned ones. This cannot be undone.Accessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismissGitHub SyncStatusDisconnectedSyncing…RepositoryRepository namegopaste-syncRepository name may only contain letters, numbers, dots, hyphens, and underscores.Connect GitHubDisconnectSync NowConnect GitHub in Settings to enable syncSync now · Synced · Syncing… · Sync failedEnable EncryptionOptional; stores encrypted data in your repositoryEncryption passphraseEnter passphraseSavePassphrase saved.Passphrase is set.Enter a passphrase or disable encryption.Turn off encryption?Remote data will be stored as plaintext and the saved passphrase cleared.Turn OffCould not decrypt remote data. Re-enter your passphrase or reset remote with local data.Re-enter PassphraseReset with Local DataOverwrite remote data?Replaces remote data with your local history (encrypted if passphrase is entered).OverwriteEncryption enabled and synced.Encryption turned off and synced.Remote reset with local data.Synced.Sync is in progress. Please try again.Sync repository must be private.Could not decrypt. Check your passphrase.GitHub authorization was denied.Device code expired. Try connecting again.GitHub OAuth Client ID is not configured.Upload Source FileSource file uploaded to private repository.File exceeds the 10 MiB manual upload limit.Connect GitHub in Settings before uploading source files.1 clipMoreToggle sidebarResize sidebarRestore windowRestore default size and positionClear searchPinUnpinDeleteCopyApplyCopy textClear unpinned clips?Only unpinned clips will be removed. Pinned clips will be kept.CancelClearKindSourceTimeSyncNot synced yetFileTextLinkColorImageVideoAudioFileJust now",
+var textsEn = i18n.NewTexts("GoPasteGoPaste ClipboardShow GoPasteAlways on topClear UnpinnedClearSyncSettingsQuitSearch clips or kinds...AllTextLinksColorsImagesVideosAudioFilesOpenReveal in FolderSave AsCopy something to see it here.No matching clipsPreviewClose previewOpen LinkCopy LinkZoom inZoom outReset zoomLive TextSelect text directly on imageCopy SelectionPlayPauseAudio playback is unavailable on this platform.Unable to play this audio file.Quick LookNameSizeFormatDurationPathMinimizeMaximizeRestoreOCR TextRecognizing text…No text recognized yet.Re-recognizeSettingsGlobal ShortcutToggle shortcutPress shortcut...Press shortcut...ApplyReset DefaultPress a shortcut with at least one modifier key.RetentionMax itemsMax daysUnlimitedSaveInvalid retention policy.SystemLaunch at loginDanger ZoneClear All HistoryClear all history?Permanently deletes all Clips, including pinned ones. This cannot be undone.Accessibility permission is required for Auto-Paste. Content was copied.Open SettingsDismissGitHub SyncStatusDisconnectedSyncing…RepositoryRepository namegopaste-syncRepository name may only contain letters, numbers, dots, hyphens, and underscores.Connect GitHubDisconnectSync NowConnect GitHub in Settings to enable syncSync now · Synced · Syncing… · Sync failedEnable EncryptionOptional; stores encrypted data in your repositoryEncryption passphraseEnter passphraseSavePassphrase saved.Passphrase is set.Enter a passphrase or disable encryption.Turn off encryption?Remote data will be stored as plaintext and the saved passphrase cleared.Turn OffCould not decrypt remote data. Re-enter your passphrase or reset remote with local data.Re-enter PassphraseReset with Local DataOverwrite remote data?Replaces remote data with your local history (encrypted if passphrase is entered).OverwriteEncryption enabled and synced.Encryption turned off and synced.Remote reset with local data.Synced.Sync is in progress. Please try again.Sync repository must be private.Could not decrypt. Check your passphrase.GitHub authorization was denied.Device code expired. Try connecting again.GitHub OAuth Client ID is not configured.Upload Source FileSource file uploaded to private repository.File exceeds the 10 MiB manual upload limit.Connect GitHub in Settings before uploading source files.1 clipMoreToggle sidebarResize sidebarRestore windowRestore default size and positionClear searchPinUnpinDeleteCopyApplyCopy textClear unpinned clips?Only unpinned clips will be removed. Pinned clips will be kept.CancelClearKindSourceTimeSyncNot synced yetFileTextLinkColorImageVideoAudioFileJust now",
 	[]uint16{
 		7, 17, 12, 13, 14, 5, 4, 8, 4, 24, 3, 4, 5, 6, 6, 6,
 		5, 5, 4, 16, 7, 30, 17, 7, 13, 9, 9, 7, 8, 10, 9, 29,
 		14, 4, 5, 47, 31, 10, 4, 4, 6, 8, 4, 8, 8, 7, 8, 19,
 		23, 12, 8, 15, 0, 15, 17, 17, 5, 13, 48, 9, 0, 9, 8, 9,
-		4, 6, 25, 6, 15, 0, 11, 17, 18, 76, 72, 13, 7, 11, 0, 6,
-		12, 10, 10, 15, 12, 82, 14, 10, 8, 41, 8, 10, 14, 15, 17, 50,
-		21, 16, 4, 17, 18, 41, 20, 73, 8, 88, 19, 21, 22, 82, 9, 30,
-		33, 29, 7, 38, 32, 41, 32, 42, 41, 18, 43, 44, 57, 6, 4, 14,
-		14, 14, 33, 12, 3, 5, 6, 4, 5, 9, 21, 63, 6, 5, 4, 6,
-		4, 4, 14, 4, 4, 4, 5, 5, 5, 5, 4, 8,
+		4, 25, 6, 15, 0, 11, 17, 18, 76, 72, 13, 7, 11, 0, 6, 12,
+		10, 10, 15, 12, 82, 14, 10, 8, 41, 8, 10, 14, 15, 17, 50, 21,
+		16, 4, 17, 18, 41, 20, 73, 8, 88, 19, 21, 22, 82, 9, 30, 33,
+		29, 7, 38, 32, 41, 32, 42, 41, 18, 43, 44, 57, 6, 4, 14, 14,
+		14, 33, 12, 3, 5, 6, 4, 5, 9, 21, 63, 6, 5, 4, 6, 4,
+		4, 14, 4, 4, 4, 5, 5, 5, 5, 4, 8,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste置于顶层清空未置顶清空同步设置退出搜索内容或类别全部文本链接颜色图片视频音频文件打开在文件管理器中显示另存为复制任意内容，这里会自动捕获。没有匹配的 Clip预览关闭预览打开链接复制链接放大缩小重置缩放图片选字直接在图片上框选文字复制选中播放暂停当前平台不支持音频播放。无法播放该音频文件。快速预览文件名大小格式时长路径最小化最大化还原OCR Text正在识别文字…暂未识别到文字。重新识别设置全局快捷键呼出快捷键请按下快捷键…请按下快捷键…应用恢复默认请按下包含修饰键的快捷键组合。留存策略最大条数保留天数不限保存已保存。留存策略参数无效。系统开机自启危险操作清空所有记录确认清空所有记录？将永久删除全部 Clip（包括已置顶），此操作无法撤销。未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭GitHub 同步状态未连接正在同步…仓库私有仓库名gopaste-sync仓库名仅支持字母、数字、点、连字符与下划线。连接 GitHub断开连接立即同步请先在设置中连接 GitHub 以启用同步立即同步 · 已同步 · 同步中… · 同步失败启用加密可选，开启后非明文存储在仓库加密口令输入加密口令保存口令已保存。已设置加密口令。请先设置加密口令，或关闭加密开关。确认关闭加密？远端数据将转为明文存储，并清除已保存的口令。确认关闭无法解密远端数据，请重新输入口令或用本地数据覆盖重置。重新输入口令用本地数据重置确认覆盖远端数据？将用当前本地数据覆盖远端（口令框非空则加密存储）。确认覆盖已开启加密并同步。已关闭加密并同步。已用本地数据重置远端。已同步。正在同步中，请稍后再试。同步仓库必须为私有仓库。无法解密，请检查加密口令。GitHub 授权已取消。验证码已过期，请重新连接。尚未配置 GitHub OAuth Client ID。手动上传源文件源文件已上传至私有仓库。文件超过 10 MiB 上限，已拒绝上传。请先在设置中连接 GitHub 账号后再上传源文件。1 条更多切换侧边栏调整侧边栏宽度还原窗口还原到默认的尺寸和位置清除搜索置顶取消置顶删除复制应用复制文字清空未置顶的 Clip？将仅移除未置顶的 Clip，Pinned Clip 会保留。取消清空类别来源时间同步未同步规格文本链接颜色图片视频音频文件刚刚",
+var textsZhHans = i18n.NewTexts("GoPasteGoPaste 剪贴板打开 GoPaste置于顶层清空未置顶清空同步设置退出搜索内容或类别全部文本链接颜色图片视频音频文件打开在文件管理器中显示另存为复制任意内容，这里会自动捕获。没有匹配的 Clip预览关闭预览打开链接复制链接放大缩小重置缩放图片选字直接在图片上框选文字复制选中播放暂停当前平台不支持音频播放。无法播放该音频文件。快速预览文件名大小格式时长路径最小化最大化还原OCR Text正在识别文字…暂未识别到文字。重新识别设置全局快捷键呼出快捷键请按下快捷键…请按下快捷键…应用恢复默认请按下包含修饰键的快捷键组合。留存策略最大条数保留天数不限保存留存策略参数无效。系统开机自启危险操作清空所有记录确认清空所有记录？将永久删除全部 Clip（包括已置顶），此操作无法撤销。未授予辅助功能权限，内容已复制，请授权以启用 Auto-Paste。打开设置关闭GitHub 同步状态未连接正在同步…仓库私有仓库名gopaste-sync仓库名仅支持字母、数字、点、连字符与下划线。连接 GitHub断开连接立即同步请先在设置中连接 GitHub 以启用同步立即同步 · 已同步 · 同步中… · 同步失败启用加密可选，开启后非明文存储在仓库加密口令输入加密口令保存口令已保存。已设置加密口令。请先设置加密口令，或关闭加密开关。确认关闭加密？远端数据将转为明文存储，并清除已保存的口令。确认关闭无法解密远端数据，请重新输入口令或用本地数据覆盖重置。重新输入口令用本地数据重置确认覆盖远端数据？将用当前本地数据覆盖远端（口令框非空则加密存储）。确认覆盖已开启加密并同步。已关闭加密并同步。已用本地数据重置远端。已同步。正在同步中，请稍后再试。同步仓库必须为私有仓库。无法解密，请检查加密口令。GitHub 授权已取消。验证码已过期，请重新连接。尚未配置 GitHub OAuth Client ID。手动上传源文件源文件已上传至私有仓库。文件超过 10 MiB 上限，已拒绝上传。请先在设置中连接 GitHub 账号后再上传源文件。1 条更多切换侧边栏调整侧边栏宽度还原窗口还原到默认的尺寸和位置清除搜索置顶取消置顶删除复制应用复制文字清空未置顶的 Clip？将仅移除未置顶的 Clip，Pinned Clip 会保留。取消清空类别来源时间同步未同步规格文本链接颜色图片视频音频文件刚刚",
 	[]uint16{
 		7, 17, 14, 12, 15, 6, 6, 6, 6, 21, 6, 6, 6, 6, 6, 6,
 		6, 6, 6, 27, 9, 45, 20, 6, 12, 12, 12, 6, 6, 12, 12, 30,
 		12, 6, 6, 36, 30, 12, 9, 6, 6, 6, 6, 9, 9, 6, 8, 21,
 		24, 12, 6, 15, 0, 15, 21, 21, 6, 12, 45, 12, 0, 12, 12, 6,
-		6, 12, 27, 6, 12, 0, 12, 18, 27, 74, 80, 12, 6, 13, 0, 6,
-		9, 15, 6, 15, 12, 66, 13, 12, 12, 47, 12, 13, 16, 16, 12, 42,
-		12, 18, 6, 18, 24, 51, 21, 66, 12, 81, 18, 21, 27, 75, 12, 27,
-		27, 33, 12, 36, 36, 39, 25, 39, 38, 21, 36, 47, 62, 5, 6, 15,
-		21, 12, 33, 12, 6, 12, 6, 6, 6, 12, 26, 56, 6, 6, 6, 6,
-		6, 6, 9, 6, 6, 6, 6, 6, 6, 6, 6, 6,
+		6, 27, 6, 12, 0, 12, 18, 27, 74, 80, 12, 6, 13, 0, 6, 9,
+		15, 6, 15, 12, 66, 13, 12, 12, 47, 12, 13, 16, 16, 12, 42, 12,
+		18, 6, 18, 24, 51, 21, 66, 12, 81, 18, 21, 27, 75, 12, 27, 27,
+		33, 12, 36, 36, 39, 25, 39, 38, 21, 36, 47, 62, 5, 6, 15, 21,
+		12, 33, 12, 6, 12, 6, 6, 6, 12, 26, 56, 6, 6, 6, 6, 6,
+		6, 9, 6, 6, 6, 6, 6, 6, 6, 6, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -534,7 +530,6 @@ func init() {
 		i18n.MessageSpec{Key: "ocrErrorPrefix", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hotkeyHint", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsHotkeyCurrent", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "settingsHotkeySaved", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsHotkeyTaken", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsHotkeyUnsupported", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsDaysOption", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamString}}},
@@ -590,9 +585,6 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SettingsHotkeyCurrent != nil {
 		s.SettingsHotkeyCurrent = t.SettingsHotkeyCurrent
-	}
-	if t.SettingsHotkeySaved != nil {
-		s.SettingsHotkeySaved = t.SettingsHotkeySaved
 	}
 	if t.SettingsHotkeyTaken != nil {
 		s.SettingsHotkeyTaken = t.SettingsHotkeyTaken
@@ -1195,51 +1187,6 @@ func (msgs Messages) SettingsHotkeyCurrent(shortcut string) string {
 	}
 }
 
-// SettingsHotkeySaved says "Updated to {shortcut}"
-// in the language the app shows under cx.
-func SettingsHotkeySaved(cx *core.Scope, shortcut string) string {
-	return For(cx).SettingsHotkeySaved(shortcut)
-}
-
-// SettingsHotkeySaved is the package's SettingsHotkeySaved in the language of msgs.
-func (msgs Messages) SettingsHotkeySaved(shortcut string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsHotkeySaved(shortcut))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsHotkeySaved", shortcut); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].SettingsHotkeySaved; f != nil {
-					return f(shortcut)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsHotkeySaved", shortcut); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].SettingsHotkeySaved; f != nil {
-					return f(shortcut)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "Updated to " + msgs.arg(shortcut)
-		case "zh-Hans":
-			return "已切换为 " + shortcut
-		}
-	}
-}
-
 // SettingsHotkeyInvalid says "Press a shortcut with at least one modifier key."
 // in the language the app shows under cx.
 func SettingsHotkeyInvalid(cx *core.Scope) string { return textFor(cx, textSettingsHotkeyInvalid) }
@@ -1429,13 +1376,6 @@ func SettingsRetentionSave(cx *core.Scope) string { return textFor(cx, textSetti
 
 // SettingsRetentionSave is the package's SettingsRetentionSave in the language of msgs.
 func (msgs Messages) SettingsRetentionSave() string { return msgs.text(textSettingsRetentionSave) }
-
-// SettingsRetentionSaved says "Saved."
-// in the language the app shows under cx.
-func SettingsRetentionSaved(cx *core.Scope) string { return textFor(cx, textSettingsRetentionSaved) }
-
-// SettingsRetentionSaved is the package's SettingsRetentionSaved in the language of msgs.
-func (msgs Messages) SettingsRetentionSaved() string { return msgs.text(textSettingsRetentionSaved) }
 
 // SettingsRetentionInvalid says "Invalid retention policy."
 // in the language the app shows under cx.

@@ -717,6 +717,56 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 		}
 	})
 
+	t.Run("fresh-launch tray open then resize without drag does not persist moved or tray coords", func(t *testing.T) {
+		dataDir := t.TempDir()
+		t.Run("frame update at tray origin", func(t *testing.T) {
+			start, setFrame := appWithPanelFrame(dataDir, core.WindowFrame{})
+			app := nsgotest.StartApp(t, start, nsgotest.Environment(baseEnv()))
+
+			app.ClickTray("index:0", core.MouseButtonLeft)
+			app.Settle()
+			app.Advance(200 * time.Millisecond)
+
+			setFrame(core.WindowFrame{X: trayX, Y: trayY, Width: 940, Height: 640, Move: true})
+			app.Settle()
+		})
+		saved, found := readSettings(t, dataDir)
+		if !found {
+			t.Fatal("expected resized dimensions persisted after tray resize")
+		}
+		if saved.PanelMoved || saved.PanelX != 0 || saved.PanelY != 0 {
+			t.Fatalf("expected tray resize without drag NOT to persist moved position, got %+v", saved)
+		}
+		if saved.PanelWidth != 940 || saved.PanelHeight != 640 {
+			t.Fatalf("persisted panel size = %vx%v, want 940x640", saved.PanelWidth, saved.PanelHeight)
+		}
+
+		// Also verify SE resize handle drag after fresh-launch tray open.
+		dataDir2 := t.TempDir()
+		t.Run("resize handle drag at tray origin", func(t *testing.T) {
+			start, _ := appWithPanelFrame(dataDir2, core.WindowFrame{})
+			app := nsgotest.StartApp(t, start, nsgotest.Environment(baseEnv()))
+
+			app.ClickTray("index:0", core.MouseButtonLeft)
+			app.Settle()
+			app.Advance(200 * time.Millisecond)
+
+			panel := app.Surface("id:main-panel")
+			panel.Pan("id:resize-handle-se", core.Point{X: 0, Y: 0}, core.Point{X: 160, Y: 120})
+			app.Settle()
+		})
+		saved2, found2 := readSettings(t, dataDir2)
+		if !found2 {
+			t.Fatal("expected resized dimensions persisted after tray SE handle resize")
+		}
+		if saved2.PanelMoved || saved2.PanelX != 0 || saved2.PanelY != 0 {
+			t.Fatalf("expected tray SE handle resize without drag NOT to persist moved position, got %+v", saved2)
+		}
+		if saved2.PanelWidth != 940 || saved2.PanelHeight != 640 {
+			t.Fatalf("persisted panel size = %vx%v, want 940x640", saved2.PanelWidth, saved2.PanelHeight)
+		}
+	})
+
 	t.Run("tray open -> drag -> open preview -> close preview keeps dragged position", func(t *testing.T) {
 		const trayDragX, trayDragY core.Points = 420, 180
 		t.Run("after fresh launch", func(t *testing.T) {

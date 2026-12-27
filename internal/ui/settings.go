@@ -434,6 +434,25 @@ func (a *App) formatKeyLabel(cx *core.Scope, key string) string {
 	return key
 }
 
+func settingsAlignedError(colors ui.Colors, testID string, msgFn func() string) core.Node {
+	return core.Show{
+		When: func() bool { return msgFn() != "" },
+		Then: func(*core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{Padding: core.Symmetric(0, 12)},
+				Children: []core.Node{
+					core.Text{
+						TestID:      testID,
+						ContentFunc: msgFn,
+						Style:       core.Style{FontSize: 12},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
+					},
+				},
+			}
+		},
+	}
+}
+
 func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 	base.SetScrollbarTheme(cx, ui.ScrollbarTheme(cx))
 	colors := ui.ColorsOf(cx)
@@ -579,22 +598,7 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 				},
 			},
 		},
-		core.Show{
-			When: func() bool { return st.hotkeyError.Get() != "" },
-			Then: func(cx *core.Scope) core.Node {
-				return core.View{
-					Style: core.Style{Padding: core.Symmetric(0, 12)},
-					Children: []core.Node{
-						core.Text{
-							TestID:      "settings-hotkey-error",
-							ContentFunc: st.hotkeyError.Get,
-							Style:       core.Style{FontSize: 12},
-							StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
-						},
-					},
-				}
-			},
-		},
+		settingsAlignedError(colors, "settings-hotkey-error", st.hotkeyError.Get),
 		ui.FormSection{
 			TitleFunc: func() string { return locales.SettingsSectionRetention(cx) },
 			Children: []core.Node{
@@ -624,22 +628,7 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 				},
 			},
 		},
-		core.Show{
-			When: func() bool { return st.retError.Get() != "" },
-			Then: func(cx *core.Scope) core.Node {
-				return core.View{
-					Style: core.Style{Padding: core.Symmetric(0, 12)},
-					Children: []core.Node{
-						core.Text{
-							TestID:      "settings-retention-error",
-							ContentFunc: st.retError.Get,
-							Style:       core.Style{FontSize: 12},
-							StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
-						},
-					},
-				}
-			},
-		},
+		settingsAlignedError(colors, "settings-retention-error", st.retError.Get),
 		ui.FormSection{
 			TitleFunc: func() string { return locales.SettingsSectionSystem(cx) },
 			Children: []core.Node{

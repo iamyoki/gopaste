@@ -543,6 +543,12 @@ func TestImageFileCaptureRefOnlyPreviewOCRWriteBackAndActions(t *testing.T) {
 			t.Fatal("expected size and format metadata for file-referenced image clip")
 		}
 
+		// Exercise DragFilesOut on the >10 MiB file-referenced Image clip row.
+		dragged := panel.DragFilesOut("id:clip-row-0", core.DragCopied)
+		if len(dragged) != 1 || dragged[0] != bigImgPath {
+			t.Fatalf("DragFilesOut(clip-row-0) = %v, want [%q]", dragged, bigImgPath)
+		}
+
 		// Exercise Open and Reveal actions.
 		panel.Press("id:action-open-file")
 		if len(app.OpenedFiles) != 1 || app.OpenedFiles[0].Path != bigImgPath {

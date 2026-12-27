@@ -13,7 +13,36 @@ import (
 	"gopaste/internal/locales"
 )
 
-const autoPasteDelay = 50 * time.Millisecond
+const (
+	autoPasteDelay               = 50 * time.Millisecond
+	alwaysOnTopFocusCaptureDelay = 80 * time.Millisecond
+)
+
+func (a *App) cancelPendingFocusCapture() {
+	if a.stopFocusCapture != nil {
+		a.stopFocusCapture()
+		a.stopFocusCapture = nil
+	}
+}
+
+func (a *App) scheduleFocusCapture(cx *core.Scope) {
+	a.cancelPendingFocusCapture()
+	if a.focusRestorer == nil || cx == nil {
+		return
+	}
+	a.stopFocusCapture = cx.AfterFunc(alwaysOnTopFocusCaptureDelay, func() {
+		a.stopFocusCapture = nil
+		if a.alwaysOnTop == nil || !a.alwaysOnTop.GetUntracked() {
+			return
+		}
+		if a.mainPanel == nil || !core.Untracked(cx, a.mainPanel.Visible) {
+			return
+		}
+		if a.focusRestorer != nil {
+			a.focusRestorer.Capture()
+		}
+	})
+}
 
 // WithPaster attaches the Auto-Paste adapter invoked after writing back a Clip
 // and hiding the floating panels (or restoring focus when Always on Top is active).

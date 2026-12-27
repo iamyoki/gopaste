@@ -59,7 +59,6 @@ settingsHotkeyRecording: "Press shortcut..."
 settingsHotkeyApply: Apply
 settingsHotkeyReset: Reset Default
 settingsHotkeyCurrent: "Active: {shortcut}"
-settingsHotkeySaved: "Updated to {shortcut}"
 settingsHotkeyInvalid: Press a shortcut with at least one modifier key.
 settingsHotkeyTaken: "{shortcut} is already in use. Keeping previous shortcut."
 settingsHotkeyUnsupported: "{shortcut} is not supported on this platform. Keeping previous shortcut."
@@ -70,7 +69,6 @@ settingsMaxDaysLabel: Max days
 settingsUnlimited: Unlimited
 settingsDaysOption: "{days} days"
 settingsRetentionSave: Save
-settingsRetentionSaved: Saved.
 settingsRetentionInvalid: Invalid retention policy.
 settingsSectionSystem: System
 settingsLaunchAtLoginLabel: Launch at login

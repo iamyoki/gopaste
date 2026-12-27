@@ -785,7 +785,11 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 				// Skip oversized images (> 10 MiB default) from auto background sync.
 				continue
 			}
-			mediaPath := "media/" + c.Hash + clip.SniffImageExtension(imgBytes)
+			fallbackPath := c.FilePath
+			if fallbackPath == "" {
+				fallbackPath = c.MediaPath
+			}
+			mediaPath := "media/" + c.Hash + clip.ImageExtension(imgBytes, fallbackPath)
 			if enc {
 				mediaPath += ".enc"
 			}
