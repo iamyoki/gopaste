@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -110,8 +111,26 @@ func TestMainPanelResizePersistsAndRestores(t *testing.T) {
 		}
 		restoreView := panel.Find("id:restore-size-btn")
 		aotView := panel.Find("id:always-on-top-btn")
-		if restoreView.Frame.Origin.X >= aotView.Frame.Origin.X {
-			t.Fatalf("expected restore-size-btn (x=%v) to the left of always-on-top-btn (x=%v)", restoreView.Frame.Origin.X, aotView.Frame.Origin.X)
+		headerView := panel.Find("id:content-header")
+		restoreB := restoreView.Bounds()
+		aotB := aotView.Bounds()
+		headerB := headerView.Bounds()
+		if restoreB.Origin.X >= aotB.Origin.X {
+			t.Fatalf("expected restore-size-btn (x=%v) to the left of always-on-top-btn (x=%v)", restoreB.Origin.X, aotB.Origin.X)
+		}
+		if math.Abs(float64(restoreB.Origin.Y-aotB.Origin.Y)) > 2 {
+			t.Fatalf("expected restore-size-btn (y=%v) in footer row with always-on-top-btn (y=%v), not header (y=%v)", restoreB.Origin.Y, aotB.Origin.Y, headerB.Origin.Y)
+		}
+		if gap := aotB.Origin.X - (restoreB.Origin.X + restoreB.Size.Width); gap > 6 {
+			t.Fatalf("expected restore-size-btn immediately left of always-on-top-btn, gap=%vpt", gap)
+		}
+		if restoreView.Props.Label != "Restore default size and position" {
+			t.Fatalf("restore-size-btn label = %q, want %q", restoreView.Props.Label, "Restore default size and position")
+		}
+		for _, ch := range restoreView.Children {
+			if ch.Kind == nsgotest.KindText {
+				t.Fatalf("expected restore-size-btn to be an icon button without text child, found %q", ch.Text)
+			}
 		}
 	})
 

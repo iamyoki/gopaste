@@ -13,15 +13,15 @@ import (
 )
 
 // draggableScrollContent keeps WindowDragOn across empty scrollable backgrounds
-// while leaving a 14pt right margin so NSGo's 12pt scrollbar grab strip hits
-// core.Scroll directly instead of HTCAPTION.
-func draggableScrollContent(testID string, padding core.Edges, gap core.Points, children []core.Node) core.Node {
+// while leaving rightMargin uncovered on the right edge so NSGo's overlay
+// scrollbar track/thumb hits the scrollbar directly instead of HTCAPTION.
+func draggableScrollContent(testID string, rightMargin core.Points, padding core.Edges, gap core.Points, children []core.Node) core.Node {
 	return core.View{
 		TestID:  testID,
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 		Style: core.Style{
 			MinHeight: core.Pct(100),
-			Margin:    core.Edges{Right: 14},
+			Margin:    core.Edges{Right: rightMargin},
 			Padding:   padding,
 			Gap:       gap,
 		},
@@ -374,7 +374,8 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 
 				return draggableScrollContent(
 					"clip-list-content",
-					core.Edges{Right: 0, Bottom: 12, Left: 10},
+					8,
+					core.Edges{Right: 0, Bottom: 12, Left: 8},
 					2,
 					children,
 				)
@@ -639,7 +640,8 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				Children: []core.Node{
 					draggableScrollContent(
 						"detail-scroll-content",
-						core.Edges{Top: 16, Right: 2, Bottom: 16, Left: 16},
+						10,
+						core.Edges{Top: 16, Right: 6, Bottom: 16, Left: 16},
 						14,
 						[]core.Node{
 							bodyNode,
