@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -17,6 +16,7 @@ import (
 type ServiceOptions struct {
 	Store     Store
 	Media     MediaStore
+	Files     FileAccess
 	Clipboard Clipboard
 	Paster    Paster
 	OCR       OCR
@@ -30,6 +30,7 @@ type ServiceOptions struct {
 type Service struct {
 	store     Store
 	media     MediaStore
+	files     FileAccess
 	clipboard Clipboard
 	paster    Paster
 	ocr       OCR
@@ -63,6 +64,7 @@ func NewService(opts ServiceOptions) *Service {
 	return &Service{
 		store:     opts.Store,
 		media:     media,
+		files:     opts.Files,
 		clipboard: opts.Clipboard,
 		paster:    opts.Paster,
 		ocr:       opts.OCR,
@@ -420,7 +422,7 @@ func (s *Service) UpdateOCRResult(ctx context.Context, id string, res OCRResult)
 // ReadImage returns the persisted image bytes for an Image Clip, falling back
 // to the original FilePath when no cached MediaPath is present.
 func (s *Service) ReadImage(c Clip) ([]byte, error) {
-	return ReadImageBytes(c, s.media, 0)
+	return ReadImageBytes(c, s.media, s.files, 0)
 }
 
 // HasOCR reports whether an OCR adapter is configured on the Service.
@@ -528,8 +530,8 @@ func (s *Service) Select(ctx context.Context, id string, mode SelectMode) (Clip,
 				err = s.clipboard.WriteFiles(ctx, []string{c.FilePath})
 			}
 		case KindImage:
-			if c.FilePath != "" {
-				if info, statErr := os.Stat(c.FilePath); statErr == nil && !info.IsDir() {
+			if c.FilePath != "" && s.files != nil {
+				if _, exists := s.files.StatFile(c.FilePath); exists {
 					err = s.clipboard.WriteFiles(ctx, []string{c.FilePath})
 					break
 				}

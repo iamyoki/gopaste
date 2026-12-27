@@ -756,6 +756,38 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 		}
 	})
 
+	t.Run("tray open -> hide -> hotkey reopen shows directly at default without flashing at tray corner", func(t *testing.T) {
+		dataDir := t.TempDir()
+		start, _ := appWithPanelFrame(dataDir, core.WindowFrame{})
+		app := nsgotest.StartApp(t, start, nsgotest.Environment(baseEnv()))
+
+		app.ClickTray("index:0", core.MouseButtonLeft)
+		app.Settle()
+		panel := app.Surface("id:main-panel")
+		panel.Key("escape")
+		app.Settle()
+
+		before := len(panel.Window())
+		app.HotKey("ctrl+v")
+		app.Settle()
+
+		var shows []nsgotest.WindowRequest
+		for _, req := range panel.Window()[before:] {
+			if req.Action == nsgotest.WindowShow {
+				shows = append(shows, req)
+			}
+			if req.Action == nsgotest.WindowOrderFront && len(shows) == 0 {
+				t.Fatalf("WindowOrderFront emitted before ShowAt at default position (would flash at stale tray anchor): %+v", panel.Window()[before:])
+			}
+		}
+		if len(shows) == 0 {
+			t.Fatalf("expected WindowShow on hotkey reopen after tray hide, got %+v", panel.Window()[before:])
+		}
+		if shows[0].AnchorBounds.Origin.X != defX || shows[0].AnchorBounds.Origin.Y != defY-6 {
+			t.Fatalf("first WindowShow after tray hide = (%v, %v), want canonical default (%v, %v) with no tray flash", shows[0].AnchorBounds.Origin.X, shows[0].AnchorBounds.Origin.Y, defX, defY-6)
+		}
+	})
+
 	t.Run("fresh-launch tray open then resize without drag does not persist moved or tray coords", func(t *testing.T) {
 		dataDir := t.TempDir()
 		t.Run("frame update at tray origin", func(t *testing.T) {

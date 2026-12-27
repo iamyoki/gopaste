@@ -127,6 +127,14 @@ type MediaLookup interface {
 	FindMedia(hash string) (string, bool)
 }
 
+// FileAccess reads and inspects file paths referenced by Clips (such as
+// file-backed Image Clips). Implementations live in outer adapters so the
+// core domain package stays free of host filesystem imports.
+type FileAccess interface {
+	ReadFile(path string) ([]byte, error)
+	StatFile(path string) (size int64, exists bool)
+}
+
 // Clipboard writes a Clip back to the System Clipboard.
 type Clipboard interface {
 	WriteText(ctx context.Context, text string) error

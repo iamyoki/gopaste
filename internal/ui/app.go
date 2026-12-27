@@ -265,13 +265,17 @@ func (a *App) showAndFocusSearch() {
 	if a.focusRestorer != nil {
 		a.focusRestorer.Capture()
 	}
-	a.showMainPanelWithFrame()
-	a.mainPanel.Focus()
-	if a.root != nil {
-		a.root.Run(func() {
-			a.root.AfterFunc(0, func() { a.searchRef.Focus() })
-		})
-	}
+	a.showMainPanelWithFrame(func() {
+		if a.mainPanel == nil {
+			return
+		}
+		a.mainPanel.Focus()
+		if a.root != nil {
+			a.root.Run(func() {
+				a.root.AfterFunc(0, func() { a.searchRef.Focus() })
+			})
+		}
+	})
 }
 
 func (a *App) hidePanels() {

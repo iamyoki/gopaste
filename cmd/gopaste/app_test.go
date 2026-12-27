@@ -71,6 +71,7 @@ func appWithSeededStore(t *testing.T, dataDir string, seeds []clip.Clip, opts ..
 		cb := ui.NewClipboard(cx)
 		svc := clip.NewService(clip.ServiceOptions{
 			Store:     s,
+			Files:     platform.NewFileAccess(),
 			Clipboard: cb,
 			OCR:       platform.NewOCR(),
 			Paster:    platform.NewPaster(),

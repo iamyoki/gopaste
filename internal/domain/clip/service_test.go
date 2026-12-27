@@ -530,6 +530,20 @@ func TestFileVideoAudioCaptureRefOnlyAndWriteBack(t *testing.T) {
 	}
 }
 
+type osTestFileAccess struct{}
+
+func (osTestFileAccess) ReadFile(path string) ([]byte, error) {
+	return os.ReadFile(path)
+}
+
+func (osTestFileAccess) StatFile(path string) (int64, bool) {
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return 0, false
+	}
+	return info.Size(), true
+}
+
 func TestImageFileCaptureRefOnlyReadImageOCRAndWriteBack(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 27, 5, 0, 0, 0, time.UTC)
@@ -542,11 +556,13 @@ func TestImageFileCaptureRefOnlyReadImageOCRAndWriteBack(t *testing.T) {
 
 	store := newFakeStore()
 	media := newFakeMediaStore()
+	files := osTestFileAccess{}
 	cb := &fakeClipboard{}
 	ocr := &fakeOCR{text: "poster headline"}
 	svc := NewService(ServiceOptions{
 		Store:     store,
 		Media:     media,
+		Files:     files,
 		Clipboard: cb,
 		OCR:       ocr,
 		Now:       func() time.Time { return now },
@@ -619,7 +635,7 @@ func TestImageFileCaptureRefOnlyReadImageOCRAndWriteBack(t *testing.T) {
 	}
 
 	// ReadImage works even when Service has nil MediaStore.
-	noMediaSvc := NewService(ServiceOptions{Store: store})
+	noMediaSvc := NewService(ServiceOptions{Store: store, Files: files})
 	gotBytes, err := noMediaSvc.ReadImage(dup)
 	if err != nil || !bytes.Equal(gotBytes, imgBytes) {
 		t.Fatalf("ReadImage(no media) got bytes=%v err=%v", gotBytes, err)

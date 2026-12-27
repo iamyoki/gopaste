@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -13,7 +12,7 @@ import (
 // MediaPath over the original FilePath. When maxBytes > 0 and reading from
 // FilePath, it checks file size before loading and returns ErrFileTooLarge if
 // exceeded.
-func ReadImageBytes(c Clip, media MediaStore, maxBytes int64) ([]byte, error) {
+func ReadImageBytes(c Clip, media MediaStore, files FileAccess, maxBytes int64) ([]byte, error) {
 	if c.Kind != KindImage {
 		return nil, fmt.Errorf("clip: image clip required, got %q", c.Kind)
 	}
@@ -31,19 +30,19 @@ func ReadImageBytes(c Clip, media MediaStore, maxBytes int64) ([]byte, error) {
 		return data, nil
 	}
 	if c.FilePath != "" {
+		if files == nil {
+			return nil, ErrNotConfigured
+		}
 		if maxBytes > 0 {
-			info, err := os.Stat(c.FilePath)
-			if err != nil {
-				return nil, err
+			size, ok := files.StatFile(c.FilePath)
+			if !ok {
+				return nil, ErrNotFound
 			}
-			if info.IsDir() {
-				return nil, errors.New("clip: image file path is a directory")
-			}
-			if info.Size() > maxBytes {
+			if size > maxBytes {
 				return nil, ErrFileTooLarge
 			}
 		}
-		data, err := os.ReadFile(c.FilePath)
+		data, err := files.ReadFile(c.FilePath)
 		if err != nil {
 			return nil, err
 		}

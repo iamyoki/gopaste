@@ -709,6 +709,22 @@ func (s *Syncer) PushSnapshotWithTombstones(ctx context.Context, clips []clip.Cl
 	return s.pushSnapshotInternal(ctx, clips, deleted, true)
 }
 
+type osFileAccess struct{}
+
+var _ clip.FileAccess = osFileAccess{}
+
+func (osFileAccess) ReadFile(path string) ([]byte, error) {
+	return os.ReadFile(path)
+}
+
+func (osFileAccess) StatFile(path string) (int64, bool) {
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return 0, false
+	}
+	return info.Size(), true
+}
+
 func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, deleted map[string]time.Time, reuseRemoteMedia bool) error {
 	tok, err := s.token(ctx)
 	if err != nil {
@@ -757,7 +773,7 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 				UpdatedAt: c.UpdatedAt,
 			})
 		case clip.KindImage:
-			imgBytes, readErr := clip.ReadImageBytes(c, media, s.cfg.MaxAutoImageSize)
+			imgBytes, readErr := clip.ReadImageBytes(c, media, osFileAccess{}, s.cfg.MaxAutoImageSize)
 			if readErr != nil {
 				continue
 			}

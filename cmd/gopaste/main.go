@@ -81,6 +81,7 @@ func appWithAdapters(dataDir string, paster clip.Paster, ocr clip.OCR, focus cli
 		})
 		svc := clip.NewService(clip.ServiceOptions{
 			Store:     store,
+			Files:     platform.NewFileAccess(),
 			Clipboard: cb,
 			OCR:       ocr,
 			Paster:    paster,

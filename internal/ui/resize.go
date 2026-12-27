@@ -388,7 +388,12 @@ func (a *App) showMainPanelAtBottomRight() {
 	})
 }
 
-func (a *App) showMainPanelWithFrame() {
+func (a *App) showMainPanelWithFrame(afterShow func()) {
+	finish := func() {
+		if afterShow != nil {
+			afterShow()
+		}
+	}
 	a.panelTrayPos.clear()
 	moved := a.panelMoved != nil && a.panelMoved.GetUntracked()
 	if moved && a.panelLastPos.set {
@@ -405,9 +410,62 @@ func (a *App) showMainPanelWithFrame() {
 			Move:   false,
 		})
 		a.panelFramedByApp = true
+		finish()
 		return
 	}
+	// If a previous open (e.g. from the system tray) cached a non-default
+	// ShowAt anchor, do NOT call bare Show() first—NSGo would flash the panel
+	// at the stale bottom-right corner before relocating it to center-top.
+	if a.panelAnchorPos.set {
+		if a.panelDefaultPos.set {
+			a.beginPanelRestoreGuard()
+			x, y := a.panelDefaultPos.x, a.panelDefaultPos.y
+			a.panelAnchorPos.setTo(x, y)
+			_ = a.mainPanel.ShowAt(panelAnchorBounds(x, y), core.PlaceBottom, core.AlignStart)
+			a.mainPanel.SetFrame(core.WindowFrame{
+				Width:  core.Points(a.panelWidth.GetUntracked()),
+				Height: core.Points(a.panelHeight.GetUntracked()),
+				Move:   false,
+			})
+			a.panelFramedByApp = true
+			finish()
+			return
+		}
+		if a.root != nil {
+			showDefault := func(disp core.DisplayInfo) {
+				w := core.Points(a.panelWidth.GetUntracked())
+				h := core.Points(a.panelHeight.GetUntracked())
+				next := computeDefaultPanelFrame(disp, w, h)
+				if next.Move {
+					a.beginPanelRestoreGuard()
+					a.panelDefaultPos.setTo(next.X, next.Y)
+					a.panelAnchorPos.setTo(next.X, next.Y)
+					_ = a.mainPanel.ShowAt(panelAnchorBounds(next.X, next.Y), core.PlaceBottom, core.AlignStart)
+					a.mainPanel.SetFrame(core.WindowFrame{Width: next.Width, Height: next.Height, Move: false})
+					a.panelFramedByApp = true
+				} else {
+					a.mainPanel.Show()
+				}
+				finish()
+			}
+			desktop.CursorPoint(a.root, func(pt core.Point, available bool) {
+				if a.mainPanel == nil || a.root == nil || a.root.Disposed() {
+					return
+				}
+				var disp core.DisplayInfo
+				if available {
+					disp, _ = displayAtPoint(a.root, pt)
+				}
+				if disp.Frame.Size.Width <= 0 && disp.VisibleFrame.Size.Width <= 0 {
+					disp = activeDisplay(a.root, a.mainPanel.Frame())
+				}
+				showDefault(disp)
+			})
+			return
+		}
+	}
 	a.mainPanel.Show()
+	finish()
 	if !a.panelFramedByApp || a.root == nil {
 		return
 	}
