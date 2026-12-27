@@ -1391,3 +1391,70 @@ func TestIncrementalPullSkipsLocallyCachedImagesAndUnchangedHead(t *testing.T) {
 		t.Fatalf("third pull contentGetCalls = %d, want 2 (snapshot only, 0 image downloads)", thirdGets)
 	}
 }
+
+func TestPushSnapshotReadsImageFilePathFallbackAndEnforcesSizeLimit(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	fg.repoExists = true
+	fg.repoPrivate = true
+
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "gho_file_img")
+	media := newMemMedia(t)
+	s := NewSyncerWithConfig(sec, media, Config{
+		OAuthBaseURL: fg.server.URL,
+		APIBaseURL:   fg.server.URL,
+		ClientID:     "client-1",
+	})
+
+	dir := t.TempDir()
+	smallImg := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("from-file-path")...)
+	smallPath := filepath.Join(dir, "small.png")
+	if err := os.WriteFile(smallPath, smallImg, 0o600); err != nil {
+		t.Fatalf("write small.png: %v", err)
+	}
+
+	oversizedImg := make([]byte, DefaultMaxAutoImageBytes+1)
+	copy(oversizedImg, []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a})
+	oversizedPath := filepath.Join(dir, "huge.png")
+	if err := os.WriteFile(oversizedPath, oversizedImg, 0o600); err != nil {
+		t.Fatalf("write huge.png: %v", err)
+	}
+
+	missingPath := filepath.Join(dir, "gone.png")
+	now := time.Now().UTC().Truncate(time.Second)
+
+	hSmall := clip.ComputeHash(clip.KindImage, []byte(smallPath))
+	hHuge := clip.ComputeHash(clip.KindImage, []byte(oversizedPath))
+	hMissing := clip.ComputeHash(clip.KindImage, []byte(missingPath))
+
+	clips := []clip.Clip{
+		{ID: "i-small", Kind: clip.KindImage, Hash: hSmall, FilePath: smallPath, FileName: "small.png", FileSize: int64(len(smallImg)), CreatedAt: now, UpdatedAt: now},
+		{ID: "i-huge", Kind: clip.KindImage, Hash: hHuge, FilePath: oversizedPath, FileName: "huge.png", FileSize: int64(len(oversizedImg)), CreatedAt: now, UpdatedAt: now},
+		{ID: "i-missing", Kind: clip.KindImage, Hash: hMissing, FilePath: missingPath, FileName: "gone.png", FileSize: 123, CreatedAt: now, UpdatedAt: now},
+	}
+
+	if err := s.PushSnapshot(context.Background(), clips); err != nil {
+		t.Fatalf("PushSnapshot: %v", err)
+	}
+
+	mediaB := newMemMedia(t)
+	syncerB := NewSyncerWithConfig(sec, mediaB, Config{
+		OAuthBaseURL: fg.server.URL,
+		APIBaseURL:   fg.server.URL,
+		ClientID:     "client-1",
+	})
+	pulled, err := syncerB.PullSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("PullSnapshot: %v", err)
+	}
+	if len(pulled) != 1 {
+		t.Fatalf("expected only small file-referenced image synced (oversized & missing skipped), got %d: %+v", len(pulled), pulled)
+	}
+	if pulled[0].Hash != hSmall || pulled[0].MediaPath == "" {
+		t.Fatalf("unexpected synced clip: %+v", pulled[0])
+	}
+	gotBytes, err := mediaB.ReadMedia(pulled[0].MediaPath)
+	if err != nil || !bytes.Equal(gotBytes, smallImg) {
+		t.Fatalf("synced image bytes mismatch: err=%v len=%d want=%d", err, len(gotBytes), len(smallImg))
+	}
+}
