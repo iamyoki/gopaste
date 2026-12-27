@@ -640,7 +640,7 @@ func (a *App) previewLinkNode(cx *core.Scope, c clip.Clip) core.Node {
 func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 	colors := ui.ColorsOf(cx)
 	clipID := c.ID
-	mediaPath := c.MediaPath
+	imgPath := clipFilePath(c)
 	initialBlocks := c.OCRBlocks
 	liveTextOn := a.preview.liveTextOn
 	selectedOverlayText := core.NewSignal(cx, "")
@@ -655,7 +655,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 		scale := float64(a.preview.zoomPercent()) / 100.0
 		boxW, boxH := previewImageBaseW*scale, previewImageBaseH*scale
 		if a.media != nil {
-			if imgW, imgH, ok := a.media.imageDims(mediaPath); ok {
+			if imgW, imgH, ok := a.media.imageDims(imgPath); ok {
 				return fittedPreviewImageSize(imgW, imgH, boxW, boxH)
 			}
 		}
@@ -765,7 +765,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 		Children: []core.Node{
 			core.Image{
 				TestID:     "preview-image",
-				Source:     core.ImageSource{URI: mediaPath},
+				Source:     core.ImageSource{URI: imgPath},
 				ResizeMode: core.Contain,
 				StyleFunc: func() core.Style {
 					return core.Style{
@@ -1014,6 +1014,12 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 	}
 
 	children := []core.Node{zoomBar, viewport}
+	if openBtn := previewOpenActionNode(cx, c); openBtn != nil {
+		children = append(children, core.View{
+			Style:    core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
+			Children: []core.Node{openBtn},
+		})
+	}
 	if ocrCard := a.previewOCRCard(cx, c); ocrCard != nil {
 		children = append(children, ocrCard)
 	}

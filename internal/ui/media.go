@@ -375,17 +375,19 @@ func isFileLikeKind(kind clip.Kind) bool {
 }
 
 func (m *mediaThumbs) thumbnailNode(c clip.Clip, testID string, width, height core.Length, resize core.ResizeMode) core.Node {
-	if c.Kind == clip.KindImage && c.MediaPath != "" {
-		return core.Image{
-			TestID:     testID,
-			Source:     core.ImageSource{URI: c.MediaPath},
-			ResizeMode: resize,
-			Style: core.Style{
-				Width:        width,
-				Height:       height,
-				CornerRadius: 6,
-				FlexShrink:   core.NoShrink,
-			},
+	if c.Kind == clip.KindImage {
+		if path := clipFilePath(c); path != "" {
+			return core.Image{
+				TestID:     testID,
+				Source:     core.ImageSource{URI: path},
+				ResizeMode: resize,
+				Style: core.Style{
+					Width:        width,
+					Height:       height,
+					CornerRadius: 6,
+					FlexShrink:   core.NoShrink,
+				},
+			}
 		}
 	}
 	if c.Kind == clip.KindVideo && c.FilePath != "" && m != nil {
@@ -412,7 +414,7 @@ func (m *mediaThumbs) thumbnailNode(c clip.Clip, testID string, width, height co
 }
 
 func previewOpenActionNode(cx *core.Scope, c clip.Clip) core.Node {
-	if !isFileLikeKind(c.Kind) || c.FilePath == "" {
+	if (!isFileLikeKind(c.Kind) && c.Kind != clip.KindImage) || c.FilePath == "" {
 		return nil
 	}
 	path := c.FilePath

@@ -109,9 +109,11 @@ func ClassifyText(text string) Kind {
 	return KindText
 }
 
-// ClassifyFilePath maps a local file path extension to KindVideo, KindAudio, or KindFile.
+// ClassifyFilePath maps a local file path extension to KindImage, KindVideo, KindAudio, or KindFile.
 func ClassifyFilePath(path string) Kind {
 	switch strings.ToLower(filepath.Ext(strings.TrimSpace(path))) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".heic", ".heif", ".avif", ".tiff", ".tif", ".ico":
+		return KindImage
 	case ".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v":
 		return KindVideo
 	case ".mp3", ".wav", ".m4a", ".flac", ".aac", ".ogg", ".opus", ".wma":
