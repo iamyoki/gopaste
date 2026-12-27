@@ -758,7 +758,12 @@ func metaRow(cx *core.Scope, key, val string, first bool) core.Node {
 		StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
 		Children: []core.Node{
 			core.Text{Content: key, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
-			core.Text{Content: val, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Text)},
+			selectableMetaValue(core.Text{
+				Content:    val,
+				Selectable: core.SelectableOn,
+				Style:      ui.TypeCaption.Merge(core.Style{TextAlign: core.TextAlignRight}),
+				StyleFunc:  ui.Colored(colors.Text),
+			}),
 		},
 	}
 }

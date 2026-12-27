@@ -40,6 +40,15 @@ func (a *App) copyTextDirect(cx *core.Scope, text string) {
 	cx.SetClipboard(text)
 }
 
+func selectableMetaValue(child core.Node) core.Node {
+	return core.View{
+		Selectable: true,
+		Desktop:    core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+		Style:      core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		Children:   []core.Node{child},
+	}
+}
+
 func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 	colors := ui.ColorsOf(cx)
 	filePath := clipFilePath(c)
@@ -53,7 +62,7 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				rows := make([]core.Node, 0, 5)
-				addRow := func(labelFn func(*core.Scope) string, value, testID string, selectable bool, trailing core.Node) {
+				addRow := func(labelFn func(*core.Scope) string, value, testID string, selectable, truncateWithTooltip bool, trailing core.Node) {
 					if value == "" && trailing == nil {
 						return
 					}
@@ -61,15 +70,29 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 					if selectable {
 						sel = core.SelectableOn
 					}
-					valChildren := []core.Node{
-						core.Text{
-							TestID:     testID,
-							Content:    value,
-							Selectable: sel,
-							Style:      ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextAlign: core.TextAlignRight}),
-							StyleFunc:  ui.Colored(colors.Text),
-						},
+					maxLines := 0
+					if truncateWithTooltip {
+						maxLines = 1
 					}
+					valNode := core.Node(core.Text{
+						TestID:     testID,
+						Content:    value,
+						MaxLines:   maxLines,
+						Selectable: sel,
+						Style:      ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextAlign: core.TextAlignRight}),
+						StyleFunc:  ui.Colored(colors.Text),
+					})
+					if selectable {
+						valNode = selectableMetaValue(valNode)
+					}
+					if truncateWithTooltip {
+						valNode = ui.Tooltip{
+							Text:    value,
+							Style:   core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+							Trigger: valNode,
+						}
+					}
+					valChildren := []core.Node{valNode}
 					if trailing != nil {
 						valChildren = append(valChildren, trailing)
 					}
@@ -106,7 +129,7 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 					})
 				}
 
-				addRow(locales.PreviewMetaName, c.FileName, "preview-file-name", true, nil)
+				addRow(locales.PreviewMetaName, c.FileName, "preview-file-name", true, true, nil)
 
 				sizeBytes, sizeKnown := a.media.fileSizeKnown(filePath, c.FileSize)
 				sizeLabel := formatFileSize(sizeBytes)
@@ -131,7 +154,7 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 						OnPress:   func() { saveClipFile(actionScope, cc) },
 					}
 				}
-				addRow(locales.PreviewMetaSize, sizeLabel, "preview-file-size", false, saveBtn)
+				addRow(locales.PreviewMetaSize, sizeLabel, "preview-file-size", false, false, saveBtn)
 
 				formatLabel := mediaFormatInfo(c)
 				if c.Kind == clip.KindImage && filePath != "" {
@@ -146,7 +169,7 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 						}
 					}
 				}
-				addRow(locales.PreviewMetaFormat, formatLabel, "preview-file-format", false, nil)
+				addRow(locales.PreviewMetaFormat, formatLabel, "preview-file-format", false, false, nil)
 
 				var dur time.Duration
 				switch c.Kind {
@@ -161,7 +184,7 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 					}
 				}
 				if dur > 0 {
-					addRow(locales.PreviewMetaDuration, formatPlaybackDuration(dur), "preview-file-duration", false, nil)
+					addRow(locales.PreviewMetaDuration, formatPlaybackDuration(dur), "preview-file-duration", false, false, nil)
 				}
 
 				var revealBtn core.Node
@@ -178,7 +201,7 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 						OnPress:   func() { desktop.RevealFile(actionScope, revealPath, func(error) {}) },
 					}
 				}
-				addRow(locales.PreviewMetaPath, filePath, "preview-file-path", true, revealBtn)
+				addRow(locales.PreviewMetaPath, filePath, "preview-file-path", true, true, revealBtn)
 
 				return core.View{Children: rows}
 			}),
