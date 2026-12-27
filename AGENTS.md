@@ -18,16 +18,17 @@ All executables live under `cmd/` (`cmd/gopaste/` holds the NSGo desktop app, `n
 
 ### Architecture & dependency rules
 
-GoPaste uses a single-context lightweight DIP layout (see `docs/adr/0001-lightweight-dip-architecture.md`):
+GoPaste uses a single-context lightweight DIP layout (see `docs/adr/0001-lightweight-dip-architecture.md`), enforced by `internal/domain/clip/deps_test.go`:
 
-- `internal/domain/clip`: pure Go core (models, rules, `Service`, and port interfaces in `ports.go`). Must not import `nsgo`, `bbolt`, or any outer adapter package.
+- `internal/domain/clip`: pure Go core (models, rules, `Service`, and port interfaces in `ports.go`). Keep it free of `os`, `os/exec`, `net/http`, `nsgo`, `bbolt`, and outer adapter packages.
 - `cmd/gopaste/main.go`: sole composition root; instantiates concrete adapters and injects them into `clip.Service` and `internal/ui`.
 - Outer packages must not import each other (except `internal/ui` → `internal/locales` for copy):
-  - `internal/storage/bbolt`: implements `clip.Store`, `clip.TombstoneStore`, `clip.MediaStore`, `clip.MediaLookup`, `clip.SettingsStore`.
-  - `internal/sync/github`: implements `clip.Syncer`, `clip.SyncClient`, `clip.SnapshotSyncer`.
-  - `internal/platform`: OS-native adapters implementing `clip.OCR`, `clip.StructuredOCR`, `clip.Paster`.
-  - `internal/ui`: NSGo desktop shell plus NSGo-scoped adapters `ScopeClipboard` (`clip.Clipboard`) and `ScopeSecrets` (`clip.Secrets`). Declare compile-time `var _ clip.<Port> = ...` checks beside each adapter implementation.
+  - `internal/storage/bbolt`: local `bbolt` persistence, media blob storage, and settings.
+  - `internal/sync/github`: GitHub Device Flow and **Sync Snapshot** adapter.
+  - `internal/platform`: OS-native adapters (OCR, paste, focus restore, app icons, local file access).
+  - `internal/ui`: NSGo desktop shell plus NSGo-scoped clipboard and secrets adapters. Declare compile-time `var _ clip.<Port> = ...` checks beside each adapter implementation.
 - `internal/ui/` file grouping (flat package, prefixed by responsibility): `app.go` (shell/lifecycle/shortcuts), `history.go` (Clip History actions), `panel_views.go` (Main Panel views), `format.go` (pure formatters), `resize.go` (8-way resize & frame tracking), `sync_controller.go` / `sync_views.go` / `secrets.go` (Sync Snapshot), `preview.go` / `preview_audio.go` / `live_text.go` (Preview Panel & Live Text), `shared.go` (cross-view helpers), `clipboard.go`, `ocr.go`, `media.go`, `autopaste.go`, `settings.go`, `color.go`, `platform_defaults.go`, `icons.go`.
+- Modifying NSGo window placement, drag, scrollbars, selection, or drag-out? Read `docs/agents/nsgo-gotchas.md`.
 
 ### Releases
 
