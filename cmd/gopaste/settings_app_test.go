@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +15,22 @@ import (
 	"gopaste/internal/storage/bbolt"
 	"gopaste/internal/ui"
 )
+
+type failingSettingsStore struct {
+	*bbolt.Store
+	failSave bool
+}
+
+func (s *failingSettingsStore) SaveSettings(ctx context.Context, cfg clip.Settings) error {
+	if s.failSave {
+		return errors.New("disk full")
+	}
+	return s.Store.SaveSettings(ctx, cfg)
+}
+
+func approxEqual(a, b, tol float64) bool {
+	return math.Abs(a-b) <= tol
+}
 
 func replaceField(win *nsgotest.Surface, selector, text string) {
 	win.Clear(selector)
@@ -87,6 +106,9 @@ func TestSettingsHotKeyRebindConflictAndPersistence(t *testing.T) {
 
 		// Attempt to rebind to a taken shortcut via the recorder.
 		win := openSettingsFromTray(t, app)
+		if win.Exists("id:settings-hotkey-reset") {
+			t.Fatal("expected reset button hidden while active hotkey equals platform default")
+		}
 		win.Press("id:settings-hotkey-recorder")
 		win.Key("alt+x")
 		app.Settle()
@@ -96,6 +118,9 @@ func TestSettingsHotKeyRebindConflictAndPersistence(t *testing.T) {
 		}
 		if errText := win.Find("id:settings-hotkey-error").Text; !strings.Contains(strings.ToLower(errText), "in use") && !strings.Contains(strings.ToLower(errText), "alt+x") {
 			t.Fatalf("unexpected conflict error text: %q", errText)
+		}
+		if win.Exists("id:settings-hotkey-status") {
+			t.Fatalf("expected no hotkey success status line, got %q", win.Find("id:settings-hotkey-status").Text)
 		}
 
 		// Previous working hotkey must still toggle the main panel.
@@ -123,6 +148,15 @@ func TestSettingsHotKeyRebindConflictAndPersistence(t *testing.T) {
 		if win.Exists("id:settings-hotkey-error") {
 			t.Fatalf("expected no error after valid rebind, got %q", win.Find("id:settings-hotkey-error").Text)
 		}
+		if win.Exists("id:settings-hotkey-status") {
+			t.Fatalf("expected no transient hotkey status line after rebind, got %q", win.Find("id:settings-hotkey-status").Text)
+		}
+		if win.Exists("text:Updated to") {
+			t.Fatal("expected no 'Updated to' success message after hotkey rebind")
+		}
+		if !win.Exists("id:settings-hotkey-reset") {
+			t.Fatal("expected reset icon button visible when hotkey differs from platform default")
+		}
 
 		app.HotKey("ctrl+shift+k")
 		reqs = app.Surface("id:main-panel").Window()
@@ -143,8 +177,21 @@ func TestSettingsHotKeyRebindConflictAndPersistence(t *testing.T) {
 		app.HotKey("ctrl+shift+k") // hide before resetting so alt+v toggles it back open
 
 		win := openSettingsFromTray(t, app)
+		if !win.Exists("id:settings-hotkey-reset") {
+			t.Fatal("expected reset icon button visible for persisted custom hotkey")
+		}
 		win.Press("id:settings-hotkey-reset")
 		app.Settle()
+
+		if win.Exists("id:settings-hotkey-reset") {
+			t.Fatal("expected reset icon button hidden after resetting to default hotkey")
+		}
+		if win.Exists("id:settings-hotkey-status") {
+			t.Fatalf("expected no transient hotkey status line after reset, got %q", win.Find("id:settings-hotkey-status").Text)
+		}
+		if win.Exists("text:Updated to") {
+			t.Fatal("expected no 'Updated to' success message after reset")
+		}
 
 		app.HotKey("alt+v")
 		reqs = app.Surface("id:main-panel").Window()
@@ -182,6 +229,12 @@ func TestSettingsRetentionUpdateImmediatelyPrunesAndPersists(t *testing.T) {
 		if win.Exists("id:settings-retention-error") {
 			t.Fatalf("unexpected retention error: %q", win.Find("id:settings-retention-error").Text)
 		}
+		if win.Exists("id:settings-retention-status") {
+			t.Fatalf("expected no transient retention status line, got %q", win.Find("id:settings-retention-status").Text)
+		}
+		if win.Exists("text:Saved.") {
+			t.Fatal("expected no 'Saved.' success message after retention update")
+		}
 		app.HotKey("alt+v")
 		panel := app.Surface("id:main-panel")
 		if got := panel.Find("id:clip-count").Text; got != "50 clips" {
@@ -206,6 +259,9 @@ func TestSettingsRetentionUpdateImmediatelyPrunesAndPersists(t *testing.T) {
 		app.Settle()
 		if win.Exists("id:settings-retention-error") {
 			t.Fatalf("expected no error for Unlimited retention, got %q", win.Find("id:settings-retention-error").Text)
+		}
+		if win.Exists("id:settings-retention-status") {
+			t.Fatalf("expected no transient retention status line for Unlimited, got %q", win.Find("id:settings-retention-status").Text)
 		}
 	})
 }
@@ -328,4 +384,140 @@ func TestSettingsFooterDisplaysAppVersion(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSettingsAlignmentResetButtonFeedbackAndSpacing(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	t.Run("heading, reset icon button placement/visibility, and section gaps with GitHub Sync", func(t *testing.T) {
+		gh := newTestGitHubServer(t, "octocat", "gopaste-sync")
+		dataDir := t.TempDir()
+		app := nsgotest.StartApp(t, makeSyncTestApp(dataDir, gh, nil), desktopEnv(core.OSWindows), nsgotest.HotKeyTaken("alt+x"))
+
+		win := openSettingsFromTray(t, app)
+		app.Settle()
+
+		heading := win.Find("text:Settings")
+		shortcutTitle := win.Find("text:Global Shortcut")
+		rowLabel := win.Find("text:Toggle shortcut")
+		if heading == nil || shortcutTitle == nil || rowLabel == nil {
+			t.Fatal("expected Settings heading, Global Shortcut title, and Toggle shortcut row label")
+		}
+		if !approxEqual(float64(heading.Bounds().Origin.X), float64(rowLabel.Bounds().Origin.X), 0.5) {
+			t.Fatalf("expected heading X (%v) aligned with row label X (%v)", heading.Bounds().Origin.X, rowLabel.Bounds().Origin.X)
+		}
+		if shortcutTitle.Bounds().Origin.X >= rowLabel.Bounds().Origin.X {
+			// FormSection title uses Text.Style.Padding directly (frame starts at outer padding 16; glyphs at 28).
+			t.Fatalf("unexpected FormSection title frame X (%v) >= row label X (%v)", shortcutTitle.Bounds().Origin.X, rowLabel.Bounds().Origin.X)
+		}
+
+		// Verify vertical spacing (20pt) between consecutive FormSections including GitHub Sync.
+		sectionTitles := []string{"Global Shortcut", "Retention", "System", "GitHub Sync", "Danger Zone"}
+		for i := 0; i < len(sectionTitles)-1; i++ {
+			cur := win.Find("text:" + sectionTitles[i]).Parent
+			next := win.Find("text:" + sectionTitles[i+1]).Parent
+			if cur == nil || next == nil {
+				t.Fatalf("expected section parent views for %q and %q", sectionTitles[i], sectionTitles[i+1])
+			}
+			curBottom := cur.Bounds().Origin.Y + cur.Bounds().Size.Height
+			nextTop := next.Bounds().Origin.Y
+			gap := float64(nextTop - curBottom)
+			if !approxEqual(gap, 20, 1.0) {
+				t.Fatalf("expected 20pt gap between %q and %q, got %v", sectionTitles[i], sectionTitles[i+1], gap)
+			}
+		}
+
+		// Reset Default is hidden when shortcut equals platform default.
+		if win.Exists("id:settings-hotkey-reset") {
+			t.Fatal("expected settings-hotkey-reset hidden at default shortcut")
+		}
+
+		// Conflict error aligns horizontally with FormSection title and row label.
+		win.Press("id:settings-hotkey-recorder")
+		win.Key("alt+x")
+		app.Settle()
+		hkErr := win.Find("id:settings-hotkey-error")
+		if hkErr == nil {
+			t.Fatal("expected settings-hotkey-error after conflict")
+		}
+		if !approxEqual(float64(hkErr.Bounds().Origin.X), float64(rowLabel.Bounds().Origin.X), 0.5) {
+			t.Fatalf("expected hotkey error X (%v) aligned with row label X (%v)", hkErr.Bounds().Origin.X, rowLabel.Bounds().Origin.X)
+		}
+
+		// Customize shortcut -> Reset Default appears as an icon button immediately LEFT of recorder.
+		win.Press("id:settings-hotkey-recorder")
+		win.Key("ctrl+shift+k")
+		app.Settle()
+
+		resetBtn := win.Find("id:settings-hotkey-reset")
+		recorder := win.Find("id:settings-hotkey-recorder")
+		if resetBtn == nil || recorder == nil {
+			t.Fatal("expected settings-hotkey-reset and settings-hotkey-recorder after customizing hotkey")
+		}
+		if resetBtn.Props.Label != "Reset Default" {
+			t.Fatalf("expected reset icon button label/tooltip 'Reset Default', got %q", resetBtn.Props.Label)
+		}
+		if resetBtn.Text != "" {
+			t.Fatalf("expected reset button to be icon-only (empty text), got %q", resetBtn.Text)
+		}
+		for _, ch := range resetBtn.Children {
+			if ch.Text != "" {
+				t.Fatalf("expected no text child in reset icon button, found %q", ch.Text)
+			}
+		}
+		rb := resetBtn.Bounds()
+		recb := recorder.Bounds()
+		if rb.Origin.X+rb.Size.Width > recb.Origin.X {
+			t.Fatalf("expected reset button (%+v) strictly left of recorder (%+v)", rb, recb)
+		}
+		resetMidY := float64(rb.Origin.Y + rb.Size.Height/2)
+		recMidY := float64(recb.Origin.Y + recb.Size.Height/2)
+		if !approxEqual(resetMidY, recMidY, 1.5) {
+			t.Fatalf("expected reset button centered vertically with recorder (%v vs %v)", resetMidY, recMidY)
+		}
+
+		// Pressing reset restores default and hides button with no success status line.
+		win.Press("id:settings-hotkey-reset")
+		app.Settle()
+		if win.Exists("id:settings-hotkey-reset") {
+			t.Fatal("expected reset icon button hidden after resetting to default")
+		}
+		if win.Exists("id:settings-hotkey-status") || win.Exists("text:Updated to") {
+			t.Fatal("expected no hotkey success status line after resetting")
+		}
+	})
+
+	t.Run("retention error line aligns with section titles and row labels", func(t *testing.T) {
+		dataDir := t.TempDir()
+		var wrapped *failingSettingsStore
+		makeApp := func(cx *core.Scope) {
+			store, err := bbolt.Open(dataDir)
+			if err != nil {
+				panic(err)
+			}
+			cx.Cleanup(func() { _ = store.Close() })
+			wrapped = &failingSettingsStore{Store: store, failSave: true}
+			cb := ui.NewClipboard(cx)
+			svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Now: cx.WallTime})
+			ui.NewApp(svc, ui.WithClipboard(cb), ui.WithSettingsStore(wrapped)).Mount(cx)
+		}
+
+		app := nsgotest.StartApp(t, makeApp, desktopEnv(core.OSWindows))
+		win := openSettingsFromTray(t, app)
+		win.Press("id:settings-max-items")
+		win.Press("id:max-items-50")
+		app.Settle()
+
+		retErr := win.Find("id:settings-retention-error")
+		if retErr == nil {
+			t.Fatal("expected settings-retention-error when saving fails")
+		}
+		rowLabel := win.Find("text:Max items")
+		if rowLabel == nil {
+			t.Fatal("expected Max items row label")
+		}
+		if !approxEqual(float64(retErr.Bounds().Origin.X), float64(rowLabel.Bounds().Origin.X), 0.5) {
+			t.Fatalf("expected retention error X (%v) aligned with row label X (%v)", retErr.Bounds().Origin.X, rowLabel.Bounds().Origin.X)
+		}
+	})
 }
