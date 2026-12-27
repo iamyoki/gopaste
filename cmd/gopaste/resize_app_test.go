@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 
 	"gopaste/internal/domain/clip"
+	"gopaste/internal/platform"
 	"gopaste/internal/storage/bbolt"
 	"gopaste/internal/ui"
 )
@@ -410,4 +411,392 @@ func TestTrayClickOpensBottomRightAndTogglesHide(t *testing.T) {
 	if len(reqs) == 0 || reqs[len(reqs)-1].Action != nsgotest.WindowHide {
 		t.Fatalf("expected blur-hide + tray click not to reopen panel, last=%+v", reqs[len(reqs)-1])
 	}
+}
+
+func TestMainPanelWindowLevelByOS(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	t.Run("macos stays floating when always-on-top is off and still blur-hides", func(t *testing.T) {
+		app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSMacOS))
+		app.HotKey("ctrl+v")
+		panel := app.Surface("id:main-panel")
+
+		lvl, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetLevel)
+		if !ok || lvl.Level != core.WindowLevelFloating {
+			t.Fatalf("macos initial level = %+v (ok=%v), want WindowLevelFloating", lvl, ok)
+		}
+
+		// Blur-hide still triggers while always-on-top is off.
+		app.SetEnvironment(core.Environment{
+			OS:        core.OSMacOS,
+			Idiom:     core.IdiomDesktop,
+			Locale:    "en-US",
+			Lifecycle: core.LifecycleInactive,
+		})
+		if act := lastWindowAction(panel.Window()); act != nsgotest.WindowHide {
+			t.Fatalf("expected macos blur-hide when always-on-top is off, got %v", act)
+		}
+
+		// Reopen, toggle always-on-top on and back off: level stays floating, blur-hide pauses only while on.
+		app.SetEnvironment(core.Environment{
+			OS:        core.OSMacOS,
+			Idiom:     core.IdiomDesktop,
+			Locale:    "en-US",
+			Lifecycle: core.LifecycleActive,
+		})
+		app.HotKey("ctrl+v")
+		panel.Press("id:always-on-top-btn")
+		app.Settle()
+		app.SetEnvironment(core.Environment{
+			OS:        core.OSMacOS,
+			Idiom:     core.IdiomDesktop,
+			Locale:    "en-US",
+			Lifecycle: core.LifecycleInactive,
+		})
+		if act := lastWindowAction(panel.Window()); act == nsgotest.WindowHide {
+			t.Fatal("expected macos NOT to blur-hide when always-on-top is on")
+		}
+
+		app.SetEnvironment(core.Environment{
+			OS:        core.OSMacOS,
+			Idiom:     core.IdiomDesktop,
+			Locale:    "en-US",
+			Lifecycle: core.LifecycleActive,
+		})
+		panel.Press("id:always-on-top-btn")
+		app.Settle()
+		lvl, ok = lastWindowRequestOf(panel.Window(), nsgotest.WindowSetLevel)
+		if !ok || lvl.Level != core.WindowLevelFloating {
+			t.Fatalf("macos level after toggling always-on-top off = %+v (ok=%v), want WindowLevelFloating", lvl, ok)
+		}
+		app.SetEnvironment(core.Environment{
+			OS:        core.OSMacOS,
+			Idiom:     core.IdiomDesktop,
+			Locale:    "en-US",
+			Lifecycle: core.LifecycleInactive,
+		})
+		if act := lastWindowAction(panel.Window()); act != nsgotest.WindowHide {
+			t.Fatalf("expected macos blur-hide again after toggling always-on-top off, got %v", act)
+		}
+	})
+
+	for _, tc := range []struct {
+		name   string
+		os     core.OS
+		hotkey string
+	}{
+		{name: "windows", os: core.OSWindows, hotkey: "alt+v"},
+		{name: "linux", os: core.OSLinux, hotkey: "alt+v"},
+	} {
+		t.Run(tc.name+" toggles level with always-on-top", func(t *testing.T) {
+			app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(tc.os))
+			app.HotKey(tc.hotkey)
+			panel := app.Surface("id:main-panel")
+
+			lvl, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetLevel)
+			if !ok || lvl.Level != core.WindowLevelNormal {
+				t.Fatalf("%s initial level = %+v (ok=%v), want WindowLevelNormal", tc.name, lvl, ok)
+			}
+
+			panel.Press("id:always-on-top-btn")
+			app.Settle()
+			lvl, ok = lastWindowRequestOf(panel.Window(), nsgotest.WindowSetLevel)
+			if !ok || lvl.Level != core.WindowLevelFloating {
+				t.Fatalf("%s level with always-on-top on = %+v (ok=%v), want WindowLevelFloating", tc.name, lvl, ok)
+			}
+
+			panel.Press("id:always-on-top-btn")
+			app.Settle()
+			lvl, ok = lastWindowRequestOf(panel.Window(), nsgotest.WindowSetLevel)
+			if !ok || lvl.Level != core.WindowLevelNormal {
+				t.Fatalf("%s level with always-on-top off = %+v (ok=%v), want WindowLevelNormal", tc.name, lvl, ok)
+			}
+		})
+	}
+}
+
+func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	disp := core.DisplayInfo{
+		ID:           "main",
+		Main:         true,
+		Frame:        core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1440, Height: 900}},
+		VisibleFrame: core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1440, Height: 860}},
+	}
+	baseEnv := func() core.Environment {
+		return core.Environment{
+			OS:        core.OSMacOS,
+			Idiom:     core.IdiomDesktop,
+			Locale:    "en-US",
+			Lifecycle: core.LifecycleActive,
+			Displays:  []core.DisplayInfo{disp},
+		}
+	}
+	appWithPanelFrame := func(dataDir string, initial core.WindowFrame) (func(*core.Scope), func(core.WindowFrame)) {
+		var frameSig *core.Signal[core.WindowFrame]
+		var rootScope *core.Scope
+		start := func(cx *core.Scope) {
+			rootScope = cx
+			frameSig = core.NewSignal(cx, initial)
+			store, err := bbolt.Open(dataDir)
+			if err != nil {
+				panic(err)
+			}
+			cx.Cleanup(func() { _ = store.Close() })
+
+			cb := ui.NewClipboard(cx)
+			svc := clip.NewService(clip.ServiceOptions{
+				Store:     store,
+				Clipboard: cb,
+				OCR:       platform.NewOCR(),
+				Paster:    platform.NewPaster(),
+				Now:       cx.WallTime,
+			})
+			ui.NewApp(svc,
+				ui.WithClipboard(cb),
+				ui.WithPaster(platform.NewPaster()),
+				ui.WithOCR(platform.NewOCR()),
+				ui.WithSettingsStore(store),
+				ui.WithPanelFrameFunc(func(*core.Scope) core.WindowFrame {
+					return frameSig.Get()
+				}),
+			).Mount(cx)
+		}
+		setFrame := func(f core.WindowFrame) {
+			rootScope.Run(func() { frameSig.Set(f) })
+		}
+		return start, setFrame
+	}
+	// Canonical default for 1440x900: X=330, Y=40.
+	// Tray bottom-right for 1440x860: X=1440-780-12=648, Y=860-520-12=328 (anchor Y=322).
+	const (
+		defX, defY   core.Points = 330, 40
+		dragX, dragY core.Points = 160, 210
+		trayX, trayY core.Points = 648, 328
+	)
+
+	t.Run("hotkey open -> drag -> open preview -> close preview keeps dragged anchor", func(t *testing.T) {
+		dataDir := t.TempDir()
+		start, setFrame := appWithPanelFrame(dataDir, core.WindowFrame{})
+		app := nsgotest.StartApp(t, start, nsgotest.Environment(baseEnv()))
+		simulateCopy(app, "preview me")
+
+		app.HotKey("ctrl+v")
+		panel := app.Surface("id:main-panel")
+
+		// Initial placement at canonical default, then user drag.
+		setFrame(core.WindowFrame{X: defX, Y: defY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+		app.Settle()
+		setFrame(core.WindowFrame{X: dragX, Y: dragY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+		app.Settle()
+
+		anchorReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetAnchor)
+		if !ok || anchorReq.AnchorBounds.Origin.X != dragX || anchorReq.AnchorBounds.Origin.Y != dragY-6 || anchorReq.Placement == 0 || anchorReq.Align != core.AlignStart {
+			t.Fatalf("expected MoveTo anchor (%v, %v, PlaceBottom, AlignStart), got %+v (ok=%v)", dragX, dragY-6, anchorReq, ok)
+		}
+
+		// Open Preview Panel and close it; Main Panel refocus must keep the dragged anchor.
+		panel.Key("space")
+		app.Settle()
+		preview := app.Surface("id:preview-panel")
+		preview.Key("escape")
+		app.Settle()
+
+		reqs := panel.Window()
+		orderIdx := -1
+		for i := len(reqs) - 1; i >= 0; i-- {
+			if reqs[i].Action == nsgotest.WindowOrderFront {
+				orderIdx = i
+				break
+			}
+		}
+		if orderIdx < 0 {
+			t.Fatalf("expected WindowOrderFront on main panel after closing preview, got %+v", reqs)
+		}
+		var latestPlace nsgotest.WindowRequest
+		var foundPlace bool
+		for i := orderIdx - 1; i >= 0; i-- {
+			if reqs[i].Action == nsgotest.WindowSetAnchor || (reqs[i].Action == nsgotest.WindowShow && reqs[i].Placement != 0) {
+				latestPlace = reqs[i]
+				foundPlace = true
+				break
+			}
+		}
+		if !foundPlace || latestPlace.AnchorBounds.Origin.X != dragX || latestPlace.AnchorBounds.Origin.Y != dragY-6 {
+			t.Fatalf("expected active anchor before refocus to be (%v, %v), got %+v (found=%v)", dragX, dragY-6, latestPlace, foundPlace)
+		}
+	})
+
+	t.Run("reopen moved panel guards intermediate frame events", func(t *testing.T) {
+		dataDir := t.TempDir()
+		s := clip.DefaultSettings("ctrl+v")
+		s.PanelMoved = true
+		s.PanelX = float32(dragX)
+		s.PanelY = float32(dragY)
+		seedSettings(t, dataDir, s)
+
+		t.Run("ui", func(t *testing.T) {
+			start, setFrame := appWithPanelFrame(dataDir, core.WindowFrame{X: dragX, Y: dragY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+			app := nsgotest.StartApp(t, start, nsgotest.Environment(baseEnv()))
+			app.HotKey("ctrl+v")
+			panel := app.Surface("id:main-panel")
+
+			// Intermediate bogus frame event arriving inside the 120ms restore guard must be ignored.
+			setFrame(core.WindowFrame{X: defX, Y: defY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+			app.Settle()
+
+			panel.Key("escape")
+			app.Settle()
+			app.HotKey("ctrl+v")
+			app.Settle()
+
+			showReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowShow)
+			if !ok || showReq.AnchorBounds.Origin.X != dragX || showReq.AnchorBounds.Origin.Y != dragY-6 {
+				t.Fatalf("expected remembered hotkey position (%v, %v) preserved by restore guard, got %+v (ok=%v)", dragX, dragY-6, showReq, ok)
+			}
+		})
+		saved, found := readSettings(t, dataDir)
+		if !found || !saved.PanelMoved || saved.PanelX != float32(dragX) || saved.PanelY != float32(dragY) {
+			t.Fatalf("persisted settings clobbered by intermediate frame: found=%v saved=%+v", found, saved)
+		}
+	})
+
+	t.Run("tray open without drag preserves remembered hotkey position", func(t *testing.T) {
+		dataDir := t.TempDir()
+		start, setFrame := appWithPanelFrame(dataDir, core.WindowFrame{})
+		app := nsgotest.StartApp(t, start, nsgotest.Environment(baseEnv()))
+
+		// Establish remembered hotkey position.
+		app.HotKey("ctrl+v")
+		panel := app.Surface("id:main-panel")
+		setFrame(core.WindowFrame{X: defX, Y: defY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+		app.Settle()
+		setFrame(core.WindowFrame{X: dragX, Y: dragY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+		app.Settle()
+		panel.Key("escape")
+		app.Settle()
+
+		// Open from tray without dragging, simulate tray frame arriving during guard, close.
+		app.ClickTray("index:0", core.MouseButtonLeft)
+		app.Settle()
+		setFrame(core.WindowFrame{X: trayX, Y: trayY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+		app.Settle()
+		trayShow, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowShow)
+		if !ok || trayShow.AnchorBounds.Origin.X != trayX || trayShow.AnchorBounds.Origin.Y != trayY-6 {
+			t.Fatalf("expected tray open at (%v, %v), got %+v (ok=%v)", trayX, trayY-6, trayShow, ok)
+		}
+		panel.Key("escape")
+		app.Settle()
+
+		// Hotkey reopen must still use remembered dragged position, NOT tray bottom-right.
+		app.HotKey("ctrl+v")
+		app.Settle()
+		hotkeyShow, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowShow)
+		if !ok || hotkeyShow.AnchorBounds.Origin.X != dragX || hotkeyShow.AnchorBounds.Origin.Y != dragY-6 {
+			t.Fatalf("expected hotkey reopen at remembered (%v, %v), got %+v (ok=%v)", dragX, dragY-6, hotkeyShow, ok)
+		}
+	})
+
+	t.Run("tray open -> drag -> open preview -> close preview keeps dragged position", func(t *testing.T) {
+		const trayDragX, trayDragY core.Points = 420, 180
+		t.Run("after fresh launch", func(t *testing.T) {
+			dataDir := t.TempDir()
+			t.Run("ui", func(t *testing.T) {
+				start, setFrame := appWithPanelFrame(dataDir, core.WindowFrame{})
+				app := nsgotest.StartApp(t, start, nsgotest.Environment(baseEnv()))
+				simulateCopy(app, "tray preview")
+
+				app.ClickTray("index:0", core.MouseButtonLeft)
+				app.Settle()
+				app.Advance(200 * time.Millisecond)
+
+				panel := app.Surface("id:main-panel")
+				setFrame(core.WindowFrame{X: trayDragX, Y: trayDragY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+				app.Settle()
+
+				anchorReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetAnchor)
+				if !ok || anchorReq.AnchorBounds.Origin.X != trayDragX || anchorReq.AnchorBounds.Origin.Y != trayDragY-6 {
+					t.Fatalf("expected MoveTo anchor (%v, %v) after tray drag, got %+v (ok=%v)", trayDragX, trayDragY-6, anchorReq, ok)
+				}
+
+				panel.Key("space")
+				app.Settle()
+				app.Surface("id:preview-panel").Key("escape")
+				app.Settle()
+
+				reqs := panel.Window()
+				var latestPlace nsgotest.WindowRequest
+				var foundPlace bool
+				for i := len(reqs) - 1; i >= 0; i-- {
+					if reqs[i].Action == nsgotest.WindowSetAnchor || (reqs[i].Action == nsgotest.WindowShow && reqs[i].Placement != 0) {
+						latestPlace = reqs[i]
+						foundPlace = true
+						break
+					}
+				}
+				if !foundPlace || latestPlace.AnchorBounds.Origin.X != trayDragX || latestPlace.AnchorBounds.Origin.Y != trayDragY-6 {
+					t.Fatalf("expected anchor after closing preview to be (%v, %v), got %+v (found=%v)", trayDragX, trayDragY-6, latestPlace, foundPlace)
+				}
+			})
+			saved, found := readSettings(t, dataDir)
+			if !found || !saved.PanelMoved || saved.PanelX != float32(trayDragX) || saved.PanelY != float32(trayDragY) {
+				t.Fatalf("expected dragged tray position persisted, got found=%v saved=%+v", found, saved)
+			}
+		})
+
+		t.Run("after prior hotkey drag", func(t *testing.T) {
+			dataDir := t.TempDir()
+			t.Run("ui", func(t *testing.T) {
+				start, setFrame := appWithPanelFrame(dataDir, core.WindowFrame{})
+				app := nsgotest.StartApp(t, start, nsgotest.Environment(baseEnv()))
+				simulateCopy(app, "tray preview")
+
+				// First establish a remembered hotkey position.
+				app.HotKey("ctrl+v")
+				panel := app.Surface("id:main-panel")
+				setFrame(core.WindowFrame{X: defX, Y: defY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+				app.Settle()
+				setFrame(core.WindowFrame{X: dragX, Y: dragY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+				app.Settle()
+				panel.Key("escape")
+				app.Settle()
+
+				// Open from tray, wait past restore guard, drag to new spot.
+				app.ClickTray("index:0", core.MouseButtonLeft)
+				app.Settle()
+				app.Advance(200 * time.Millisecond)
+				setFrame(core.WindowFrame{X: trayDragX, Y: trayDragY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+				app.Settle()
+
+				anchorReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetAnchor)
+				if !ok || anchorReq.AnchorBounds.Origin.X != trayDragX || anchorReq.AnchorBounds.Origin.Y != trayDragY-6 {
+					t.Fatalf("expected MoveTo anchor (%v, %v) after tray drag, got %+v (ok=%v)", trayDragX, trayDragY-6, anchorReq, ok)
+				}
+
+				panel.Key("space")
+				app.Settle()
+				app.Surface("id:preview-panel").Key("escape")
+				app.Settle()
+
+				reqs := panel.Window()
+				var latestPlace nsgotest.WindowRequest
+				var foundPlace bool
+				for i := len(reqs) - 1; i >= 0; i-- {
+					if reqs[i].Action == nsgotest.WindowSetAnchor || (reqs[i].Action == nsgotest.WindowShow && reqs[i].Placement != 0) {
+						latestPlace = reqs[i]
+						foundPlace = true
+						break
+					}
+				}
+				if !foundPlace || latestPlace.AnchorBounds.Origin.X != trayDragX || latestPlace.AnchorBounds.Origin.Y != trayDragY-6 {
+					t.Fatalf("expected anchor after closing preview to be (%v, %v), got %+v (found=%v)", trayDragX, trayDragY-6, latestPlace, foundPlace)
+				}
+			})
+			saved, found := readSettings(t, dataDir)
+			if !found || !saved.PanelMoved || saved.PanelX != float32(trayDragX) || saved.PanelY != float32(trayDragY) {
+				t.Fatalf("expected dragged tray position persisted, got found=%v saved=%+v", found, saved)
+			}
+		})
+	})
 }

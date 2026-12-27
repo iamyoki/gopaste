@@ -112,7 +112,11 @@ type App struct {
 	panelLastPosSet    bool
 	panelLastX         float32
 	panelLastY         float32
-	panelFramedByApp     bool
+	panelAnchorSet     bool
+	panelAnchorX       core.Points
+	panelAnchorY       core.Points
+	panelFrameFn       func(*core.Scope) core.WindowFrame
+	panelFramedByApp   bool
 	panelRestoring       bool
 	stopPanelRestore     func() bool
 	panelBlurHiddenAt    int64
@@ -377,7 +381,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 
 	cx.Effect(func() {
-		if a.alwaysOnTop.Get() {
+		if cx.Env().OS() == core.OSMacOS || a.alwaysOnTop.Get() {
 			desktop.SetWindowLevel(cx, desktop.WindowLevelFloating)
 		} else {
 			desktop.SetWindowLevel(cx, desktop.WindowLevelNormal)
