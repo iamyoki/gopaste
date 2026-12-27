@@ -560,7 +560,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 	}
 
 	return core.View{
-		Style:    core.Style{Gap: 12},
+		Style:    core.Style{Gap: 20},
 		Children: []core.Node{section, decryptDialog, resetDialog},
 	}
 }
