@@ -460,7 +460,8 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 								}
 							}),
 							core.Icon{
-								SVG:       lucide.Sparkles(),
+								TestID:    ids.card + "-icon",
+								SVG:       lucide.ScanText(),
 								Style:     core.Style{Width: core.Pt(13), Height: core.Pt(13)},
 								StyleFunc: ui.Colored(colors.Accent),
 							},

@@ -319,3 +319,158 @@ func TestSensitiveImageAndFileClipsSkipped(t *testing.T) {
 		t.Fatal("expected sensitive image and file clips to be skipped")
 	}
 }
+
+func TestClipListRowDragFilesAndPreservedInteractions(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	dataDir := t.TempDir()
+	srcDir := t.TempDir()
+	videoPath := filepath.Join(srcDir, "demo.mp4")
+	audioPath := filepath.Join(srcDir, "voice.mp3")
+	filePath := filepath.Join(srcDir, "report.pdf")
+	for _, tc := range []struct {
+		path string
+		body []byte
+	}{
+		{videoPath, []byte("fake-video-bytes")},
+		{audioPath, []byte("fake-audio-bytes")},
+		{filePath, []byte("fake-pdf-bytes")},
+	} {
+		if err := os.WriteFile(tc.path, tc.body, 0o600); err != nil {
+			t.Fatalf("write %s: %v", tc.path, err)
+		}
+	}
+
+	paster := &fakePaster{}
+	app := nsgotest.StartApp(t, appWithPaster(dataDir, paster), desktopEnv(core.OSWindows))
+
+	// Capture newest-last order:
+	// row 6: color, row 5: link, row 4: text, row 3: video, row 2: audio, row 1: file, row 0: image
+	simulateCopy(app, "#ff5500")
+	app.Advance(time.Second)
+	simulateCopy(app, "https://example.com/item")
+	app.Advance(time.Second)
+	simulateCopy(app, "plain draggable test text")
+	app.Advance(time.Second)
+	simulateFilesCopy(app, []string{videoPath})
+	app.Advance(time.Second)
+	simulateFilesCopy(app, []string{audioPath})
+	app.Advance(time.Second)
+	simulateFilesCopy(app, []string{filePath})
+	app.Advance(time.Second)
+	simulateImageCopy(app, makeTestPNG(t, 12, 34, 56))
+
+	mediaFiles := listMediaFiles(t, dataDir)
+	if len(mediaFiles) != 1 {
+		t.Fatalf("expected 1 image media file, got %v", mediaFiles)
+	}
+	imgPath := filepath.Join(dataDir, "media", mediaFiles[0])
+
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+
+	// File/media rows expose DragFiles with their resolved paths.
+	dragCases := []struct {
+		selector string
+		wantPath string
+		label    string
+	}{
+		{"id:clip-row-0", imgPath, "image"},
+		{"id:clip-row-1", filePath, "file"},
+		{"id:clip-row-2", audioPath, "audio"},
+		{"id:clip-row-3", videoPath, "video"},
+	}
+	for _, tc := range dragCases {
+		got := panel.DragFilesOut(tc.selector, core.DragCopied)
+		if len(got) != 1 || got[0] != tc.wantPath {
+			t.Fatalf("%s DragFilesOut(%s) = %v, want [%q]", tc.label, tc.selector, got, tc.wantPath)
+		}
+	}
+
+	// Text, Link, and Color rows must NOT attach DragFiles.
+	for _, tc := range []struct {
+		selector string
+		label    string
+	}{
+		{"id:clip-row-4", "text"},
+		{"id:clip-row-5", "link"},
+		{"id:clip-row-6", "color"},
+	} {
+		v := panel.Find(tc.selector)
+		if v.Props.DragFiles != nil || len(v.Props.DragFileList()) != 0 {
+			t.Fatalf("%s row (%s) unexpectedly attached DragFiles: %v", tc.label, tc.selector, v.Props.DragFileList())
+		}
+	}
+
+	// Short single click on a draggable file row selects it without hiding the panel.
+	panel.Press("id:clip-row-1")
+	if !panel.Find("id:clip-row-1").Props.Selected {
+		t.Fatal("expected single click on clip-row-1 (file) to select it")
+	}
+	if !panel.Exists("id:preview-file-name") || panel.Find("id:preview-file-name").Text != "report.pdf" {
+		t.Fatal("expected detail pane to show report.pdf after selecting clip-row-1")
+	}
+	if got := lastSurfaceWindowAction(panel); got == nsgotest.WindowHide {
+		t.Fatal("expected panel to stay visible after single click on draggable row")
+	}
+
+	// Clicking pin button on a draggable row toggles pinning (promoting report.pdf to row 0) without hiding or triggering paste.
+	if panel.Find("id:pin-btn-1").Props.Selected {
+		t.Fatal("expected clip-row-1 unpinned initially")
+	}
+	panel.Press("id:pin-btn-1")
+	if !panel.Exists("id:clip-row-0 >> text:report.pdf") || !panel.Find("id:pin-btn-0").Props.Selected {
+		t.Fatal("expected pin-btn-1 to pin and promote report.pdf to clip-row-0")
+	}
+	if got := lastSurfaceWindowAction(panel); got == nsgotest.WindowHide {
+		t.Fatal("expected panel to stay visible after clicking pin button on draggable row")
+	}
+	if paster.calls.Load() != 0 {
+		t.Fatalf("pin click triggered paster %d times, want 0", paster.calls.Load())
+	}
+
+	// Double click on a draggable file row triggers Auto-Paste.
+	app.ClipboardFiles = nil
+	panel.DoublePress("id:clip-row-0")
+	if len(app.ClipboardFiles) != 1 {
+		t.Fatalf("after double-click on file row ClipboardFiles = %v, want 1 item", app.ClipboardFiles)
+	}
+	gotFile, err := core.FileFromURL(app.ClipboardFiles[0])
+	if err != nil || gotFile.Path != filePath {
+		t.Fatalf("after double-click ClipboardFiles[0] = %+v (err=%v), want %q", gotFile, err, filePath)
+	}
+	if got := lastSurfaceWindowAction(panel); got != nsgotest.WindowHide {
+		t.Fatalf("after double-click window action = %q, want %q", got, nsgotest.WindowHide)
+	}
+	app.Advance(60 * time.Millisecond)
+	app.WaitUntil(time.Second, func() bool { return paster.calls.Load() == 1 })
+}
+
+func TestClipListRowDragFilesMissingFileGuard(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	dataDir := t.TempDir()
+	srcDir := t.TempDir()
+	gonePath := filepath.Join(srcDir, "gone.pdf")
+	if err := os.WriteFile(gonePath, []byte("temporary-pdf"), 0o600); err != nil {
+		t.Fatalf("write %s: %v", gonePath, err)
+	}
+
+	t.Run("capture file", func(t *testing.T) {
+		app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
+		simulateFilesCopy(app, []string{gonePath})
+	})
+
+	if err := os.Remove(gonePath); err != nil {
+		t.Fatalf("remove %s: %v", gonePath, err)
+	}
+
+	t.Run("clears DragFiles after restart when file is missing", func(t *testing.T) {
+		restarted := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
+		restarted.HotKey("alt+v")
+		panel := restarted.Surface("id:main-panel")
+		waitForSurfaceCondition(t, restarted, "missing file row clears DragFiles", func() bool {
+			return len(panel.Find("id:clip-row-0").Props.DragFileList()) == 0
+		})
+	})
+}
