@@ -1303,21 +1303,25 @@ func TestDetailMetadataTruncationTooltipAndSelection(t *testing.T) {
 	assertAncestorWindowDragOff(t, pathView, "preview-file-path")
 
 	// Hovering preview-file-name shows a tooltip with the full untruncated name.
-	nameMatchesBefore := len(panel.Query("text:" + longName))
+	nameQuery := `text:"` + longName + `"`
+	nameMatchesBefore := len(panel.Query(nameQuery))
 	panel.Hover("id:preview-file-name")
 	app.Advance(600 * time.Millisecond)
 	waitForCondition(t, app, time.Second, func() bool {
-		return len(panel.Query("text:"+longName)) > nameMatchesBefore
+		return len(panel.Query(nameQuery)) > nameMatchesBefore
 	}, "tooltip displaying full preview-file-name")
 	panel.HoverOut()
 	app.Advance(100 * time.Millisecond)
 
 	// Hovering preview-file-path shows a tooltip with the full untruncated path.
-	pathMatchesBefore := len(panel.Query("text:" + longPath))
+	// Quote the selector so POSIX paths starting with '/' are matched literally
+	// instead of parsed as /pattern/flags regular expressions.
+	pathQuery := `text:"` + longPath + `"`
+	pathMatchesBefore := len(panel.Query(pathQuery))
 	panel.Hover("id:preview-file-path")
 	app.Advance(600 * time.Millisecond)
 	waitForCondition(t, app, time.Second, func() bool {
-		return len(panel.Query("text:"+longPath)) > pathMatchesBefore
+		return len(panel.Query(pathQuery)) > pathMatchesBefore
 	}, "tooltip displaying full preview-file-path")
 	panel.HoverOut()
 
