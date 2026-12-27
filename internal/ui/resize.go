@@ -228,6 +228,48 @@ func (a *App) beginPanelRestoreGuard() {
 	}
 }
 
+// WithPanelFrameFunc overrides how trackPanelFrameEffect reads the main panel's
+// OS window frame. Headless tests use this because nsgotest overrides
+// WindowFrame with the panel's cached placement after ShowAt.
+func WithPanelFrameFunc(fn func(cx *core.Scope) core.WindowFrame) AppOption {
+	return func(a *App) {
+		a.panelFrameFn = fn
+	}
+}
+
+func (a *App) panelFrame(cx *core.Scope) core.WindowFrame {
+	if a.panelFrameFn != nil {
+		return a.panelFrameFn(cx)
+	}
+	return desktop.Frame(cx)
+}
+
+func panelAnchorBounds(x, y core.Points) core.Bounds {
+	return core.Bounds{
+		Origin: core.Point{
+			X: x,
+			Y: y - nsgoPanelGap,
+		},
+	}
+}
+
+func (a *App) setPanelAnchor(x, y core.Points) {
+	a.panelAnchorSet = true
+	a.panelAnchorX = x
+	a.panelAnchorY = y
+}
+
+func (a *App) syncPanelAnchor(x, y core.Points) {
+	if a.mainPanel == nil {
+		return
+	}
+	if a.panelAnchorSet && a.panelAnchorX == x && a.panelAnchorY == y {
+		return
+	}
+	a.setPanelAnchor(x, y)
+	_ = a.mainPanel.MoveTo(panelAnchorBounds(x, y), core.PlaceBottom, core.AlignStart)
+}
+
 func (a *App) initPanelSize(cx *core.Scope, w, h float32, prefs clip.Settings) {
 	a.panelWidth = core.NewSignal(cx, w)
 	a.panelHeight = core.NewSignal(cx, h)
@@ -238,6 +280,9 @@ func (a *App) initPanelSize(cx *core.Scope, w, h float32, prefs clip.Settings) {
 	a.panelLastPosSet = prefs.PanelMoved
 	a.panelLastX = prefs.PanelX
 	a.panelLastY = prefs.PanelY
+	a.panelAnchorSet = false
+	a.panelAnchorX = 0
+	a.panelAnchorY = 0
 	a.panelFramedByApp = prefs.PanelMoved
 	a.panelRestoring = false
 	a.stopPanelRestore = nil
@@ -278,13 +323,20 @@ func (a *App) showMainPanelAtBottomRight() {
 	showAtFrame := func(disp core.DisplayInfo) {
 		w := core.Points(a.panelWidth.GetUntracked())
 		h := core.Points(a.panelHeight.GetUntracked())
+		if !a.panelDefaultPosSet {
+			if def := computeDefaultPanelFrame(disp, w, h); def.Move {
+				a.panelDefaultX = float32(def.X)
+				a.panelDefaultY = float32(def.Y)
+				a.panelDefaultPosSet = true
+			}
+		}
 		f := computeBottomRightPanelFrame(disp, w, h)
 		// Guard frame tracking so tray placement does not overwrite the user's
 		// remembered hotkey position.
 		a.beginPanelRestoreGuard()
 		if f.Move {
-			target := core.Bounds{Origin: core.Point{X: f.X, Y: f.Y - nsgoPanelGap}}
-			_ = a.mainPanel.ShowAt(target, core.PlaceBottom, core.AlignStart)
+			a.setPanelAnchor(f.X, f.Y)
+			_ = a.mainPanel.ShowAt(panelAnchorBounds(f.X, f.Y), core.PlaceBottom, core.AlignStart)
 			a.mainPanel.SetFrame(core.WindowFrame{Width: f.Width, Height: f.Height, Move: false})
 		} else {
 			a.mainPanel.Show()
@@ -321,13 +373,10 @@ func (a *App) showMainPanelWithFrame() {
 		// Use ShowAt (plus size-only SetFrame with Move: false) so NSGo keeps
 		// panelFramed=false and runs SetWindowPos on Show, keeping Windows 11
 		// Acrylic live with zero polling or DWM hacks.
-		target := core.Bounds{
-			Origin: core.Point{
-				X: core.Points(a.panelLastX),
-				Y: core.Points(a.panelLastY) - nsgoPanelGap,
-			},
-		}
-		_ = a.mainPanel.ShowAt(target, core.PlaceBottom, core.AlignStart)
+		a.beginPanelRestoreGuard()
+		x, y := core.Points(a.panelLastX), core.Points(a.panelLastY)
+		a.setPanelAnchor(x, y)
+		_ = a.mainPanel.ShowAt(panelAnchorBounds(x, y), core.PlaceBottom, core.AlignStart)
 		a.mainPanel.SetFrame(core.WindowFrame{
 			Width:  core.Points(a.panelWidth.GetUntracked()),
 			Height: core.Points(a.panelHeight.GetUntracked()),
@@ -366,8 +415,8 @@ func (a *App) showMainPanelWithFrame() {
 			a.panelDefaultX = float32(next.X)
 			a.panelDefaultY = float32(next.Y)
 			a.panelDefaultPosSet = true
-			target := core.Bounds{Origin: core.Point{X: next.X, Y: next.Y - nsgoPanelGap}}
-			_ = a.mainPanel.ShowAt(target, core.PlaceBottom, core.AlignStart)
+			a.setPanelAnchor(next.X, next.Y)
+			_ = a.mainPanel.ShowAt(panelAnchorBounds(next.X, next.Y), core.PlaceBottom, core.AlignStart)
 			a.mainPanel.SetFrame(core.WindowFrame{Width: next.Width, Height: next.Height, Move: false})
 		}
 	})
@@ -377,7 +426,7 @@ func (a *App) trackPanelFrameEffect(cx *core.Scope) {
 	wasFrameVisible := false
 	cx.Effect(func() {
 		vis := a.mainPanel != nil && a.mainPanel.Visible()
-		f := desktop.Frame(cx)
+		f := a.panelFrame(cx)
 		if !vis {
 			wasFrameVisible = false
 			return
@@ -401,6 +450,7 @@ func (a *App) trackPanelFrameEffect(cx *core.Scope) {
 				a.panelLastX = fx
 				a.panelLastY = fy
 				a.panelLastPosSet = true
+				a.syncPanelAnchor(f.X, f.Y)
 				a.savePanelFrame(fw, fh, fx, fy, true)
 				return
 			}
@@ -420,6 +470,7 @@ func (a *App) trackPanelFrameEffect(cx *core.Scope) {
 		} else {
 			a.panelLastPosSet = false
 		}
+		a.syncPanelAnchor(f.X, f.Y)
 		if moved || isPanelSizeModified(fw, fh) {
 			a.savePanelFrame(fw, fh, fx, fy, moved)
 		} else {
@@ -506,6 +557,9 @@ func (a *App) restorePanelSize(cx *core.Scope) {
 	a.panelLastX = 0
 	a.panelLastY = 0
 	a.panelLastPosSet = false
+	a.panelAnchorSet = false
+	a.panelAnchorX = 0
+	a.panelAnchorY = 0
 	if a.mainPanel != nil {
 		a.mainPanel.SetFrame(next)
 		if next.Move {
