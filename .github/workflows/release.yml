@@ -60,6 +60,8 @@ jobs:
         include:
           - os: macos-latest
             target: macos_arm64
+          - os: macos-latest
+            target: macos_x64
           - os: windows-latest
             target: windows_x64
     steps:
@@ -92,14 +94,14 @@ jobs:
         run: nsgo build -release -target ${{ matrix.target }} -release-notes release-notes.md ./cmd/gopaste
 
       - name: Stage macOS release artifacts
-        if: matrix.target == 'macos_arm64'
+        if: startsWith(matrix.target, 'macos_')
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release-staging
           cp dist/releases/*.dmg release-staging/
           cp dist/releases/*.dmg.sha256 release-staging/
-          if [ -f dist/releases/install.sh ]; then
+          if [ "${{ matrix.target }}" = "macos_arm64" ] && [ -f dist/releases/install.sh ]; then
             cp dist/releases/install.sh release-staging/
           fi
           ls -la release-staging/
@@ -141,6 +143,11 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: release-assets-macos_arm64
+          path: release-assets
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-assets-macos_x64
           path: release-assets
 
       - uses: actions/download-artifact@v8

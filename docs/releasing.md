@@ -33,6 +33,7 @@
 | 平台 | 文件 |
 | --- | --- |
 | macOS (`macos_arm64`) | `gopaste-<ver>-macos-arm64.dmg`、`.sha256`、`install.sh` |
+| macOS (`macos_x64`) | `gopaste-<ver>-macos-x64.dmg`、`.sha256` |
 | Windows (`windows_x64`) | `gopaste-<ver>-windows-x64-setup.exe`、`.sha256`、便携版 `gopaste-<ver>-windows-x64.exe`、`.sha256`、`install.ps1` |
 
 ## 可选后续：NSGo 签名应用内自动更新
