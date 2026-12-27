@@ -4,9 +4,9 @@ import (
 	"math"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"gopaste/internal/domain/clip"
@@ -513,7 +513,6 @@ func (a *App) restorePanelSize(cx *core.Scope) {
 }
 
 func (a *App) restoreSizeButton(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	return core.Show{
 		When: func() bool {
 			sizeMod := isPanelSizeModified(a.panelWidth.Get(), a.panelHeight.Get())
@@ -521,39 +520,14 @@ func (a *App) restoreSizeButton(cx *core.Scope) core.Node {
 			return sizeMod || posMod
 		},
 		Then: func(cx *core.Scope) core.Node {
-			return ui.Tooltip{
-				Placement: core.PlaceBottom,
-				TextFunc:  func() string { return locales.RestoreSizeTooltip(cx) },
-				Trigger: base.Button{
-					TestID:    "restore-size-btn",
-					LabelFunc: func() string { return locales.RestoreSizeTooltip(cx) },
-					Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-					OnPress:   func(core.PressEvent) { a.restorePanelSize(cx) },
-					Style: core.Style{
-						Height:         core.Pt(24),
-						Padding:        core.Symmetric(0, 6),
-						CornerRadius:   6,
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifyCenter,
-						FlexShrink:     core.NoShrink,
-						Color:          colors.Muted(),
-						Hover: &core.Style{
-							Background: colors.Inset(),
-							Color:      colors.Text(),
-						},
-						Active: &core.Style{
-							Background: colors.Line(),
-							Color:      colors.Text(),
-						},
-					},
-					Children: []core.Node{
-						core.Text{
-							ContentFunc: func() string { return locales.RestoreSize(cx) },
-							MaxLines:    1,
-							Style:       ui.TypeCaption,
-						},
-					},
-				},
+			return ui.IconButton{
+				TestID:    "restore-size-btn",
+				Icon:      lucide.RotateCcwSquare,
+				Size:      26,
+				IconSize:  14,
+				LabelFunc: func() string { return locales.RestoreSizeTooltip(cx) },
+				Tooltip:   func() string { return locales.RestoreSizeTooltip(cx) },
+				OnPress:   func() { a.restorePanelSize(cx) },
 			}
 		},
 	}

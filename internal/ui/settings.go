@@ -451,6 +451,7 @@ func (a *App) formatKeyLabel(cx *core.Scope, key string) string {
 }
 
 func (a *App) settingsWindowView(cx *core.Scope) core.Node {
+	base.SetScrollbarTheme(cx, ui.ScrollbarTheme(cx))
 	colors := ui.ColorsOf(cx)
 	st := a.settings
 
