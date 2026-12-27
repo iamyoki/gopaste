@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-27
+
+### Added
+- Shared UI token definitions (`internal/ui/tokens.go`) consolidating typography (`12 / 13 / 15 / 20px`), corner radii (`4 / 8 / 12px`), and spacing (`2 / 4 / 8 / 12 / 16 / 20px`) across `internal/ui/`.
+- Dev/test-only NSGo MCP automation hooks (`internal/ui/automation.go`: `show_panel`, `hide_panel`, `open_settings`, `open_preview`, `set_filter`, and `app://state` resource; compiled as no-ops outside `-automation` and test builds).
+- `task dev-automation` shortcut in `Taskfile.yml` for launching GoPaste with `-automation` enabled, plus `PRODUCT.md` and `DESIGN.md` project design documentation.
+
+### Changed
+- Improved left-list `Image` **OCR Text** readability by removing redundant `0.72` opacity stacking on top of muted color and moving the horizontal fade mask start from `55%` to `75%`.
+- Increased metadata row vertical padding from `4pt` to `8pt` and resized trailing metadata action icon buttons (`action-save-file`, `action-reveal-file`, `action-upload-source`) from `22×22` to `16×16` so single-line metadata rows share a uniform height.
+- Standardized Settings action buttons (`settings-clear-history-btn`, `settings-sync-connect`, `settings-sync-now`, `settings-sync-disconnect`, `settings-sync-passphrase-save`) from `SizeSmall` (`24pt / 12px`) to `SizeDefault` (`28pt / 13px`) to match **Main Panel** footer actions and Settings controls.
+- Clarified the Settings Danger Zone row title (`Clear history` / `清空历史`) so it no longer repeats the action button label (`Clear All History` / `清空所有记录`).
+- Streamlined `AGENTS.md` and aligned `README.md` with `task dev-automation`, `PRODUCT.md`, and `DESIGN.md`.
+
 ## [0.3.0] - 2026-12-27
 
 ### Added
@@ -61,7 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/iamyoki/gopaste/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/iamyoki/gopaste/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/iamyoki/gopaste/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/iamyoki/gopaste/releases/tag/v0.1.0

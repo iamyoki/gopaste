@@ -1,6 +1,6 @@
 name: gopaste
 id: dev.nsgo.gopaste
-version: 0.3.0
+version: 0.3.1
 # bbolt holds an exclusive lock on gopaste.db; strict also makes nsgo dev stop
 # the previous process before starting the reloaded one.
 single_instance: strict
