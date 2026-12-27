@@ -42,7 +42,7 @@ func (a *App) copyTextDirect(cx *core.Scope, text string) {
 
 func metaValueText(colors ui.Colors, txt core.Text) core.Node {
 	txt.Selectable = core.SelectableOn
-	txt.Style = ui.TypeCaption.Merge(core.Style{
+	txt.Style = typeCaption.Merge(core.Style{
 		FlexShrink: core.Shrink(1),
 		MinWidth:   core.Pt(0),
 		TextAlign:  core.TextAlignRight,
@@ -100,8 +100,8 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 							Direction:      core.Row,
 							AlignItems:     core.AlignCenter,
 							JustifyContent: core.JustifySpaceBetween,
-							Gap:            12,
-							Padding:        core.Symmetric(6, 0),
+							Gap:            spaceMD,
+							Padding:        core.Symmetric(spaceSM, 0),
 							Borders:        core.Edges{Top: 1},
 						},
 						StyleFunc: func() core.Style {
@@ -110,7 +110,7 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 						Children: []core.Node{
 							core.Text{
 								ContentFunc: func() string { return labelFn(cx) },
-								Style:       ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}),
+								Style:       typeCaption.Merge(core.Style{FlexShrink: core.NoShrink}),
 								StyleFunc:   ui.Colored(colors.Muted),
 							},
 							core.View{
@@ -118,7 +118,7 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 									Direction:      core.Row,
 									AlignItems:     core.AlignCenter,
 									JustifyContent: core.JustifyEnd,
-									Gap:            6,
+									Gap:            spaceXS,
 									FlexGrow:       1,
 									MinWidth:       core.Pt(0),
 								},
@@ -148,8 +148,8 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 						LabelFunc: func() string { return locales.ActionSaveFile(cx) },
 						Tooltip:   func() string { return locales.ActionSaveFile(cx) },
 						Variant:   ui.IconButtonGhost,
-						Size:      22,
-						IconSize:  13,
+						Size:      16,
+						IconSize:  12,
 						OnPress:   func() { saveClipFile(actionScope, cc) },
 					}
 				}
@@ -195,8 +195,8 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 						LabelFunc: func() string { return locales.ActionRevealFile(cx) },
 						Tooltip:   func() string { return locales.ActionRevealFile(cx) },
 						Variant:   ui.IconButtonGhost,
-						Size:      22,
-						IconSize:  13,
+						Size:      16,
+						IconSize:  12,
 						OnPress:   func() { desktop.RevealFile(actionScope, revealPath, func(error) {}) },
 					}
 				}

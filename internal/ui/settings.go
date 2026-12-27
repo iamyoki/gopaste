@@ -439,12 +439,12 @@ func settingsAlignedError(colors ui.Colors, testID string, msgFn func() string) 
 		When: func() bool { return msgFn() != "" },
 		Then: func(*core.Scope) core.Node {
 			return core.View{
-				Style: core.Style{Padding: core.Symmetric(0, 12)},
+				Style: core.Style{Padding: core.Symmetric(0, spaceMD)},
 				Children: []core.Node{
 					core.Text{
 						TestID:      testID,
 						ContentFunc: msgFn,
-						Style:       core.Style{FontSize: 12},
+						Style:       typeCaption,
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
 					},
 				},
@@ -501,8 +501,8 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 		Style: core.Style{
 			MinWidth:       core.Pt(160),
 			Height:         core.Pt(30),
-			Padding:        core.Symmetric(0, 10),
-			CornerRadius:   ui.RadiusControl,
+			Padding:        core.Symmetric(0, spaceMD),
+			CornerRadius:   radiusControl,
 			BorderCurve:    core.BorderCurveContinuous,
 			BorderWidth:    1,
 			AlignItems:     core.AlignCenter,
@@ -529,7 +529,7 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 					}
 					return a.activeHotKeyLabel(cx)
 				},
-				Style: core.Style{FontSize: 12.5, FontWeight: ui.Medium},
+				Style: typeLabel,
 				StyleFunc: func() core.Style {
 					if st.hotkeyRecording.Get() {
 						return core.Style{Color: colors.Accent()}
@@ -557,12 +557,12 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 
 	children := []core.Node{
 		core.View{
-			Style: core.Style{Padding: core.Symmetric(0, 12)},
+			Style: core.Style{Padding: core.Symmetric(0, spaceMD)},
 			Children: []core.Node{
 				core.Text{
 					ContentFunc: func() string { return locales.SettingsTitle(cx) },
 					Role:        core.RoleHeader,
-					Style:       ui.TypeHeading,
+					Style:       typeHeading,
 				},
 			},
 		},
@@ -572,7 +572,7 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 				ui.FormRow{
 					TitleFunc: func() string { return locales.SettingsHotkeyLabel(cx) },
 					Control: core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceXS},
 						Children: []core.Node{
 							core.Show{
 								When: func() bool { return st.activeHotKey.Get() != defaultHotKey(cx.Env().OS()) },
@@ -655,13 +655,12 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 		TitleFunc: func() string { return locales.SettingsSectionDanger(cx) },
 		Children: []core.Node{
 			ui.FormRow{
-				TitleFunc: func() string { return locales.SettingsClearAllButton(cx) },
+				TitleFunc: func() string { return locales.SettingsClearAllLabel(cx) },
 				Control: ui.Button{
 					TestID:   "settings-clear-history-btn",
 					TextFunc: func() string { return locales.SettingsClearAllButton(cx) },
 					Icon:     lucide.Eraser,
 					Variant:  ui.ButtonDanger,
-					Size:     ui.SizeSmall,
 					OnPress:  func() { st.clearConfirmOpen.Set(true) },
 				},
 			},
@@ -669,13 +668,13 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 	}, core.View{
 		Style: core.Style{
 			AlignItems: core.AlignCenter,
-			Margin:     core.Edges{Top: 4, Bottom: 4},
+			Margin:     core.Edges{Top: spaceXS, Bottom: spaceXS},
 		},
 		Children: []core.Node{
 			core.Text{
 				TestID:      "settings-app-version",
 				ContentFunc: func() string { return locales.SettingsVersionFooter(cx, formatAppVersion(a.appInfo)) },
-				Style:       core.Style{FontSize: 12},
+				Style:       typeCaption,
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 			},
 		},
@@ -695,7 +694,7 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 				Style: core.Style{FlexGrow: 1},
 				Children: []core.Node{
 					core.View{
-						Style:    core.Style{Padding: core.All(16), Gap: 20},
+						Style:    core.Style{Padding: core.All(spaceLG), Gap: spaceXL},
 						Children: children,
 					},
 				},

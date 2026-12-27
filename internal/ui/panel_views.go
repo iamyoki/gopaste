@@ -75,8 +75,8 @@ func (a *App) kindIconToolbar(cx *core.Scope) core.Node {
 						AlignItems:     core.AlignCenter,
 						JustifyContent: core.JustifyEnd,
 						MinWidth:       core.Pct(100),
-						Gap:            2,
-						Padding:        core.Symmetric(0, 2),
+						Gap:            spaceMicro,
+						Padding:        core.Symmetric(0, spaceMicro),
 					},
 					Children: nodes,
 				}
@@ -94,10 +94,10 @@ func (a *App) searchBar(cx *core.Scope) core.Node {
 		Style: core.Style{
 			Direction:    core.Row,
 			AlignItems:   core.AlignCenter,
-			Gap:          8,
+			Gap:          spaceSM,
 			Height:       core.Pt(34),
-			Padding:      core.Symmetric(0, 10),
-			CornerRadius: ui.RadiusControl,
+			Padding:      core.Symmetric(0, spaceSM),
+			CornerRadius: radiusControl,
 			BorderCurve:  core.BorderCurveContinuous,
 			BorderWidth:  1,
 			FlexShrink:   core.NoShrink,
@@ -132,7 +132,7 @@ func (a *App) searchBar(cx *core.Scope) core.Node {
 					FlexGrow:    1,
 					MinWidth:    core.Pt(0),
 					Height:      core.Pt(32),
-					FontSize:    13.5,
+					FontSize:    typeBody.FontSize,
 					Padding:     core.All(0),
 					Background:  core.Transparent,
 					BorderWidth: core.Zero,
@@ -177,7 +177,7 @@ var ocrPreviewMask = &core.Gradient{
 	Angle: 90,
 	Stops: []core.ColorStop{
 		{Color: core.RGBA(0, 1), At: core.Pct(0)},
-		{Color: core.RGBA(0, 1), At: core.Pct(55)},
+		{Color: core.RGBA(0, 1), At: core.Pct(75)},
 		{Color: core.RGBA(0, 0), At: core.Pct(100)},
 	},
 }
@@ -261,11 +261,11 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 						note = locales.NoMatches(cx)
 					}
 					children = append(children, core.View{
-						Style: core.Style{Padding: core.Symmetric(12, 8)},
+						Style: core.Style{Padding: core.Symmetric(spaceMD, spaceSM)},
 						Children: []core.Node{
 							core.Text{
 								Content:   note,
-								Style:     ui.TypeCaption,
+								Style:     typeCaption,
 								StyleFunc: ui.Colored(colors.Muted),
 							},
 						},
@@ -333,7 +333,7 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 								Style: core.Style{
 									Direction:  core.Row,
 									AlignItems: core.AlignCenter,
-									Gap:        6,
+									Gap:        spaceXS,
 									FlexGrow:   1,
 									MinWidth:   core.Pt(0),
 								},
@@ -342,14 +342,11 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 										TestID:   fmt.Sprintf("clip-ocr-text-%d", i),
 										Content:  preview,
 										MaxLines: 2,
-										Style: core.Style{
-											FlexGrow:   1,
-											MinWidth:   core.Pt(0),
-											FontSize:   12,
-											LineHeight: 16,
-											Opacity:    core.Alpha(0.72),
-											Mask:       ocrPreviewMask,
-										},
+										Style: typeCaption.Merge(core.Style{
+											FlexGrow: 1,
+											MinWidth: core.Pt(0),
+											Mask:     ocrPreviewMask,
+										}),
 										StyleFunc: ui.Colored(colors.Muted),
 									},
 									core.Icon{
@@ -359,7 +356,6 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 											Width:      core.Pt(12),
 											Height:     core.Pt(12),
 											FlexShrink: core.NoShrink,
-											Opacity:    core.Alpha(0.72),
 										},
 										StyleFunc: ui.Colored(colors.Muted),
 									},
@@ -369,12 +365,10 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 							rowChildren = append(rowChildren, core.Text{
 								Content:  preview,
 								MaxLines: 2,
-								Style: core.Style{
-									FlexGrow:   1,
-									MinWidth:   core.Pt(0),
-									FontSize:   13,
-									LineHeight: 18,
-								},
+								Style: typeBody.Merge(core.Style{
+									FlexGrow: 1,
+									MinWidth: core.Pt(0),
+								}),
 							})
 						} else {
 							rowChildren = append(rowChildren, ui.Spacer{})
@@ -402,9 +396,9 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 								Group:        "clip-row",
 								Direction:    core.Row,
 								AlignItems:   core.AlignCenter,
-								Gap:          8,
-								Padding:      core.Symmetric(7, 8),
-								CornerRadius: ui.RadiusControl,
+								Gap:          spaceSM,
+								Padding:      core.Symmetric(spaceSM, spaceSM),
+								CornerRadius: radiusControl,
 								BorderCurve:  core.BorderCurveContinuous,
 							},
 							StyleFunc: func() core.Style {
@@ -426,9 +420,9 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 
 				return draggableScrollContent(
 					"clip-list-content",
-					8,
-					core.Edges{Right: 0, Bottom: 12, Left: 8},
-					2,
+					spaceSM,
+					core.Edges{Right: 0, Bottom: spaceMD, Left: spaceSM},
+					spaceMicro,
 					children,
 				)
 			}),
@@ -449,7 +443,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 				Style:   core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 				Children: []core.Node{
-					core.Text{Content: emptyText, Style: ui.TypeBody, StyleFunc: ui.Colored(colors.Muted)},
+					core.Text{Content: emptyText, Style: typeBody, StyleFunc: ui.Colored(colors.Muted)},
 				},
 			}
 		}
@@ -461,7 +455,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			if href == "" {
 				href = c.Text
 			}
-			bodyNode = hstack(core.Style{Gap: 6, AlignItems: core.AlignStart},
+			bodyNode = hstack(core.Style{Gap: spaceXS, AlignItems: core.AlignStart},
 				core.View{
 					Selectable: true,
 					Desktop:    core.DesktopViewProps{WindowDrag: core.WindowDragOff},
@@ -471,7 +465,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 							TestID:     "detail-link-text",
 							Content:    href,
 							Selectable: core.SelectableOn,
-							Style:      ui.TypeBody,
+							Style:      typeBody,
 							StyleFunc:  func() core.Style { return core.Style{Color: colors.Accent()} },
 						},
 					},
@@ -498,7 +492,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 						TestID:     "detail-body-text",
 						Content:    c.Text,
 						Selectable: core.SelectableOn,
-						Style:      ui.TypeBody,
+						Style:      typeBody,
 					},
 				},
 			}
@@ -532,7 +526,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 								Width:        core.Pct(100),
 								Height:       core.Pt(core.Points(h)),
 								MaxHeight:    core.Pt(detailMediaMaxHeight),
-								CornerRadius: 6,
+								CornerRadius: radiusControl,
 								FlexShrink:   core.NoShrink,
 							}
 						},
@@ -552,7 +546,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 									Width:        core.Pct(100),
 									MaxHeight:    core.Pt(detailMediaMaxHeight),
 									Height:       core.Pt(detailMediaFallbackH),
-									CornerRadius: 6,
+									CornerRadius: radiusControl,
 									FlexShrink:   core.NoShrink,
 								},
 							}
@@ -570,7 +564,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 					TestID:   "detail-media-open-preview",
 					Role:     core.RoleButton,
 					Desktop:  mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(c)),
-					Style:    core.Style{Cursor: core.CursorPointer, CornerRadius: 8, Overflow: core.Hidden},
+					Style:    core.Style{Cursor: core.CursorPointer, CornerRadius: radiusControl, Overflow: core.Hidden},
 					OnPress:  func(core.PressEvent) { a.openPreviewPanel() },
 					Children: []core.Node{previewTrigger},
 				})
@@ -586,20 +580,20 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				mediaChildren = append(mediaChildren, core.View{
 					Selectable: true,
 					Desktop:    mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(c)),
-					Style:      core.Style{Padding: core.All(12), CornerRadius: 8, BorderCurve: core.BorderCurveContinuous},
+					Style:      core.Style{Padding: core.All(spaceMD), CornerRadius: radiusControl, BorderCurve: core.BorderCurveContinuous},
 					StyleFunc:  ui.Filled(colors.Inset),
 					Children: []core.Node{
-						core.Text{Content: label, Selectable: core.SelectableOn, Style: ui.TypeCode},
+						core.Text{Content: label, Selectable: core.SelectableOn, Style: typeCode},
 					},
 				})
 			}
 			if openBtn := previewOpenActionNode(cx, c); openBtn != nil {
 				mediaChildren = append(mediaChildren, core.View{
-					Style:    core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter},
+					Style:    core.Style{Direction: core.Row, Gap: spaceSM, AlignItems: core.AlignCenter},
 					Children: []core.Node{openBtn},
 				})
 			}
-			bodyNode = vstack(core.Style{Gap: 10}, mediaChildren...)
+			bodyNode = vstack(core.Style{Gap: spaceSM}, mediaChildren...)
 		}
 
 		ocrNode := a.ocrCardNode(cx, c, ocrCardIDs{
@@ -621,9 +615,9 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 		if syncRow := a.syncMetaRowNode(cx, c); syncRow != nil {
 			metaRows = append(metaRows, syncRow)
 		}
-		metaSection := vstack(core.Style{Padding: core.Edges{Top: 4}}, metaRows...)
+		metaSection := vstack(core.Style{Padding: core.Edges{Top: spaceXS}}, metaRows...)
 		if hasFileBackedPath(c.Kind) {
-			metaSection = vstack(core.Style{Padding: core.Edges{Top: 4}},
+			metaSection = vstack(core.Style{Padding: core.Edges{Top: spaceXS}},
 				metaSection,
 				a.previewMetaCard(cx, c),
 			)
@@ -635,7 +629,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				Direction:      core.Row,
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifySpaceBetween,
-				Padding:        core.Symmetric(10, 14),
+				Padding:        core.Symmetric(spaceSM, spaceLG),
 				Borders:        core.Edges{Top: 1},
 				FlexShrink:     core.NoShrink,
 			},
@@ -653,7 +647,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 							Height:         core.Pt(28),
 							AlignItems:     core.AlignCenter,
 							JustifyContent: core.JustifyCenter,
-							CornerRadius:   8,
+							CornerRadius:   radiusControl,
 							Background:     core.Transparent,
 						},
 						StyleFunc: func() core.Style {
@@ -678,7 +672,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 						},
 					},
 				},
-				hstack(core.Style{Gap: 8},
+				hstack(core.Style{Gap: spaceSM},
 					shortcutActionButton(cx, "copy-btn", locales.Copy, false, true, a.copySelected),
 					shortcutActionButton(cx, "paste-btn", locales.Paste, true, false, a.pasteSelected),
 				),
@@ -692,9 +686,9 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				Children: []core.Node{
 					draggableScrollContent(
 						"detail-scroll-content",
-						10,
-						core.Edges{Top: 16, Right: 6, Bottom: 16, Left: 16},
-						14,
+						spaceMD,
+						core.Edges{Top: spaceLG, Right: spaceXS, Bottom: spaceLG, Left: spaceLG},
+						spaceMD,
 						[]core.Node{
 							bodyNode,
 							ocrNode,
@@ -754,10 +748,10 @@ func shortcutActionButton(
 		Style: core.Style{
 			Direction:    core.Row,
 			AlignItems:   core.AlignCenter,
-			Gap:          4,
+			Gap:          spaceXS,
 			Height:       core.Pt(28),
-			Padding:      core.Symmetric(0, 10),
-			CornerRadius: ui.RadiusControl,
+			Padding:      core.Symmetric(0, spaceMD),
+			CornerRadius: radiusControl,
 			BorderCurve:  core.BorderCurveContinuous,
 			BorderWidth:  1,
 		},
@@ -788,7 +782,7 @@ func shortcutActionButton(
 			// },
 			core.Text{
 				ContentFunc: func() string { return labelFn(cx) },
-				Style:       core.Style{FontSize: 12.5, FontWeight: ui.Medium},
+				Style:       typeLabel,
 			},
 			shortcutKeycap(cx, primary, capIcons...),
 		},
@@ -806,12 +800,12 @@ func metaRow(cx *core.Scope, key, val string, first bool) core.Node {
 			Direction:      core.Row,
 			AlignItems:     core.AlignCenter,
 			JustifyContent: core.JustifySpaceBetween,
-			Padding:        core.Symmetric(6, 0),
+			Padding:        core.Symmetric(spaceSM, 0),
 			Borders:        borders,
 		},
 		StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
 		Children: []core.Node{
-			core.Text{Content: key, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+			core.Text{Content: key, Style: typeCaption, StyleFunc: ui.Colored(colors.Muted)},
 			metaValueText(colors, core.Text{Content: val}),
 		},
 	}
@@ -828,12 +822,12 @@ func detailMediaPlaceholder(cx *core.Scope, colors ui.Colors, c clip.Clip) core.
 			Direction:      core.Row,
 			AlignItems:     core.AlignCenter,
 			JustifyContent: core.JustifyCenter,
-			Gap:            10,
+			Gap:            spaceSM,
 			Width:          core.Pct(100),
 			Height:         core.Pt(110),
-			CornerRadius:   8,
+			CornerRadius:   radiusControl,
 			BorderCurve:    core.BorderCurveContinuous,
-			Padding:        core.All(16),
+			Padding:        core.All(spaceLG),
 		},
 		StyleFunc: ui.Filled(colors.Inset),
 		Children: []core.Node{
@@ -845,7 +839,7 @@ func detailMediaPlaceholder(cx *core.Scope, colors ui.Colors, c clip.Clip) core.
 			core.Text{
 				Content:   label,
 				MaxLines:  1,
-				Style:     ui.TypeBody,
+				Style:     typeBody,
 				StyleFunc: ui.Colored(colors.Text),
 			},
 		},

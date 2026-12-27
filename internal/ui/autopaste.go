@@ -171,10 +171,10 @@ func (a *App) accessibilityBanner(cx *core.Scope) core.Node {
 						Style: core.Style{
 							Direction:    core.Row,
 							AlignItems:   core.AlignCenter,
-							Gap:          8,
-							Margin:       core.Symmetric(8, 12),
-							Padding:      core.Symmetric(8, 10),
-							CornerRadius: 8,
+							Gap:          spaceSM,
+							Margin:       core.Symmetric(spaceSM, spaceMD),
+							Padding:      core.Symmetric(spaceSM, spaceMD),
+							CornerRadius: radiusControl,
 							BorderWidth:  1,
 						},
 						StyleFunc: func() core.Style {
@@ -186,7 +186,7 @@ func (a *App) accessibilityBanner(cx *core.Scope) core.Node {
 						Children: []core.Node{
 							core.Text{
 								ContentFunc: func() string { return locales.AccessibilityDeniedBanner(cx) },
-								Style:       core.Style{FlexGrow: 1, FontSize: 12},
+								Style:       typeCaption.Merge(core.Style{FlexGrow: 1}),
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 							},
 							ui.Button{
@@ -224,10 +224,10 @@ func (a *App) accessibilityBanner(cx *core.Scope) core.Node {
 						Style: core.Style{
 							Direction:    core.Row,
 							AlignItems:   core.AlignCenter,
-							Gap:          8,
-							Margin:       core.Symmetric(8, 12),
-							Padding:      core.Symmetric(8, 10),
-							CornerRadius: 8,
+							Gap:          spaceSM,
+							Margin:       core.Symmetric(spaceSM, spaceMD),
+							Padding:      core.Symmetric(spaceSM, spaceMD),
+							CornerRadius: radiusControl,
 							BorderWidth:  1,
 						},
 						StyleFunc: func() core.Style {
@@ -239,7 +239,7 @@ func (a *App) accessibilityBanner(cx *core.Scope) core.Node {
 						Children: []core.Node{
 							core.Text{
 								ContentFunc: a.pasteError.Get,
-								Style:       core.Style{FlexGrow: 1, FontSize: 12},
+								Style:       typeCaption.Merge(core.Style{FlexGrow: 1}),
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 							},
 							ui.IconButton{

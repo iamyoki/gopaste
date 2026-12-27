@@ -74,6 +74,7 @@ settingsSectionSystem: System
 settingsLaunchAtLoginLabel: Launch at login
 settingsLaunchAtLoginDetail: ""
 settingsSectionDanger: Danger Zone
+settingsClearAllLabel: Clear history
 settingsClearAllButton: Clear All History
 settingsClearConfirmTitle: Clear all history?
 settingsClearConfirmDesc: Permanently deletes all Clips, including pinned ones. This cannot be undone.

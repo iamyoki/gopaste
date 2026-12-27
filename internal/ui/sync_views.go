@@ -133,7 +133,7 @@ func footerSyncStatusView(cx *core.Scope, st *syncController) core.Node {
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3},
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceMicro},
 				Children: []core.Node{
 					core.Text{
 						TestID: "footer-sync-status",
@@ -149,7 +149,7 @@ func footerSyncStatusView(cx *core.Scope, st *syncController) core.Node {
 							}
 							return ""
 						},
-						Style: ui.TypeCaption,
+						Style: typeCaption,
 						StyleFunc: func() core.Style {
 							if st.syncing.Get() {
 								return core.Style{Color: colors.Accent()}
@@ -234,7 +234,7 @@ func footerSyncButtonView(cx *core.Scope, st *syncController, onSync, fallbackSy
 						Height:         core.Pt(26),
 						AlignItems:     core.AlignCenter,
 						JustifyContent: core.JustifyCenter,
-						CornerRadius:   6,
+						CornerRadius:   radiusControl,
 					},
 					StyleFunc: func() core.Style {
 						if isDisabled() {
@@ -309,13 +309,12 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 					When: st.connected.Get,
 					Then: func(cx *core.Scope) core.Node {
 						return core.View{
-							Style: core.Style{Direction: core.Row, Gap: 6},
+							Style: core.Style{Direction: core.Row, Gap: spaceXS},
 							Children: []core.Node{
 								ui.Button{
 									TestID:   "settings-sync-now",
 									TextFunc: func() string { return locales.SyncNowButton(cx) },
 									Variant:  ui.ButtonOutline,
-									Size:     ui.SizeSmall,
 									Disabled: st.syncing.Get,
 									OnPress:  st.syncNow,
 								},
@@ -323,7 +322,6 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 									TestID:   "settings-sync-disconnect",
 									TextFunc: func() string { return locales.SyncDisconnectButton(cx) },
 									Variant:  ui.ButtonGhost,
-									Size:     ui.SizeSmall,
 									OnPress:  st.disconnect,
 								},
 							},
@@ -334,7 +332,6 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 							TestID:   "settings-sync-connect",
 							TextFunc: func() string { return locales.SyncConnectButton(cx) },
 							Variant:  ui.ButtonPrimary,
-							Size:     ui.SizeSmall,
 							OnPress:  st.connect,
 						}
 					},
@@ -349,7 +346,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 							TestID:          "settings-sync-repo-input",
 							Value:           st.repoNameDraft.Get,
 							PlaceholderFunc: func() string { return locales.SyncRepoNamePlaceholder(cx) },
-							Style:           core.Style{Width: core.Pt(180), Padding: core.Symmetric(6, 8)},
+							Style:           core.Style{Width: core.Pt(180), Padding: core.Symmetric(spaceXS, spaceSM)},
 							OnChange:        st.repoNameDraft.Set,
 						},
 					}
@@ -381,7 +378,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 					return ui.FormRow{
 						TitleFunc: func() string { return locales.SyncPassphraseLabel(cx) },
 						Control: core.View{
-							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceXS},
 							Children: []core.Node{
 								ui.Field{
 									TestID:          "settings-sync-passphrase",
@@ -389,14 +386,13 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 									Value:           st.passphraseDraft.Get,
 									Masked:          true,
 									PlaceholderFunc: func() string { return locales.SyncPassphrasePlaceholder(cx) },
-									Style:           core.Style{Width: core.Pt(160), Padding: core.Symmetric(6, 8)},
+									Style:           core.Style{Width: core.Pt(160), Padding: core.Symmetric(spaceXS, spaceSM)},
 									OnChange:        st.passphraseDraft.Set,
 								},
 								ui.Button{
 									TestID:   "settings-sync-passphrase-save",
 									TextFunc: func() string { return locales.SyncPassphraseSave(cx) },
 									Variant:  ui.ButtonOutline,
-									Size:     ui.SizeSmall,
 									OnPress:  st.savePassphrase,
 								},
 							},
@@ -408,12 +404,12 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 				When: func() bool { return st.passphraseSaved.Get() != "" && st.errorMsg.Get() == "" },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
-						Style: core.Style{Padding: core.Symmetric(4, 12)},
+						Style: core.Style{Padding: core.Symmetric(spaceXS, spaceMD)},
 						Children: []core.Node{
 							core.Text{
 								TestID:      "settings-sync-passphrase-status",
 								ContentFunc: st.passphraseSaved.Get,
-								Style:       core.Style{FontSize: 12},
+								Style:       typeCaption,
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Up()} },
 							},
 						},
@@ -426,12 +422,12 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 				},
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
-						Style: core.Style{Padding: core.Symmetric(4, 12)},
+						Style: core.Style{Padding: core.Symmetric(spaceXS, spaceMD)},
 						Children: []core.Node{
 							core.Text{
 								TestID:      "settings-sync-passphrase-configured",
 								ContentFunc: func() string { return locales.SyncPassphraseConfigured(cx) },
-								Style:       core.Style{FontSize: 12},
+								Style:       typeCaption,
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 							},
 						},
@@ -443,7 +439,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						TestID: "settings-sync-decrypt-banner",
-						Style:  core.Style{Padding: core.All(12), Gap: 8},
+						Style:  core.Style{Padding: core.All(spaceMD), Gap: spaceSM},
 						StyleFunc: func() core.Style {
 							return core.Style{
 								Background: colors.Down().Faded(0.10),
@@ -452,11 +448,11 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 						Children: []core.Node{
 							core.Text{
 								ContentFunc: func() string { return locales.SyncDecryptBannerTitle(cx) },
-								Style:       core.Style{FontSize: 12},
+								Style:       typeCaption,
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
 							},
 							core.View{
-								Style: core.Style{Direction: core.Row, Gap: 8},
+								Style: core.Style{Direction: core.Row, Gap: spaceSM},
 								Children: []core.Node{
 									ui.Button{
 										TestID:   "settings-sync-retry-passphrase",
@@ -482,12 +478,12 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 				When: func() bool { return st.errorMsg.Get() != "" && !st.decryptFailed.Get() },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
-						Style: core.Style{Padding: core.Symmetric(6, 12)},
+						Style: core.Style{Padding: core.Symmetric(spaceXS, spaceMD)},
 						Children: []core.Node{
 							core.Text{
 								TestID:      "settings-sync-error",
 								ContentFunc: st.errorMsg.Get,
-								Style:       core.Style{FontSize: 12},
+								Style:       typeCaption,
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
 							},
 						},
@@ -498,12 +494,12 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 				When: func() bool { return st.errorMsg.Get() == "" && st.statusMsg.Get() != "" },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
-						Style: core.Style{Padding: core.Symmetric(6, 12)},
+						Style: core.Style{Padding: core.Symmetric(spaceXS, spaceMD)},
 						Children: []core.Node{
 							core.Text{
 								TestID:      "settings-sync-message",
 								ContentFunc: st.statusMsg.Get,
-								Style:       core.Style{FontSize: 12},
+								Style:       typeCaption,
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 							},
 						},
@@ -560,7 +556,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 	}
 
 	return core.View{
-		Style:    core.Style{Gap: 20},
+		Style:    core.Style{Gap: spaceXL},
 		Children: []core.Node{section, decryptDialog, resetDialog},
 	}
 }
@@ -595,34 +591,34 @@ func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node 
 					LabelFunc: func() string { return locales.ActionUploadSource(cx) },
 					Tooltip:   func() string { return locales.ActionUploadSource(cx) },
 					Variant:   ui.IconButtonGhost,
-					Size:      22,
-					IconSize:  13,
+					Size:      16,
+					IconSize:  12,
 					Disabled:  st.uploading.Get,
 					OnPress:   func() { st.uploadClipSource(clipCopy) },
 				})
 			}
 			return core.View{
 				TestID: "detail-meta-sync",
-				Style:  core.Style{Gap: 4},
+				Style:  core.Style{Gap: spaceXS},
 				Children: []core.Node{
 					core.View{
 						Style: core.Style{
 							Direction:      core.Row,
 							AlignItems:     core.AlignCenter,
 							JustifyContent: core.JustifySpaceBetween,
-							Gap:            12,
-							Padding:        core.Symmetric(6, 0),
+							Gap:            spaceMD,
+							Padding:        core.Symmetric(spaceSM, 0),
 							Borders:        core.Edges{Top: 1},
 						},
 						StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
 						Children: []core.Node{
 							core.Text{
 								ContentFunc: func() string { return locales.MetaSync(cx) },
-								Style:       ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}),
+								Style:       typeCaption.Merge(core.Style{FlexShrink: core.NoShrink}),
 								StyleFunc:   ui.Colored(colors.Muted),
 							},
 							core.View{
-								Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: 6},
+								Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: spaceXS},
 								Children: valChildren,
 							},
 						},
@@ -633,7 +629,7 @@ func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node 
 							return core.Text{
 								TestID:      "upload-error",
 								ContentFunc: st.uploadError.Get,
-								Style:       ui.TypeCaption.Merge(core.Style{TextAlign: core.TextAlignRight}),
+								Style:       typeCaption.Merge(core.Style{TextAlign: core.TextAlignRight}),
 								StyleFunc:   ui.Colored(colors.Down),
 							}
 						},
@@ -646,7 +642,7 @@ func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node 
 							return core.Text{
 								TestID:      "upload-status",
 								ContentFunc: st.uploadStatus.Get,
-								Style:       ui.TypeCaption.Merge(core.Style{TextAlign: core.TextAlignRight}),
+								Style:       typeCaption.Merge(core.Style{TextAlign: core.TextAlignRight}),
 								StyleFunc:   ui.Colored(colors.Up),
 							}
 						},
@@ -667,7 +663,7 @@ func uploadSourceFileView(cx *core.Scope, st *syncController, c clip.Clip) core.
 		When: st.connected.Get,
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
-				Style: core.Style{Gap: 6},
+				Style: core.Style{Gap: spaceXS},
 				Children: []core.Node{
 					ui.Button{
 						TestID:   "action-upload-source",
@@ -684,7 +680,7 @@ func uploadSourceFileView(cx *core.Scope, st *syncController, c clip.Clip) core.
 							return core.Text{
 								TestID:      "upload-error",
 								ContentFunc: st.uploadError.Get,
-								Style:       core.Style{FontSize: 12},
+								Style:       typeCaption,
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
 							}
 						},
@@ -697,7 +693,7 @@ func uploadSourceFileView(cx *core.Scope, st *syncController, c clip.Clip) core.
 							return core.Text{
 								TestID:      "upload-status",
 								ContentFunc: st.uploadStatus.Get,
-								Style:       core.Style{FontSize: 12},
+								Style:       typeCaption,
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Up()} },
 							}
 						},

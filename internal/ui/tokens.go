@@ -1,0 +1,33 @@
+package ui
+
+import (
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+)
+
+// Spatial rhythm: strict 4pt base grid plus 2pt micro gap for tight icon pairs.
+const (
+	spaceMicro core.Points = 2
+	spaceXS    core.Points = 4
+	spaceSM    core.Points = 8
+	spaceMD    core.Points = 12
+	spaceLG    core.Points = 16
+	spaceXL    core.Points = 20
+)
+
+// Corner radii mapped directly to NSGo's three canonical tiers.
+const (
+	radiusChip    core.Points = ui.RadiusSmall   // 4pt: app icons, color swatches, compact badges
+	radiusControl core.Points = ui.RadiusControl // 8pt: controls, rows, thumbnails, inline cards
+	radiusCard    core.Points = ui.RadiusCard    // 12pt: prominent cards and floating surfaces
+)
+
+// Typography aliases keep GoPaste on NSGo's role scale without half-pixel steps.
+var (
+	typeHeading = ui.TypeHeading // 20/26 semibold — standalone window headings
+	typeTitle   = ui.TypeTitle   // 15/20 semibold — dialogs & group titles
+	typeBody    = ui.TypeBody    // 13/18 regular  — row previews, search, body & OCR text
+	typeLabel   = ui.TypeLabel   // 13/18 medium   — headers, buttons & hotkey recorder
+	typeCaption = ui.TypeCaption // 12/16 regular  — meta rows, notes, status & errors
+	typeCode    = ui.TypeCode    // 12/18 mono     — color values, filenames & code
+)

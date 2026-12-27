@@ -404,7 +404,7 @@ func (m *mediaThumbs) thumbnailNode(c clip.Clip, testID string, width, height co
 						Style: core.Style{
 							Width:        width,
 							Height:       height,
-							CornerRadius: 6,
+							CornerRadius: radiusControl,
 							FlexShrink:   core.NoShrink,
 						},
 					}
@@ -417,7 +417,7 @@ func (m *mediaThumbs) thumbnailNode(c clip.Clip, testID string, width, height co
 				Style: core.Style{
 					Width:        width,
 					Height:       height,
-					CornerRadius: 6,
+					CornerRadius: radiusControl,
 					FlexShrink:   core.NoShrink,
 				},
 			}
@@ -437,7 +437,7 @@ func (m *mediaThumbs) thumbnailNode(c clip.Clip, testID string, width, height co
 				Style: core.Style{
 					Width:        width,
 					Height:       height,
-					CornerRadius: 6,
+					CornerRadius: radiusControl,
 					FlexShrink:   core.NoShrink,
 				},
 			}
@@ -471,7 +471,7 @@ func mediaActionsNode(cx *core.Scope, c clip.Clip) core.Node {
 	}
 	path := c.FilePath
 	return core.View{
-		Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter},
+		Style: core.Style{Direction: core.Row, Gap: spaceSM, AlignItems: core.AlignCenter},
 		Children: []core.Node{
 			openBtn,
 			ui.Button{

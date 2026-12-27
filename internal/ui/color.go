@@ -55,9 +55,9 @@ func colorSwatchTile(cx *core.Scope, cv clip.ColorValue, width, height core.Leng
 }
 
 func colorSwatch(cx *core.Scope, cv clip.ColorValue, size core.Points, testID string) core.Node {
-	radius := core.Points(4)
+	radius := radiusChip
 	if size >= 24 {
-		radius = 6
+		radius = radiusControl
 	}
 	return colorSwatchTile(cx, cv, core.Pt(size), core.Pt(size), radius, testID)
 }
@@ -66,10 +66,10 @@ func (a *App) colorDetailNode(cx *core.Scope, c clip.Clip) core.Node {
 	colors := ui.ColorsOf(cx)
 	cv, ok := clip.ParseCSSColor(c.Text)
 	if !ok {
-		return core.Text{Content: c.Text, Selectable: core.SelectableOn, Style: ui.TypeCode}
+		return core.Text{Content: c.Text, Selectable: core.SelectableOn, Style: typeCode}
 	}
 
-	swatchInner := colorSwatchTile(cx, cv, core.Pct(100), core.Pt(88), 10, "color-swatch-preview")
+	swatchInner := colorSwatchTile(cx, cv, core.Pct(100), core.Pt(88), radiusCard, "color-swatch-preview")
 
 	type formatEntry struct {
 		label   string
@@ -98,8 +98,8 @@ func (a *App) colorDetailNode(cx *core.Scope, c clip.Clip) core.Node {
 			Style: core.Style{
 				Direction:  core.Row,
 				AlignItems: core.AlignCenter,
-				Gap:        10,
-				Padding:    core.Symmetric(8, 12),
+				Gap:        spaceSM,
+				Padding:    core.Symmetric(spaceSM, spaceMD),
 				Borders:    borders,
 			},
 			StyleFunc: func() core.Style {
@@ -108,14 +108,14 @@ func (a *App) colorDetailNode(cx *core.Scope, c clip.Clip) core.Node {
 			Children: []core.Node{
 				core.Text{
 					Content:   e.label,
-					Style:     core.Style{FontSize: 12, Width: core.Pt(44), FlexShrink: core.NoShrink},
+					Style:     typeCaption.Merge(core.Style{Width: core.Pt(44), FlexShrink: core.NoShrink}),
 					StyleFunc: ui.Colored(colors.Muted),
 				},
 				core.Text{
 					TestID:     e.valID,
 					Content:    val,
 					Selectable: core.SelectableOn,
-					Style:      ui.TypeCode.Merge(core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}),
+					Style:      typeCode.Merge(core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}),
 				},
 				ui.IconButton{
 					TestID:    e.copyID,
@@ -135,7 +135,7 @@ func (a *App) colorDetailNode(cx *core.Scope, c clip.Clip) core.Node {
 
 	formatsCard := core.View{
 		Style: core.Style{
-			CornerRadius: 10,
+			CornerRadius: radiusCard,
 			BorderCurve:  core.BorderCurveContinuous,
 			BorderWidth:  1,
 			Overflow:     core.Hidden,
@@ -149,5 +149,5 @@ func (a *App) colorDetailNode(cx *core.Scope, c clip.Clip) core.Node {
 		Children: rows,
 	}
 
-	return vstack(core.Style{Gap: 12}, swatchInner, formatsCard)
+	return vstack(core.Style{Gap: spaceMD}, swatchInner, formatsCard)
 }

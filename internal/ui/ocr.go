@@ -309,10 +309,10 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 	isExpanded := func() bool { return a.ocr.isExpanded(slot, id) }
 
 	cardStyle := core.Style{
-		Padding:      core.All(12),
-		CornerRadius: 8,
+		Padding:      core.All(spaceMD),
+		CornerRadius: radiusControl,
 		BorderCurve:  core.BorderCurveContinuous,
-		Gap:          6,
+		Gap:          spaceSM,
 		FlexShrink:   core.NoShrink,
 	}
 	hasMaxHeight := ids.maxHeight != (core.Length{})
@@ -327,12 +327,12 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 		case ocrRunning:
 			if ocrText != "" {
 				return core.View{
-					Style: core.Style{Gap: 4},
+					Style: core.Style{Gap: spaceXS},
 					Children: []core.Node{
 						core.Text{
 							TestID:    ids.status,
 							Content:   locales.OcrRecognizing(cx),
-							Style:     ui.TypeCaption,
+							Style:     typeCaption,
 							StyleFunc: ui.Colored(colors.Muted),
 						},
 						core.View{
@@ -343,7 +343,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 									TestID:     ids.text,
 									Content:    ocrText,
 									Selectable: core.SelectableOn,
-									Style:      ui.TypeBody,
+									Style:      typeBody,
 								},
 							},
 						},
@@ -353,7 +353,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 			return core.Text{
 				TestID:    ids.status,
 				Content:   locales.OcrRecognizing(cx),
-				Style:     ui.TypeCaption,
+				Style:     typeCaption,
 				StyleFunc: ui.Colored(colors.Muted),
 			}
 		case ocrError:
@@ -362,7 +362,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 				core.Text{
 					TestID:    ids.status,
 					Content:   locales.OcrErrorPrefix(cx, errMsg),
-					Style:     ui.TypeCaption,
+					Style:     typeCaption,
 					StyleFunc: ui.Colored(colors.Warn),
 				},
 			}
@@ -375,12 +375,12 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 							TestID:     ids.text,
 							Content:    ocrText,
 							Selectable: core.SelectableOn,
-							Style:      ui.TypeBody,
+							Style:      typeBody,
 						},
 					},
 				})
 			}
-			return core.View{Style: core.Style{Gap: 4}, Children: nodes}
+			return core.View{Style: core.Style{Gap: spaceXS}, Children: nodes}
 		default:
 			if ocrText != "" {
 				return core.View{
@@ -391,7 +391,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 							TestID:     ids.text,
 							Content:    ocrText,
 							Selectable: core.SelectableOn,
-							Style:      ui.TypeBody,
+							Style:      typeBody,
 						},
 					},
 				}
@@ -399,7 +399,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 			return core.Text{
 				TestID:    ids.status,
 				Content:   locales.OcrEmpty(cx),
-				Style:     ui.TypeCaption,
+				Style:     typeCaption,
 				StyleFunc: ui.Colored(colors.Muted),
 			}
 		}
@@ -424,7 +424,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifySpaceBetween,
-					Gap:            8,
+					Gap:            spaceSM,
 					FlexShrink:     core.NoShrink,
 				},
 				Children: []core.Node{
@@ -436,10 +436,10 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 						Style: core.Style{
 							Direction:    core.Row,
 							AlignItems:   core.AlignCenter,
-							Gap:          5,
+							Gap:          spaceXS,
 							Background:   core.Transparent,
-							CornerRadius: 6,
-							Padding:      core.Symmetric(2, 4),
+							CornerRadius: radiusControl,
+							Padding:      core.Symmetric(spaceMicro, spaceXS),
 						},
 						StyleFunc: func() core.Style {
 							return core.Style{
@@ -467,7 +467,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 							},
 							core.Text{
 								ContentFunc: func() string { return locales.PreviewOCRLabel(cx) },
-								Style:       core.Style{FontSize: 11, FontWeight: ui.Semibold},
+								Style:       typeCaption.Merge(core.Style{FontWeight: ui.Semibold}),
 								StyleFunc:   ui.Colored(colors.Muted),
 							},
 						},
@@ -499,7 +499,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 							})
 						}
 						return core.View{
-							Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+							Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceXS},
 							Children: actions,
 						}
 					}),

@@ -473,10 +473,10 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 					Sidebar: []core.Node{
 						core.View{
 							Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-							Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Gap: 8},
+							Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Gap: spaceSM},
 							Children: []core.Node{
 								core.View{
-									Style:    core.Style{Padding: core.Symmetric(0, 8), FlexShrink: core.NoShrink},
+									Style:    core.Style{Padding: core.Symmetric(0, spaceSM), FlexShrink: core.NoShrink},
 									Children: []core.Node{a.searchBar(cx)},
 								},
 								core.View{
@@ -489,7 +489,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 					SidebarFooter: []core.Node{
 						core.View{
 							Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-							Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, Gap: 2},
+							Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, Gap: spaceMicro},
 							Children: []core.Node{
 								core.Text{
 									TestID: "clip-count",
@@ -500,7 +500,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 										}
 										return locales.ClipCount(cx, strconv.Itoa(n))
 									},
-									Style:     ui.TypeCaption,
+									Style:     typeCaption,
 									StyleFunc: ui.Colored(colors.Muted),
 								},
 								a.footerSyncStatusNode(cx),
@@ -551,8 +551,8 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 						core.Dynamic(func(cx *core.Scope) core.Node {
 							c, ok := a.selectedClip()
 							if !ok {
-								return hstack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 8},
-									core.Text{ContentFunc: func() string { return locales.AppName(cx) }, Style: ui.TypeLabel},
+								return hstack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: spaceSM},
+									core.Text{ContentFunc: func() string { return locales.AppName(cx) }, Style: typeLabel},
 								)
 							}
 							metaText := formatRelativeTime(cx, c.UpdatedAt)
@@ -565,11 +565,11 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 									TestID:    "detail-header-meta",
 									Content:   metaText,
 									MaxLines:  1,
-									Style:     ui.TypeCaption,
+									Style:     typeCaption,
 									StyleFunc: ui.Colored(colors.Muted),
 								},
 							)
-							return hstack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 8}, headerChildren...)
+							return hstack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: spaceSM}, headerChildren...)
 						}),
 					},
 					Content: []core.Node{

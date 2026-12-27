@@ -171,7 +171,7 @@ func (ic *appIcons) iconNode(sourceID, testID string, size core.Points) core.Nod
 			Style: core.Style{
 				Width:        core.Pt(size),
 				Height:       core.Pt(size),
-				CornerRadius: 3,
+				CornerRadius: radiusChip,
 				FlexShrink:   core.NoShrink,
 			},
 		}

@@ -74,6 +74,7 @@ settingsSectionSystem: 系统
 settingsLaunchAtLoginLabel: 开机自启
 settingsLaunchAtLoginDetail: ""
 settingsSectionDanger: 危险操作
+settingsClearAllLabel: 清空历史
 settingsClearAllButton: 清空所有记录
 settingsClearConfirmTitle: 确认清空所有记录？
 settingsClearConfirmDesc: 将永久删除全部 Clip（包括已置顶），此操作无法撤销。

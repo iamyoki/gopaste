@@ -324,12 +324,12 @@ func TestListOCRPresentationAndUnifiedScanTextIcon(t *testing.T) {
 	}
 	assertIconMatchesSVG(t, ocrIcon, "clip-ocr-icon-0", lucide.ScanText(), lucide.Sparkles(), 12)
 
-	// OCR text uses MaxLines: 2, muted color, reduced opacity (~0.72), and horizontal fade-out mask.
+	// OCR text uses MaxLines: 2, muted color (without stacked opacity reduction), and horizontal fade-out mask.
 	if ocrText.MaxLines != 2 {
 		t.Fatalf("clip-ocr-text-0 MaxLines = %d, want 2", ocrText.MaxLines)
 	}
-	if math.Abs(float64(ocrText.Style.Opacity)-0.72) > 0.02 {
-		t.Fatalf("clip-ocr-text-0 Opacity = %v, want ~0.72", ocrText.Style.Opacity)
+	if math.Abs(float64(ocrText.Style.Opacity)-1.0) > 0.02 {
+		t.Fatalf("clip-ocr-text-0 Opacity = %v, want ~1.0 (contrast comes from muted color alone)", ocrText.Style.Opacity)
 	}
 	plainText := panel.Find("id:clip-row-2 >> text:plain clipboard entry")
 	if ocrText.TextStyle.Color == plainText.TextStyle.Color {
@@ -346,7 +346,7 @@ func TestListOCRPresentationAndUnifiedScanTextIcon(t *testing.T) {
 		t.Fatalf("expected left-to-right horizontal mask (Angle 90), got (%v,%v)->(%v,%v)", mask.X0, mask.Y0, mask.X1, mask.Y1)
 	}
 	if len(mask.Stops) < 3 {
-		t.Fatalf("expected at least 3 mask stops (0%%, 55%%, 100%%), got %d: %+v", len(mask.Stops), mask.Stops)
+		t.Fatalf("expected at least 3 mask stops (0%%, 75%%, 100%%), got %d: %+v", len(mask.Stops), mask.Stops)
 	}
 	firstStop := mask.Stops[0]
 	midStop := mask.Stops[1]
@@ -354,8 +354,8 @@ func TestListOCRPresentationAndUnifiedScanTextIcon(t *testing.T) {
 	if firstStop.Offset != 0 || (firstStop.Color&0xff) != 255 {
 		t.Fatalf("expected first mask stop opaque at 0, got %+v", firstStop)
 	}
-	if math.Abs(float64(midStop.Offset)-0.55) > 0.02 || (midStop.Color&0xff) != 255 {
-		t.Fatalf("expected mid mask stop opaque at ~0.55, got %+v", midStop)
+	if math.Abs(float64(midStop.Offset)-0.75) > 0.02 || (midStop.Color&0xff) != 255 {
+		t.Fatalf("expected mid mask stop opaque at ~0.75, got %+v", midStop)
 	}
 	if math.Abs(float64(lastStop.Offset)-1.0) > 0.01 || (lastStop.Color&0xff) != 0 {
 		t.Fatalf("expected last mask stop transparent at 1.0, got %+v", lastStop)

@@ -377,8 +377,8 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 			AlignItems:     core.AlignCenter,
 			JustifyContent: core.JustifySpaceBetween,
 			Height:         core.Pt(40),
-			Padding:        core.Symmetric(0, 12),
-			Gap:            8,
+			Padding:        core.Symmetric(0, spaceMD),
+			Gap:            spaceSM,
 			Borders:        core.Edges{Bottom: 1},
 			FlexShrink:     core.NoShrink,
 		},
@@ -392,10 +392,10 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 					return core.Text{
 						ContentFunc: func() string { return locales.PreviewTitle(cx) },
 						Role:        core.RoleHeader,
-						Style:       ui.TypeLabel,
+						Style:       typeLabel,
 					}
 				}
-				return hstack(core.Style{Gap: 6, FlexGrow: 1, MinWidth: core.Pt(0)},
+				return hstack(core.Style{Gap: spaceXS, FlexGrow: 1, MinWidth: core.Pt(0)},
 					core.Icon{
 						SVG:       kindIcon(key.kind)(),
 						Style:     core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: core.NoShrink},
@@ -406,13 +406,13 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 						ContentFunc: func() string { return previewHeaderTitle(cx, key.kind, key.fileName, key.url) },
 						MaxLines:    1,
 						Role:        core.RoleHeader,
-						Style:       ui.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
+						Style:       typeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
 					},
 				)
 			}),
 			core.View{
 				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-				Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
+				Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceMicro, FlexShrink: core.NoShrink},
 				Children: []core.Node{
 					ui.IconButton{
 						TestID:    "preview-minimize",
@@ -475,8 +475,8 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 				Style: core.Style{
 					FlexGrow:  1,
 					MinHeight: core.Pt(0),
-					Padding:   core.All(16),
-					Gap:       12,
+					Padding:   core.All(spaceLG),
+					Gap:       spaceMD,
 				},
 				Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
@@ -484,14 +484,14 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 						if !key.ok {
 							return core.Text{
 								ContentFunc: func() string { return locales.EmptyHistory(cx) },
-								Style:       ui.TypeBody,
+								Style:       typeBody,
 							}
 						}
 						c, ok := a.SelectedClip()
 						if !ok || c.ID != key.id {
 							return core.Text{
 								ContentFunc: func() string { return locales.EmptyHistory(cx) },
-								Style:       ui.TypeBody,
+								Style:       typeBody,
 							}
 						}
 						return a.previewContentNode(cx, c)
@@ -546,14 +546,14 @@ func (a *App) previewContentNode(cx *core.Scope, c clip.Clip) core.Node {
 			bodyText = string(c.Kind)
 		}
 		children := []core.Node{
-			core.Text{Content: bodyText, Style: ui.TypeBody},
+			core.Text{Content: bodyText, Style: typeBody},
 		}
 		if actions := mediaActionsNode(cx, c); actions != nil {
 			children = append(children, actions)
 		}
 		return core.Scroll{
 			Style:    ui.FillRest,
-			Children: []core.Node{core.View{Style: core.Style{Gap: 10}, Children: children}},
+			Children: []core.Node{core.View{Style: core.Style{Gap: spaceSM}, Children: children}},
 		}
 	}
 }
@@ -561,7 +561,7 @@ func (a *App) previewContentNode(cx *core.Scope, c clip.Clip) core.Node {
 func (a *App) previewTextNode(cx *core.Scope, c clip.Clip) core.Node {
 	text := c.Text
 	return core.View{
-		Style: ui.FillRest.Merge(core.Style{Gap: 10}),
+		Style: ui.FillRest.Merge(core.Style{Gap: spaceSM}),
 		Children: []core.Node{
 			core.Scroll{
 				Style: ui.FillRest,
@@ -570,7 +570,7 @@ func (a *App) previewTextNode(cx *core.Scope, c clip.Clip) core.Node {
 						TestID:     "preview-text",
 						Content:    text,
 						Selectable: core.SelectableOn,
-						Style:      ui.TypeBody,
+						Style:      typeBody,
 					},
 				},
 			},
@@ -602,7 +602,7 @@ func (a *App) previewLinkNode(cx *core.Scope, c clip.Clip) core.Node {
 		Style: ui.FillRest,
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Gap: 12},
+				Style: core.Style{Gap: spaceMD},
 				Children: []core.Node{
 					ui.Link{
 						TestID: "preview-link",
@@ -610,7 +610,7 @@ func (a *App) previewLinkNode(cx *core.Scope, c clip.Clip) core.Node {
 						Href:   linkURL,
 					},
 					core.View{
-						Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter},
+						Style: core.Style{Direction: core.Row, Gap: spaceSM, AlignItems: core.AlignCenter},
 						Children: []core.Node{
 							ui.Button{
 								TestID:   "preview-open-link",
@@ -666,7 +666,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 	}
 
 	zoomBar := core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceXS, FlexShrink: core.NoShrink},
 		Children: []core.Node{
 			ui.IconButton{
 				TestID:    "preview-zoom-out",
@@ -681,7 +681,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 			core.Text{
 				TestID:      "preview-zoom-level",
 				ContentFunc: func() string { return fmt.Sprintf("%d%%", a.preview.zoomPercent()) },
-				Style:       core.Style{FontSize: 12, MinWidth: core.Pt(42), TextAlign: core.TextAlignCenter},
+				Style:       typeCaption.Merge(core.Style{MinWidth: core.Pt(42), TextAlign: core.TextAlignCenter}),
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 			},
 			ui.IconButton{
@@ -853,7 +853,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 						Desktop:       core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 						Style: core.Style{
 							Position:       core.Absolute,
-							CornerRadius:   3,
+							CornerRadius:   radiusChip,
 							Borders:        core.Edges{Top: 1, Right: 1, Bottom: 1, Left: 1},
 							Padding:        core.Symmetric(0, 3),
 							JustifyContent: core.JustifyCenter,
@@ -989,7 +989,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 	viewport := core.View{
 		TestID:        "preview-image-viewport",
 		Desktop:       core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-		Style:         ui.FillRest.Merge(core.Style{CornerRadius: 8, Overflow: core.Hidden, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(8), MinHeight: core.Pt(180)}),
+		Style:         ui.FillRest.Merge(core.Style{CornerRadius: radiusControl, Overflow: core.Hidden, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(spaceSM), MinHeight: core.Pt(180)}),
 		StyleFunc: func() core.Style {
 			cur := core.CursorGrab
 			if panning.Get() {
@@ -1019,7 +1019,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 	children := []core.Node{zoomBar, viewport}
 	if openBtn := previewOpenActionNode(cx, c); openBtn != nil {
 		children = append(children, core.View{
-			Style:    core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
+			Style:    core.Style{Direction: core.Row, Gap: spaceSM, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
 			Children: []core.Node{openBtn},
 		})
 	}
@@ -1027,7 +1027,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 		children = append(children, ocrCard)
 	}
 	return core.View{
-		Style:    ui.FillRest.Merge(core.Style{Gap: 10}),
+		Style:    ui.FillRest.Merge(core.Style{Gap: spaceSM}),
 		Children: children,
 	}
 }
@@ -1059,7 +1059,7 @@ func (a *App) previewVideoNode(cx *core.Scope, c clip.Clip) core.Node {
 					Style: core.Style{
 						Width:        core.Pct(100),
 						Height:       core.Pt(240),
-						CornerRadius: 8,
+						CornerRadius: radiusControl,
 					},
 					StyleFunc: func() core.Style {
 						return core.Style{Background: colors.Inset()}
@@ -1070,7 +1070,7 @@ func (a *App) previewVideoNode(cx *core.Scope, c clip.Clip) core.Node {
 	}
 	if openBtn := previewOpenActionNode(cx, c); openBtn != nil {
 		children = append(children, core.View{
-			Style:    core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter},
+			Style:    core.Style{Direction: core.Row, Gap: spaceSM, AlignItems: core.AlignCenter},
 			Children: []core.Node{openBtn},
 		})
 	}
@@ -1079,7 +1079,7 @@ func (a *App) previewVideoNode(cx *core.Scope, c clip.Clip) core.Node {
 	}
 	return core.Scroll{
 		Style:    ui.FillRest,
-		Children: []core.Node{core.View{Style: core.Style{Gap: 12}, Children: children}},
+		Children: []core.Node{core.View{Style: core.Style{Gap: spaceMD}, Children: children}},
 	}
 }
 
@@ -1090,16 +1090,16 @@ func (a *App) previewAudioNode(cx *core.Scope, c clip.Clip) core.Node {
 		TestID:  "preview-audio-card",
 		Desktop: a.media.dragFilesProps(c),
 		Style: core.Style{
-			Padding:      core.All(14),
-			CornerRadius: 8,
-			Gap:          10,
+			Padding:      core.All(spaceLG),
+			CornerRadius: radiusControl,
+			Gap:          spaceSM,
 		},
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Inset()}
 		},
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceSM},
 				Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						playing := a.preview.audioPlaying.Get()
@@ -1126,7 +1126,7 @@ func (a *App) previewAudioNode(cx *core.Scope, c clip.Clip) core.Node {
 						ContentFunc: func() string {
 							return formatPlaybackDuration(a.preview.audioPos.Get()) + " / " + formatPlaybackDuration(a.preview.audioDur.Get())
 						},
-						Style:     core.Style{FontSize: 12},
+						Style:     typeCaption,
 						StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 					},
 				},
@@ -1147,7 +1147,7 @@ func (a *App) previewAudioNode(cx *core.Scope, c clip.Clip) core.Node {
 							}
 							return locales.PreviewAudioError(cx)
 						},
-						Style:     core.Style{FontSize: 12},
+						Style:     typeCaption,
 						StyleFunc: func() core.Style { return core.Style{Color: colors.Warn()} },
 					}
 				},
@@ -1158,7 +1158,7 @@ func (a *App) previewAudioNode(cx *core.Scope, c clip.Clip) core.Node {
 	children := []core.Node{playerCard}
 	if openBtn := previewOpenActionNode(cx, c); openBtn != nil {
 		children = append(children, core.View{
-			Style:    core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter},
+			Style:    core.Style{Direction: core.Row, Gap: spaceSM, AlignItems: core.AlignCenter},
 			Children: []core.Node{openBtn},
 		})
 	}
@@ -1167,7 +1167,7 @@ func (a *App) previewAudioNode(cx *core.Scope, c clip.Clip) core.Node {
 	}
 	return core.Scroll{
 		Style:    ui.FillRest,
-		Children: []core.Node{core.View{Style: core.Style{Gap: 12}, Children: children}},
+		Children: []core.Node{core.View{Style: core.Style{Gap: spaceMD}, Children: children}},
 	}
 }
 
@@ -1199,10 +1199,10 @@ func (a *App) previewFileNode(cx *core.Scope, c clip.Clip) core.Node {
 			TestID:  "preview-file-card",
 			Desktop: a.media.dragFilesProps(c),
 			Style: core.Style{
-				Padding:      core.All(24),
-				CornerRadius: 10,
+				Padding:      core.All(spaceLG),
+				CornerRadius: radiusCard,
 				AlignItems:   core.AlignCenter,
-				Gap:          10,
+				Gap:          spaceSM,
 			},
 			StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} },
 			Children: []core.Node{
@@ -1215,7 +1215,7 @@ func (a *App) previewFileNode(cx *core.Scope, c clip.Clip) core.Node {
 					TestID:     "preview-file-name",
 					Content:    fileLabel,
 					Selectable: core.SelectableOn,
-					Style:      ui.TypeBody,
+					Style:      typeBody,
 				},
 			},
 		},
@@ -1239,7 +1239,7 @@ func (a *App) previewFileNode(cx *core.Scope, c clip.Clip) core.Node {
 	}
 	if len(actionRowChildren) > 0 {
 		children = append(children, core.View{
-			Style:    core.Style{Direction: core.Row, Gap: 8, Wrap: core.Wrap, AlignItems: core.AlignCenter},
+			Style:    core.Style{Direction: core.Row, Gap: spaceSM, Wrap: core.Wrap, AlignItems: core.AlignCenter},
 			Children: actionRowChildren,
 		})
 	}
@@ -1248,6 +1248,6 @@ func (a *App) previewFileNode(cx *core.Scope, c clip.Clip) core.Node {
 	}
 	return core.Scroll{
 		Style:    ui.FillRest,
-		Children: []core.Node{core.View{Style: core.Style{Gap: 12}, Children: children}},
+		Children: []core.Node{core.View{Style: core.Style{Gap: spaceMD}, Children: children}},
 	}
 }
