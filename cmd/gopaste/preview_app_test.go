@@ -1236,3 +1236,138 @@ func TestPreviewLiveTextOverlayAlignsZoomPanPersistsAndCopiesSelection(t *testin
 		})
 	})
 }
+
+func TestDetailMetadataTruncationTooltipAndSelection(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	srcDir := t.TempDir()
+	longName := "very-long-quarterly-engineering-architecture-review-document-final-v2.pdf"
+	longPath := filepath.Join(srcDir, "deeply", "nested", "folder", "structure", "for", "metadata", longName)
+	if err := os.MkdirAll(filepath.Dir(longPath), 0o700); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(longPath, make([]byte, 2048), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	dataDir := t.TempDir()
+	store, err := bbolt.Open(dataDir)
+	if err != nil {
+		t.Fatalf("bbolt.Open: %v", err)
+	}
+	now := time.Now().UTC().Add(-2 * time.Minute)
+	if err := store.Save(context.Background(), clip.Clip{
+		ID:        "file-long-meta",
+		Kind:      clip.KindFile,
+		Hash:      clip.ComputeHash(clip.KindFile, []byte(longPath)),
+		FilePath:  longPath,
+		FileName:  longName,
+		FileSize:  2048,
+		Source:    "Visual Studio Code",
+		CreatedAt: now,
+		UpdatedAt: now,
+	}); err != nil {
+		_ = store.Close()
+		t.Fatalf("store.Save: %v", err)
+	}
+	_ = store.Close()
+
+	app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+
+	// Name and Path rows in preview-meta-card constrain to a single line with tail ellipsis
+	// and disable window drag on selectable text.
+	nameView := panel.Find("id:preview-file-name")
+	if nameView.MaxLines != 1 {
+		t.Fatalf("preview-file-name MaxLines = %d, want 1", nameView.MaxLines)
+	}
+	if nameView.Ellipsize != core.EllipsizeTail && nameView.Ellipsize != 0 {
+		t.Fatalf("preview-file-name Ellipsize = %v, want tail ellipsis", nameView.Ellipsize)
+	}
+	if nameView.Props.Selectable != core.SelectableOn {
+		t.Fatalf("preview-file-name Selectable = %v, want SelectableOn", nameView.Props.Selectable)
+	}
+	assertAncestorWindowDragOff(t, nameView, "preview-file-name")
+
+	pathView := panel.Find("id:preview-file-path")
+	if pathView.MaxLines != 1 {
+		t.Fatalf("preview-file-path MaxLines = %d, want 1", pathView.MaxLines)
+	}
+	if pathView.Ellipsize != core.EllipsizeTail && pathView.Ellipsize != 0 {
+		t.Fatalf("preview-file-path Ellipsize = %v, want tail ellipsis", pathView.Ellipsize)
+	}
+	if pathView.Props.Selectable != core.SelectableOn {
+		t.Fatalf("preview-file-path Selectable = %v, want SelectableOn", pathView.Props.Selectable)
+	}
+	assertAncestorWindowDragOff(t, pathView, "preview-file-path")
+
+	// Hovering preview-file-name shows a tooltip with the full untruncated name.
+	nameMatchesBefore := len(panel.Query("text:" + longName))
+	panel.Hover("id:preview-file-name")
+	app.Advance(600 * time.Millisecond)
+	waitForCondition(t, app, time.Second, func() bool {
+		return len(panel.Query("text:"+longName)) > nameMatchesBefore
+	}, "tooltip displaying full preview-file-name")
+	panel.HoverOut()
+	app.Advance(100 * time.Millisecond)
+
+	// Hovering preview-file-path shows a tooltip with the full untruncated path.
+	pathMatchesBefore := len(panel.Query("text:" + longPath))
+	panel.Hover("id:preview-file-path")
+	app.Advance(600 * time.Millisecond)
+	waitForCondition(t, app, time.Second, func() bool {
+		return len(panel.Query("text:"+longPath)) > pathMatchesBefore
+	}, "tooltip displaying full preview-file-path")
+	panel.HoverOut()
+
+	// The top inset filename card in detailPane keeps wrapping normally (MaxLines == 0).
+	foundTopCard := false
+	for _, v := range panel.Query("id:detail-scroll-content >> text:" + longName) {
+		if v.ID != nameView.ID && v.MaxLines == 0 && v.Props.Selectable == core.SelectableOn {
+			assertAncestorWindowDragOff(t, v, "detail-top-filename-card")
+			foundTopCard = true
+		}
+	}
+	if !foundTopCard {
+		t.Fatal("expected top inset filename card to keep MaxLines == 0 and SelectableOn")
+	}
+
+	// Standard metadata rows (Kind / Source / Time) disable window drag and allow selection.
+	for _, tc := range []struct {
+		name string
+		val  string
+	}{
+		{"Kind", "File"},
+		{"Source", "Visual Studio Code"},
+		{"Time", "Just now"},
+	} {
+		v := panel.Find("id:detail-scroll-content >> text:" + tc.val)
+		if v.Props.Selectable != core.SelectableOn {
+			t.Fatalf("metadata %s (%q) Selectable = %v, want SelectableOn", tc.name, tc.val, v.Props.Selectable)
+		}
+		assertAncestorWindowDragOff(t, v, "meta-"+tc.name)
+	}
+
+	t.Run("connected sync metadata row disables window drag and is selectable", func(t *testing.T) {
+		gh := newTestGitHubServer(t, "alice", "gopaste-sync")
+		syncDataDir := t.TempDir()
+		syncApp := nsgotest.StartApp(
+			t,
+			makeSyncTestApp(syncDataDir, gh, nil, ui.WithSyncSchedule(1*time.Second, 5*time.Second, 2*time.Second)),
+			desktopEnv(core.OSWindows),
+			nsgotest.Secrets(map[string]string{github.SecretTokenKey: "gho_preseeded"}),
+		)
+		simulateCopy(syncApp, "sync metadata selection check")
+		syncApp.HotKey("alt+v")
+		syncPanel := syncApp.Surface("id:main-panel")
+		waitForCondition(t, syncApp, 2*time.Second, func() bool {
+			return syncPanel.Exists("id:detail-meta-sync-value")
+		}, "connected detail-meta-sync-value")
+		syncVal := syncPanel.Find("id:detail-meta-sync-value")
+		if syncVal.Props.Selectable != core.SelectableOn {
+			t.Fatalf("detail-meta-sync-value Selectable = %v, want SelectableOn", syncVal.Props.Selectable)
+		}
+		assertAncestorWindowDragOff(t, syncVal, "detail-meta-sync-value")
+	})
+}

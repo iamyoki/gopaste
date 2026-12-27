@@ -16,10 +16,18 @@ import (
 const autoPasteDelay = 50 * time.Millisecond
 
 // WithPaster attaches the Auto-Paste adapter invoked after writing back a Clip
-// and hiding the floating panels.
+// and hiding the floating panels (or restoring focus when Always on Top is active).
 func WithPaster(p clip.Paster) AppOption {
 	return func(a *App) {
 		a.paster = p
+	}
+}
+
+// WithFocusRestorer attaches the adapter used to capture and restore the
+// previously foreground window when Auto-Paste keeps Main Panel visible.
+func WithFocusRestorer(fr clip.FocusRestorer) AppOption {
+	return func(a *App) {
+		a.focusRestorer = fr
 	}
 }
 
@@ -55,10 +63,22 @@ func (a *App) pasteClip(id string) {
 		a.refresh(false)
 		a.scheduleSync()
 	}
-	// Always yield focus to the previously foreground app before synthesizing paste.
-	a.hidePanels()
-	if a.paster == nil || a.root == nil {
-		return
+	keepVisible := a.alwaysOnTop != nil && a.alwaysOnTop.GetUntracked()
+	if keepVisible {
+		if a.paster == nil || a.root == nil {
+			return
+		}
+		// Only synthesize paste after restoring focus to the previous window so
+		// we never paste into GoPaste's own search input.
+		if a.focusRestorer == nil || !a.focusRestorer.Restore() {
+			return
+		}
+	} else {
+		// Yield focus to the previously foreground app before synthesizing paste.
+		a.hidePanels()
+		if a.paster == nil || a.root == nil {
+			return
+		}
 	}
 	paster := a.paster
 	root := a.root

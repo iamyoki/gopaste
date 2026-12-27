@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -109,10 +110,19 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 			hashData = []byte(text)
 		}
 	case KindImage:
-		if len(in.ImageData) == 0 {
-			return Clip{}, false, nil
+		if len(in.ImageData) > 0 {
+			hashData = in.ImageData
+		} else {
+			filePath = strings.TrimSpace(in.FilePath)
+			if filePath == "" {
+				return Clip{}, false, nil
+			}
+			fileName = in.FileName
+			if fileName == "" {
+				fileName = filepath.Base(filePath)
+			}
+			hashData = []byte(filePath)
 		}
-		hashData = in.ImageData
 	case KindVideo, KindAudio, KindFile:
 		filePath = strings.TrimSpace(in.FilePath)
 		if filePath == "" {
@@ -133,7 +143,7 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 	if existing, ok, err := s.store.FindByHash(ctx, hash); err != nil {
 		return Clip{}, false, err
 	} else if ok {
-		if kind == KindImage && existing.MediaPath == "" && s.media != nil {
+		if kind == KindImage && len(in.ImageData) > 0 && existing.MediaPath == "" && s.media != nil {
 			mediaPath, err := s.media.SaveMedia(hash, in.ImageData)
 			if err != nil {
 				return Clip{}, false, err
@@ -171,7 +181,7 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 	}
 
 	var mediaPath string
-	if kind == KindImage && s.media != nil {
+	if kind == KindImage && len(in.ImageData) > 0 && s.media != nil {
 		var err error
 		mediaPath, err = s.media.SaveMedia(hash, in.ImageData)
 		if err != nil {
@@ -407,18 +417,25 @@ func (s *Service) UpdateOCRResult(ctx context.Context, id string, res OCRResult)
 	return c, nil
 }
 
-// ReadImage returns the persisted image bytes for an Image Clip.
+// ReadImage returns the persisted image bytes for an Image Clip, falling back
+// to the original FilePath when no cached MediaPath is present.
 func (s *Service) ReadImage(c Clip) ([]byte, error) {
-	if s.media == nil {
-		return nil, ErrNotConfigured
-	}
 	if c.Kind != KindImage {
 		return nil, fmt.Errorf("clip: image clip required, got %q", c.Kind)
 	}
-	if c.MediaPath == "" {
-		return nil, errors.New("clip: image clip has no media path")
+	if c.MediaPath != "" {
+		if s.media == nil {
+			return nil, ErrNotConfigured
+		}
+		return s.media.ReadMedia(c.MediaPath)
 	}
-	return s.media.ReadMedia(c.MediaPath)
+	if c.FilePath != "" {
+		return os.ReadFile(c.FilePath)
+	}
+	if s.media == nil {
+		return nil, ErrNotConfigured
+	}
+	return nil, errors.New("clip: image clip has no media path")
 }
 
 // HasOCR reports whether an OCR adapter is configured on the Service.
@@ -526,6 +543,12 @@ func (s *Service) Select(ctx context.Context, id string, mode SelectMode) (Clip,
 				err = s.clipboard.WriteFiles(ctx, []string{c.FilePath})
 			}
 		case KindImage:
+			if c.FilePath != "" {
+				if info, statErr := os.Stat(c.FilePath); statErr == nil && !info.IsDir() {
+					err = s.clipboard.WriteFiles(ctx, []string{c.FilePath})
+					break
+				}
+			}
 			if c.MediaPath != "" && s.media != nil {
 				var data []byte
 				data, err = s.media.ReadMedia(c.MediaPath)

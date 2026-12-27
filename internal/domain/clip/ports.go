@@ -151,6 +151,13 @@ type Paster interface {
 	Paste(ctx context.Context) error
 }
 
+// FocusRestorer captures the previously foreground window before GoPaste takes
+// focus and restores keyboard focus to it when Auto-Paste keeps Main Panel visible.
+type FocusRestorer interface {
+	Capture()
+	Restore() bool
+}
+
 // AppIcon extracts a PNG icon for a source application identifier (executable
 // path or AUMID on Windows, bundle identifier on macOS).
 type AppIcon interface {

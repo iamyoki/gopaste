@@ -757,11 +757,28 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 				UpdatedAt: c.UpdatedAt,
 			})
 		case clip.KindImage:
-			if c.MediaPath == "" || media == nil {
-				continue
-			}
-			imgBytes, err := media.ReadMedia(c.MediaPath)
-			if err != nil {
+			var (
+				imgBytes []byte
+				readErr  error
+			)
+			if c.MediaPath != "" {
+				if media == nil {
+					continue
+				}
+				imgBytes, readErr = media.ReadMedia(c.MediaPath)
+				if readErr != nil {
+					continue
+				}
+			} else if c.FilePath != "" {
+				info, statErr := os.Stat(c.FilePath)
+				if statErr != nil || info.IsDir() || info.Size() > s.cfg.MaxAutoImageSize {
+					continue
+				}
+				imgBytes, readErr = os.ReadFile(c.FilePath)
+				if readErr != nil {
+					continue
+				}
+			} else {
 				continue
 			}
 			if int64(len(imgBytes)) > s.cfg.MaxAutoImageSize {

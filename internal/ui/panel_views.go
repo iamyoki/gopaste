@@ -454,15 +454,14 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			var previewTrigger core.Node
 			switch c.Kind {
 			case clip.KindImage:
-				if c.MediaPath != "" {
-					mediaPath := c.MediaPath
+				if imgPath := clipFilePath(c); imgPath != "" {
 					previewTrigger = core.Image{
 						TestID:     "detail-media",
-						Source:     core.ImageSource{URI: mediaPath},
+						Source:     core.ImageSource{URI: imgPath},
 						ResizeMode: core.Contain,
 						StyleFunc: func() core.Style {
 							h := detailMediaFallbackH
-							if imgW, imgH, ok := a.media.imageDims(mediaPath); ok && imgW > 0 && imgH > 0 {
+							if imgW, imgH, ok := a.media.imageDims(imgPath); ok && imgW > 0 && imgH > 0 {
 								availW := float64(a.panelWidth.Get()) - 310 - 48
 								if availW < 240 {
 									availW = 240
@@ -759,7 +758,12 @@ func metaRow(cx *core.Scope, key, val string, first bool) core.Node {
 		StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
 		Children: []core.Node{
 			core.Text{Content: key, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
-			core.Text{Content: val, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Text)},
+			selectableMetaValue(core.Text{
+				Content:    val,
+				Selectable: core.SelectableOn,
+				Style:      ui.TypeCaption.Merge(core.Style{TextAlign: core.TextAlignRight}),
+				StyleFunc:  ui.Colored(colors.Text),
+			}),
 		},
 	}
 }
