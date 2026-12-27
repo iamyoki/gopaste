@@ -146,12 +146,10 @@ type settingsState struct {
 	hotkeyDraft      *core.Signal[string]
 	hotkeyRecording  *core.Signal[bool]
 	hotkeyError      *core.Signal[string]
-	hotkeyStatus     *core.Signal[string]
 	maxItemsDraft    *core.Signal[int]
 	maxDaysDraft     *core.Signal[int]
 	clearConfirmOpen *core.Signal[bool]
 	retError         *core.Signal[string]
-	retStatus        *core.Signal[string]
 	hotKeyReg        *core.Signal[*hotKeyRegistration]
 	window           *desktop.Window
 	hotKeyScope      *core.Scope
@@ -181,12 +179,10 @@ func (a *App) initSettingsWithPrefs(cx *core.Scope, prefs clip.Settings, found b
 		hotkeyDraft:      core.NewSignal(cx, prefs.HotKey),
 		hotkeyRecording:  core.NewSignal(cx, false),
 		hotkeyError:      core.NewSignal(cx, ""),
-		hotkeyStatus:     core.NewSignal(cx, ""),
 		maxItemsDraft:    core.NewSignal(cx, prefs.MaxItems),
 		maxDaysDraft:     core.NewSignal(cx, prefs.MaxDays),
 		clearConfirmOpen: core.NewSignal(cx, false),
 		retError:         core.NewSignal(cx, ""),
-		retStatus:        core.NewSignal(cx, ""),
 		hotKeyReg:        core.NewSignalFunc[*hotKeyRegistration](cx, nil, nil),
 	}
 	a.settings = st
@@ -232,12 +228,10 @@ func (a *App) bindHotKeyEffect(cx *core.Scope) {
 				cur.HotKey = reg.key
 				if err := a.persistSettings(cur); err != nil {
 					st.hotkeyError.Set(err.Error())
-					st.hotkeyStatus.Set("")
 					return
 				}
 				st.prefs.Set(cur)
 				st.hotkeyDraft.Set(reg.key)
-				st.hotkeyStatus.Set(locales.SettingsHotkeySaved(cx, a.formatKeyLabel(cx, reg.key)))
 			}
 			st.hotkeyError.Set("")
 		case core.HotKeyTaken, core.HotKeyUnsupported:
@@ -252,7 +246,6 @@ func (a *App) bindHotKeyEffect(cx *core.Scope) {
 			} else {
 				st.hotkeyError.Set(locales.SettingsHotkeyUnsupported(cx, label))
 			}
-			st.hotkeyStatus.Set("")
 		}
 	})
 }
@@ -324,18 +317,15 @@ func (a *App) applyHotKey(cx *core.Scope, raw string) {
 	candidate.HotKey = normalized
 	if err := candidate.Validate(); err != nil {
 		st.hotkeyError.Set(locales.SettingsHotkeyInvalid(cx))
-		st.hotkeyStatus.Set("")
 		return
 	}
 	prev := st.activeHotKey.GetUntracked()
 	if normalized == prev {
 		st.hotkeyDraft.Set(normalized)
 		st.hotkeyError.Set("")
-		st.hotkeyStatus.Set(locales.SettingsHotkeySaved(cx, a.formatKeyLabel(cx, normalized)))
 		return
 	}
 	st.hotkeyError.Set("")
-	st.hotkeyStatus.Set("")
 	a.registerHotKey(normalized, true)
 }
 
@@ -351,7 +341,6 @@ func (a *App) applyRetentionValues(cx *core.Scope, maxItems, maxDays int) {
 	st := a.settings
 	if maxItems < 0 || maxDays < 0 {
 		st.retError.Set(locales.SettingsRetentionInvalid(cx))
-		st.retStatus.Set("")
 		return
 	}
 
@@ -361,14 +350,12 @@ func (a *App) applyRetentionValues(cx *core.Scope, maxItems, maxDays int) {
 	cur.RetentionConfigured = true
 	if err := cur.Validate(); err != nil {
 		st.retError.Set(locales.SettingsRetentionInvalid(cx))
-		st.retStatus.Set("")
 		return
 	}
 
 	if a.svc != nil {
 		if _, err := a.svc.UpdatePolicy(context.Background(), cur.RetentionPolicy()); err != nil {
 			st.retError.Set(err.Error())
-			st.retStatus.Set("")
 			return
 		}
 		a.refresh(false)
@@ -376,14 +363,12 @@ func (a *App) applyRetentionValues(cx *core.Scope, maxItems, maxDays int) {
 	}
 	if err := a.persistSettings(cur); err != nil {
 		st.retError.Set(err.Error())
-		st.retStatus.Set("")
 		return
 	}
 	st.prefs.Set(cur)
 	st.maxItemsDraft.Set(maxItems)
 	st.maxDaysDraft.Set(maxDays)
 	st.retError.Set("")
-	st.retStatus.Set(locales.SettingsRetentionSaved(cx))
 }
 
 func isModifierOnlyKey(key string) bool {
@@ -404,7 +389,6 @@ func (a *App) setLaunchAtLogin(cx *core.Scope, on bool) {
 	cur.LaunchAtLogin = on
 	if err := a.persistSettings(cur); err != nil {
 		st.retError.Set(err.Error())
-		st.retStatus.Set("")
 		return
 	}
 	st.prefs.Set(cur)
@@ -451,6 +435,7 @@ func (a *App) formatKeyLabel(cx *core.Scope, key string) string {
 }
 
 func (a *App) settingsWindowView(cx *core.Scope) core.Node {
+	base.SetScrollbarTheme(cx, ui.ScrollbarTheme(cx))
 	colors := ui.ColorsOf(cx)
 	st := a.settings
 
@@ -466,7 +451,6 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 			st.hotkeyRecording.Set(next)
 			if next {
 				st.hotkeyError.Set("")
-				st.hotkeyStatus.Set("")
 				recorderRef.Focus()
 			}
 		},
@@ -553,10 +537,15 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 	}
 
 	children := []core.Node{
-		core.Text{
-			ContentFunc: func() string { return locales.SettingsTitle(cx) },
-			Role:        core.RoleHeader,
-			Style:       ui.TypeHeading,
+		core.View{
+			Style: core.Style{Padding: core.Symmetric(0, 12)},
+			Children: []core.Node{
+				core.Text{
+					ContentFunc: func() string { return locales.SettingsTitle(cx) },
+					Role:        core.RoleHeader,
+					Style:       ui.TypeHeading,
+				},
+			},
 		},
 		ui.FormSection{
 			TitleFunc: func() string { return locales.SettingsSectionShortcut(cx) },
@@ -566,17 +555,25 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 					Control: core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
-							recorder,
-							ui.Button{
-								TestID:   "settings-hotkey-reset",
-								TextFunc: func() string { return locales.SettingsHotkeyReset(cx) },
-								Variant:  ui.ButtonGhost,
-								Size:     ui.SizeSmall,
-								OnPress: func() {
-									st.hotkeyRecording.Set(false)
-									a.resetHotKey(cx)
+							core.Show{
+								When: func() bool { return st.activeHotKey.Get() != defaultHotKey(cx.Env().OS()) },
+								Then: func(cx *core.Scope) core.Node {
+									return ui.IconButton{
+										TestID:    "settings-hotkey-reset",
+										Icon:      lucide.RotateCcw,
+										Size:      26,
+										IconSize:  14,
+										Variant:   ui.IconButtonGhost,
+										LabelFunc: func() string { return locales.SettingsHotkeyReset(cx) },
+										Tooltip:   func() string { return locales.SettingsHotkeyReset(cx) },
+										OnPress: func() {
+											st.hotkeyRecording.Set(false)
+											a.resetHotKey(cx)
+										},
+									}
 								},
 							},
+							recorder,
 						},
 					},
 				},
@@ -585,22 +582,16 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 		core.Show{
 			When: func() bool { return st.hotkeyError.Get() != "" },
 			Then: func(cx *core.Scope) core.Node {
-				return core.Text{
-					TestID:      "settings-hotkey-error",
-					ContentFunc: st.hotkeyError.Get,
-					Style:       core.Style{FontSize: 12},
-					StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
-				}
-			},
-		},
-		core.Show{
-			When: func() bool { return st.hotkeyError.Get() == "" && st.hotkeyStatus.Get() != "" },
-			Then: func(cx *core.Scope) core.Node {
-				return core.Text{
-					TestID:      "settings-hotkey-status",
-					ContentFunc: st.hotkeyStatus.Get,
-					Style:       core.Style{FontSize: 12},
-					StyleFunc:   func() core.Style { return core.Style{Color: colors.Up()} },
+				return core.View{
+					Style: core.Style{Padding: core.Symmetric(0, 12)},
+					Children: []core.Node{
+						core.Text{
+							TestID:      "settings-hotkey-error",
+							ContentFunc: st.hotkeyError.Get,
+							Style:       core.Style{FontSize: 12},
+							StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
+						},
+					},
 				}
 			},
 		},
@@ -636,22 +627,16 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 		core.Show{
 			When: func() bool { return st.retError.Get() != "" },
 			Then: func(cx *core.Scope) core.Node {
-				return core.Text{
-					TestID:      "settings-retention-error",
-					ContentFunc: st.retError.Get,
-					Style:       core.Style{FontSize: 12},
-					StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
-				}
-			},
-		},
-		core.Show{
-			When: func() bool { return st.retError.Get() == "" && st.retStatus.Get() != "" },
-			Then: func(cx *core.Scope) core.Node {
-				return core.Text{
-					TestID:      "settings-retention-status",
-					ContentFunc: st.retStatus.Get,
-					Style:       core.Style{FontSize: 12},
-					StyleFunc:   func() core.Style { return core.Style{Color: colors.Up()} },
+				return core.View{
+					Style: core.Style{Padding: core.Symmetric(0, 12)},
+					Children: []core.Node{
+						core.Text{
+							TestID:      "settings-retention-error",
+							ContentFunc: st.retError.Get,
+							Style:       core.Style{FontSize: 12},
+							StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
+						},
+					},
 				}
 			},
 		},
@@ -721,7 +706,7 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 				Style: core.Style{FlexGrow: 1},
 				Children: []core.Node{
 					core.View{
-						Style:    core.Style{Padding: core.All(16), Gap: 12},
+						Style:    core.Style{Padding: core.All(16), Gap: 20},
 						Children: children,
 					},
 				},

@@ -13,9 +13,32 @@ import (
 	"gopaste/internal/platform"
 )
 
+type fakeFocusRestorer struct {
+	captureCalls atomic.Int32
+	restoreCalls atomic.Int32
+	restoreOK    bool
+	onEvent      func(event string)
+}
+
+func (f *fakeFocusRestorer) Capture() {
+	f.captureCalls.Add(1)
+	if f.onEvent != nil {
+		f.onEvent("capture")
+	}
+}
+
+func (f *fakeFocusRestorer) Restore() bool {
+	f.restoreCalls.Add(1)
+	if f.onEvent != nil {
+		f.onEvent("restore")
+	}
+	return f.restoreOK
+}
+
 type fakePaster struct {
-	calls atomic.Int32
-	err   error
+	calls   atomic.Int32
+	err     error
+	onPaste func()
 }
 
 func (p *fakePaster) Paste(ctx context.Context) error {
@@ -23,6 +46,9 @@ func (p *fakePaster) Paste(ctx context.Context) error {
 		return err
 	}
 	p.calls.Add(1)
+	if p.onPaste != nil {
+		p.onPaste()
+	}
 	return p.err
 }
 
@@ -102,7 +128,8 @@ func TestCopyOnlyViaShiftEnterAndButtonNeverCallsPaster(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
 	paster := &fakePaster{}
-	app := nsgotest.StartApp(t, appWithPaster(t.TempDir(), paster), desktopEnv(core.OSWindows))
+	focus := &fakeFocusRestorer{restoreOK: true}
+	app := nsgotest.StartApp(t, appWithPasterAndFocus(t.TempDir(), paster, focus), desktopEnv(core.OSWindows))
 
 	simulateCopy(app, "copy-target")
 	overwriteSensitive := func(val string) {
@@ -174,14 +201,18 @@ func TestCopyOnlyViaShiftEnterAndButtonNeverCallsPaster(t *testing.T) {
 		t.Fatalf("copy-only with alwaysOnTop called Paster %d times, want 0", got)
 	}
 
-	// Even with alwaysOnTop enabled, Enter (Auto-Paste) hides to yield focus and invokes Paster.
+	// With alwaysOnTop enabled, Enter (Auto-Paste) keeps Main Panel visible,
+	// restores focus to the previous window, and invokes Paster.
 	overwriteSensitive("secret-5")
 	panel.Key("enter")
 	if app.Clipboard != "copy-target" {
 		t.Fatalf("with alwaysOnTop enter clipboard = %q, want copy-target", app.Clipboard)
 	}
-	if got := lastSurfaceWindowAction(panel); got != nsgotest.WindowHide {
-		t.Fatalf("with alwaysOnTop enter window action = %q, want %q", got, nsgotest.WindowHide)
+	if got := lastSurfaceWindowAction(panel); got == nsgotest.WindowHide {
+		t.Fatal("expected panel to stay visible on enter when alwaysOnTop is enabled")
+	}
+	if got := focus.restoreCalls.Load(); got != 1 {
+		t.Fatalf("with alwaysOnTop enter focus.Restore calls = %d, want 1", got)
 	}
 	app.Advance(60 * time.Millisecond)
 	app.WaitUntil(time.Second, func() bool { return paster.calls.Load() == 1 })
@@ -366,5 +397,148 @@ func TestApplyPromotesClipDoubleClickAndDetailSelectable(t *testing.T) {
 	panel = app.Surface("id:main-panel")
 	if !panel.Exists("id:clip-row-0 >> text:https://example.com/link") {
 		t.Fatal("expected double-click Apply to promote link clip to clip-row-0")
+	}
+}
+
+func TestAutoPasteAlwaysOnTopRestoresFocusAndKeepsPanelsVisible(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	var events []string
+	focus := &fakeFocusRestorer{
+		restoreOK: true,
+		onEvent: func(ev string) {
+			events = append(events, ev)
+		},
+	}
+	paster := &fakePaster{
+		onPaste: func() {
+			events = append(events, "paste")
+		},
+	}
+
+	app := nsgotest.StartApp(t, appWithPasterAndFocus(t.TempDir(), paster, focus), desktopEnv(core.OSWindows))
+
+	simulateCopy(app, "older-aot")
+	app.Advance(5 * time.Minute)
+	simulateCopy(app, "newer-aot")
+
+	// Open via hotkey: focus must be captured before taking focus.
+	app.HotKey("alt+v")
+	if got := focus.captureCalls.Load(); got != 1 {
+		t.Fatalf("captureCalls after hotkey open = %d, want 1", got)
+	}
+	panel := app.Surface("id:main-panel")
+	panel.Press("id:always-on-top-btn")
+
+	// Open Preview Panel as well to verify both panels stay visible on Apply.
+	panel.Key("down")
+	panel.Key("space")
+	preview := app.Surface("id:preview-panel")
+	if !preview.Exists("id:preview-panel") {
+		t.Fatal("expected preview panel to open")
+	}
+
+	app.Clipboard = "sentinel"
+	panel.Press("id:paste-btn")
+	if app.Clipboard != "older-aot" {
+		t.Fatalf("clipboard = %q, want older-aot", app.Clipboard)
+	}
+	if !panel.Exists("id:clip-row-0 >> text:older-aot") {
+		t.Fatal("expected older-aot promoted to clip-row-0")
+	}
+	if got := lastSurfaceWindowAction(panel); got == nsgotest.WindowHide {
+		t.Fatal("expected Main Panel to stay visible on Apply with alwaysOnTop")
+	}
+	if got := lastSurfaceWindowAction(preview); got == nsgotest.WindowHide {
+		t.Fatal("expected Preview Panel to stay visible on Apply with alwaysOnTop")
+	}
+	if got := focus.restoreCalls.Load(); got != 1 {
+		t.Fatalf("restoreCalls = %d, want 1", got)
+	}
+	if got := paster.calls.Load(); got != 0 {
+		t.Fatalf("expected Auto-Paste to wait autoPasteDelay before calling Paster, got %d", got)
+	}
+
+	app.Advance(60 * time.Millisecond)
+	app.WaitUntil(time.Second, func() bool { return paster.calls.Load() == 1 })
+
+	wantEvents := []string{"capture", "restore", "paste"}
+	if len(events) != len(wantEvents) {
+		t.Fatalf("events = %v, want %v", events, wantEvents)
+	}
+	for i := range wantEvents {
+		if events[i] != wantEvents[i] {
+			t.Fatalf("events = %v, want %v", events, wantEvents)
+		}
+	}
+
+	// Closing Main Panel and reopening from tray also captures focus.
+	app.HotKey("alt+v") // hide
+	app.ClickTray("index:0", core.MouseButtonLeft)
+	if got := focus.captureCalls.Load(); got != 2 {
+		t.Fatalf("captureCalls after tray open = %d, want 2", got)
+	}
+}
+
+func TestAutoPasteAlwaysOnTopSkipsPasteWhenFocusRestoreFails(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	focus := &fakeFocusRestorer{restoreOK: false}
+	paster := &fakePaster{}
+	app := nsgotest.StartApp(t, appWithPasterAndFocus(t.TempDir(), paster, focus), desktopEnv(core.OSWindows))
+
+	simulateCopy(app, "older-safe")
+	app.Advance(time.Second)
+	simulateCopy(app, "newer-safe")
+
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+	panel.Press("id:always-on-top-btn")
+	panel.Key("down") // select older-safe
+
+	app.Clipboard = "sentinel"
+	panel.Key("enter")
+	if app.Clipboard != "older-safe" {
+		t.Fatalf("clipboard = %q, want older-safe", app.Clipboard)
+	}
+	if !panel.Exists("id:clip-row-0 >> text:older-safe") {
+		t.Fatal("expected older-safe promoted to clip-row-0 even when restore fails")
+	}
+	if got := lastSurfaceWindowAction(panel); got == nsgotest.WindowHide {
+		t.Fatal("expected Main Panel to remain visible when focus restore fails")
+	}
+	if got := focus.restoreCalls.Load(); got != 1 {
+		t.Fatalf("restoreCalls = %d, want 1", got)
+	}
+
+	app.Advance(200 * time.Millisecond)
+	if got := paster.calls.Load(); got != 0 {
+		t.Fatalf("expected Paster NOT to be called when focus restore fails, got %d calls", got)
+	}
+}
+
+func TestAutoPasteAlwaysOnTopWithoutFocusRestorerSkipsPaste(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	paster := &fakePaster{}
+	app := nsgotest.StartApp(t, appWithPasterAndFocus(t.TempDir(), paster, nil), desktopEnv(core.OSWindows))
+
+	simulateCopy(app, "safe-copy-only")
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+	panel.Press("id:always-on-top-btn")
+
+	app.Clipboard = "sentinel"
+	panel.Press("id:paste-btn")
+	if app.Clipboard != "safe-copy-only" {
+		t.Fatalf("clipboard = %q, want safe-copy-only", app.Clipboard)
+	}
+	if got := lastSurfaceWindowAction(panel); got == nsgotest.WindowHide {
+		t.Fatal("expected Main Panel to remain visible without focus restorer")
+	}
+
+	app.Advance(200 * time.Millisecond)
+	if got := paster.calls.Load(); got != 0 {
+		t.Fatalf("expected Paster NOT to be called without focus restorer, got %d calls", got)
 	}
 }

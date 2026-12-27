@@ -137,8 +137,8 @@ uploadSucceeded: 源文件已上传至私有仓库。
 uploadTooLarge: 文件超过 10 MiB 上限，已拒绝上传。
 uploadNotConnected: 请先在设置中连接 GitHub 账号后再上传源文件。
 uploadFailed: "上传失败：{error}"
-clipCountOne: "共 1 条"
-clipCount: "共 {count} 条"
+clipCountOne: "1 条"
+clipCount: "{count} 条"
 moreActions: 更多
 toggleSidebar: 切换侧边栏
 resizeSidebar: 调整侧边栏宽度
