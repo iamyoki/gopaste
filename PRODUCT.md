@@ -40,8 +40,8 @@ GoPaste is a minimalist, local-first desktop clipboard manager for macOS and Win
   - Stack: `Go 1.27.5` + `NSGo` (`cmd/gopaste/nsgo.yaml` is the version source of truth, `single_instance: strict`; `-target web` is unsupported because `bbolt` excludes `js/wasm`).
   - macOS **Auto-Paste** requires Accessibility permission (`Privacy & Security → Accessibility`); when denied, GoPaste falls back to copy-only with a System Settings prompt.
   - Follow `GLOSSARY.md` canonical domain terms (**System Clipboard**, **Clip**, **Clip History**, **Clip Kind**, **Pinned Clip**, **Sensitive Clip**, **Auto-Paste**, **Preview Panel**, **Main Panel**, **Live Text**, **OCR Text**, **Sync Snapshot**).
-- **Runtime UI inspection (NSGo MCP)**:
-  - Native desktop app with no web DOM; inspect via `task dev-automation` + `go tool nsgo mcp ./cmd/gopaste` rather than `browser_*` or `impeccable shot`.
+- **Runtime UI inspection & verification**:
+  - Regression, layout, and state checks use `nsgotest` (`task test`). For live visual inspection of this native desktop app (no web DOM), use `task dev-automation` + `go tool nsgo mcp ./cmd/gopaste` rather than `browser_*` or `impeccable shot`.
   - Read `app://state` and use custom tools `show_panel(pin: true)`, `open_preview`, `open_settings`, and `set_filter` (works right after hot reload without waiting for the global hotkey); pass `bounds: true` to `snapshot` and an explicit visible `window` ID to `screenshot`.
   - If `cmd/gopaste/.nsgo/automation.yaml` is missing, ask before starting a new instance so `single_instance: strict` does not replace the user's running window.
   - Use `task dev-automation -- -devtools` alongside `internal/ui/*.go` when inspecting full runtime `Box` (`margin`/`border`/`padding`) and `Style` fields.
