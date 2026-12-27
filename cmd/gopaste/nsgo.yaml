@@ -42,6 +42,12 @@ windows:
   # Also release the standalone portable executable alongside the setup installer.
   portable: true
 
+apple:
+  info:
+    # Keep GoPaste as a menu-bar-only agent app on macOS so LaunchServices
+    # never shows a Dock icon (complementing nsgo.HideDock() at runtime).
+    LSUIElement: true
+
 release:
   github: iamyoki/gopaste
   tag_prefix: v
