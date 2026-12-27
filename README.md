@@ -1,0 +1,145 @@
+<p align="center">
+  <img src="cmd/gopaste/assets/Icon.png" alt="GoPaste logo" width="96" />
+</p>
+
+<h1 align="center">GoPaste</h1>
+
+<p align="center">
+  A minimalist, local-first desktop clipboard manager for macOS and Windows, built with Go and <a href="https://github.com/nsgo-dev/nsgo">NSGo</a>.
+</p>
+
+<p align="center">
+  <a href="https://github.com/iamyoki/gopaste/releases/latest">
+    <img src="https://img.shields.io/github/v/release/iamyoki/gopaste" alt="Latest release" />
+  </a>
+  <img src="https://img.shields.io/badge/Go-1.27.5-00ADD8?logo=go&logoColor=white" alt="Go 1.27.5" />
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey" alt="Platforms: macOS and Windows" />
+</p>
+
+GoPaste lives in the menu bar / system tray, captures what you copy into a fast local database, and stays out of your way until you summon it with a shortcut.
+
+## Features
+
+- **Multimodal capture** — Records `Text`, `Link`, `Color` (with swatch preview and format conversion copy), `Image`, `Video`, `Audio`, and `File` Clips into local `bbolt` storage while skipping sensitive clipboard items.
+- **Floating Main Panel** — Sidebar/detail layout with OS-extracted source app icons, fuzzy search, kind filters, scroll-edge fade, IME-friendly focus handling, 8-direction resize with persisted window geometry, and one-click `Restore window`.
+- **Auto-Paste** — Writes the selected Clip back to the System Clipboard and pastes it directly into the previously active app, falling back to copy-only when needed.
+- **Built-in Preview Panel** — Press `Space` (or click media) to zoom images, drag files out, save copies, play audio, open system Quick Look, and inspect collapsible OCR results.
+- **Offline OCR & Live Text** — Asynchronous native OCR (Apple Vision on macOS, Windows OCR on Windows) extracts searchable text from images and powers opt-in cross-line Live Text selection in the Preview Panel.
+- **Optional GitHub Sync** — Syncs a **Sync Snapshot** to your own private GitHub repository via OAuth Device Flow, with optional passphrase encryption, custom repository naming, and a `10 MiB` manual source-file upload limit.
+- **Local retention & localization** — Rolling history limit defaults to `200` Clips / `30 days` (configurable or unlimited in Settings; pinned Clips are exempt), with English and Simplified Chinese (`en`, `zh-Hans`) catalogs.
+
+## Install
+
+Download the latest build from [GitHub Releases](https://github.com/iamyoki/gopaste/releases/latest):
+
+| Platform | Artifact |
+| --- | --- |
+| macOS (Apple Silicon) | `gopaste-<version>-macos-arm64.dmg` (plus `.sha256` and `install.sh`) |
+| macOS (Intel) | `gopaste-<version>-macos-x64.dmg` (plus `.sha256`) |
+| Windows (x64) | `gopaste-<version>-windows-x64-setup.exe` or portable `gopaste-<version>-windows-x64.exe` (plus `.sha256` and `install.ps1`) |
+
+> [!NOTE]
+> GoPaste starts hidden in the menu bar / system tray (with the Dock icon hidden on macOS). On Windows, left-clicking the tray icon opens the **Main Panel** at the bottom-right corner and toggles hide on repeat clicks.
+
+> [!IMPORTANT]
+> On macOS, **Auto-Paste** requires Accessibility permission (**Privacy & Security → Accessibility**). Without it, GoPaste still copies the selected Clip and displays a prompt with a link to System Settings.
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+V` (macOS) / `Alt+V` (Windows) | Toggle **Main Panel** (configurable in Settings) |
+| `Enter` | **Auto-Paste** selected Clip |
+| `Shift+Enter` | Copy selected Clip only |
+| `Space` | Open / close **Preview Panel** (yields while typing or composing IME input) |
+| `Esc` | Dismiss dialog, close **Preview Panel**, clear search, or hide **Main Panel** |
+
+## GitHub Sync Configuration
+
+GitHub Sync uses OAuth Device Flow with an embedded public Client ID for zero-setup sign-in. To use your own GitHub OAuth App, set the runtime environment variable:
+
+```sh
+GOPASTE_GITHUB_CLIENT_ID=<your-client-id>
+```
+
+Or override it at build time:
+
+```sh
+go build -ldflags "-X main.GitHubClientID=<your-client-id>" ./cmd/gopaste
+```
+
+> [!TIP]
+> Sync is completely optional and stays hidden from the **Main Panel** footer and metadata rows while disconnected. Your repository must be private.
+
+## Development
+
+### Prerequisites
+
+- **Go `1.27.5`** or later (`nsgo` is pinned via the `tool` directive in `go.mod`).
+- **[Task](https://taskfile.dev)** (optional, wraps commands in `Taskfile.yml`).
+- macOS builds (`.app` signing and `.dmg` packaging) require macOS tools (`codesign`, `hdiutil`); Windows builds run natively on Windows `x64`.
+
+### Common Commands
+
+```sh
+# Start with hot reload
+task dev
+# or: go tool nsgo dev ./cmd/gopaste
+
+# Common DevTools / debugging flags (forwarded before ./cmd/gopaste)
+task dev -- -devtools                   # open browser DevTools (views, state, profiler, test recorder)
+task dev -- -panel                      # embed the in-app DevTools debug panel
+task dev -- -layout=bounds,grid=8       # overlay layout boxes and grid audit
+task dev -- -highlight -fps -trace      # highlight updated views, show FPS monitor, trace commits
+task dev -- -profile cpu                # capture runtime profile (cpu, heap, or trace)
+task dev -- -automation                 # enable agent UI automation over nsgo mcp
+task dev -- -lang zh-Hans               # launch with a specific locale (or pseudo locale: en-XA / ar-XB)
+
+# Check translation catalogs and vet macOS & Windows targets
+task check
+
+# Run unit and app integration tests
+task test
+
+# Build for the current platform into dist/
+task build
+```
+
+For NSGo's browser dev server flags (such as `-target web -port 8080 -host 127.0.0.1 -open=false`):
+
+> [!NOTE]
+> GoPaste currently targets macOS and Windows desktops only. Passing `-target web` fails to compile at present because `go.etcd.io/bbolt` does not support `js/wasm`. Use `-devtools` above to inspect the running desktop app in a browser instead.
+
+You can also validate a release tag against `cmd/gopaste/nsgo.yaml` and `CHANGELOG.md`:
+
+```sh
+task release-check -- -tag vX.Y.Z
+```
+
+## Architecture
+
+GoPaste follows a single-context lightweight dependency-inversion layout:
+
+```text
+cmd/
+  gopaste/           Composition root (main.go), nsgo.yaml, assets, app tests
+  releasecheck/      Release tag & changelog validator CLI
+internal/
+  domain/clip/       Pure Go core: models, rules, Service, and port interfaces
+  storage/bbolt/     Local bbolt persistence (history, tombstones, media, settings)
+  sync/github/       GitHub Device Flow OAuth and encrypted snapshot sync
+  platform/          OS-native OCR, Auto-Paste, app icons, and app name resolution
+  ui/                NSGo desktop shell plus scoped clipboard and secrets adapters
+  locales/           Translation catalogs (en.yaml, zh-Hans.yaml, catalog_gen.go)
+docs/
+  adr/               Architecture decision records
+  releasing.md       Release workflow and artifact checklist
+GLOSSARY.md          Project domain terminology
+```
+
+- `internal/domain/clip` has zero dependencies on `nsgo`, `bbolt`, or any outer adapter package.
+- `cmd/gopaste/main.go` is the sole composition root wiring concrete adapters into `clip.Service` and `internal/ui`.
+- Outer packages do not import each other (except `internal/ui` → `internal/locales` for copy).
+
+> [!NOTE]
+> See [`GLOSSARY.md`](GLOSSARY.md) for domain terms and [`docs/adr/`](docs/adr/) for key architecture decisions.
