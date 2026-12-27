@@ -65,6 +65,7 @@ type App struct {
 	appInfo          core.AppInfo
 	clipboard      *ScopeClipboard
 	paster         clip.Paster
+	focusRestorer  clip.FocusRestorer
 	ocrAdapter     clip.OCR
 	appIconAdapter clip.AppIcon
 	sourceNameFn   func(sourceID, fallback string) string
@@ -260,6 +261,9 @@ func (a *App) toggleMainPanelFromTray() {
 func (a *App) showAndFocusSearch() {
 	if a.mainPanel == nil {
 		return
+	}
+	if a.focusRestorer != nil {
+		a.focusRestorer.Capture()
 	}
 	a.showMainPanelWithFrame()
 	a.mainPanel.Focus()
