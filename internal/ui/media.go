@@ -272,12 +272,13 @@ func (m *mediaThumbs) fileSizeKnown(path string, known int64) (int64, bool) {
 	return 0, false
 }
 
-// isPathMissingUntracked checks cached existence without subscribing signals,
-// safe inside non-reactive event callbacks like DragFiles.
-func (m *mediaThumbs) isPathMissingUntracked(path string) bool {
+// isPathMissing checks cached existence and subscribes to stat completions so
+// reactive props such as DesktopViewProps.DragFiles clear when a file vanishes.
+func (m *mediaThumbs) isPathMissing(path string) bool {
 	if m == nil || path == "" {
 		return true
 	}
+	_ = m.version.Get()
 	if m.missing[path] {
 		return true
 	}
@@ -312,7 +313,7 @@ func (m *mediaThumbs) dragFilesProps(c clip.Clip) core.DesktopViewProps {
 	}
 	return core.DesktopViewProps{
 		DragFiles: func() []string {
-			if m != nil && m.isPathMissingUntracked(path) {
+			if m != nil && m.isPathMissing(path) {
 				return nil
 			}
 			return []string{path}

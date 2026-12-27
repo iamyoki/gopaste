@@ -3,12 +3,15 @@ package main
 import (
 	"context"
 	"errors"
+	"math"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -247,4 +250,136 @@ func TestAsyncOCRNonBlockingSearchDetailPreviewCopyRerecognizeAndPersist(t *test
 			t.Fatalf("persisted detail-ocr-text = %q, want %q", got, finalOCR)
 		}
 	})
+}
+
+func assertIconMatchesSVG(t *testing.T, view *nsgotest.View, name string, wantSVG, notSVG *core.SVG, size core.Points) {
+	t.Helper()
+	wantApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.Icon{
+			TestID: "probe-icon",
+			SVG:    wantSVG,
+			Style:  core.Style{Width: core.Pt(size), Height: core.Pt(size)},
+		}
+	}, desktopEnv(core.OSWindows))
+	notApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.Icon{
+			TestID: "probe-icon",
+			SVG:    notSVG,
+			Style:  core.Style{Width: core.Pt(size), Height: core.Pt(size)},
+		}
+	}, desktopEnv(core.OSWindows))
+	wantView := wantApp.Find("id:probe-icon")
+	notView := notApp.Find("id:probe-icon")
+	if len(view.Ops) == 0 {
+		t.Fatalf("%s has no drawing ops", name)
+	}
+	if len(view.Ops) != len(wantView.Ops) {
+		t.Fatalf("%s ops count = %d, want %d (ScanText)", name, len(view.Ops), len(wantView.Ops))
+	}
+	if len(view.Ops) == len(notView.Ops) && reflect.DeepEqual(view.Ops, notView.Ops) {
+		t.Fatalf("%s rendered Sparkles instead of ScanText", name)
+	}
+}
+
+func TestListOCRPresentationAndUnifiedScanTextIcon(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	fake := newGatedOCR()
+	app := nsgotest.StartApp(t, appWithOCR(t.TempDir(), fake), desktopEnv(core.OSWindows))
+
+	// Plain text clip (row 2 after captures)
+	simulateCopy(app, "plain clipboard entry")
+	app.Advance(time.Second)
+
+	// Image clip without OCR text (row 1 after captures)
+	imgNoOCR := makeTestPNG(t, 10, 20, 30)
+	simulateImageCopy(app, imgNoOCR)
+	waitForOCRStart(t, fake.started, 1)
+	fake.release <- ocrCallResult{text: ""}
+
+	app.Advance(time.Second)
+
+	// Image clip with OCR text (row 0)
+	imgWithOCR := makeTestPNG(t, 40, 120, 200)
+	simulateImageCopy(app, imgWithOCR)
+	waitForOCRStart(t, fake.started, 2)
+	const ocrSample = "Recognized receipt line one with extra words for horizontal fade"
+	fake.release <- ocrCallResult{text: ocrSample}
+
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+
+	waitForSurfaceCondition(t, app, "list row 0 displays OCR text", func() bool {
+		return panel.Exists("id:clip-ocr-text-0") && panel.Find("id:clip-ocr-text-0").Text == ocrSample
+	})
+
+	// Left list OCR icon sits to the left of the OCR text and uses ScanText.
+	if !panel.Exists("id:clip-ocr-icon-0") {
+		t.Fatal("expected clip-ocr-icon-0 beside OCR text in left list")
+	}
+	ocrIcon := panel.Find("id:clip-ocr-icon-0")
+	ocrText := panel.Find("id:clip-ocr-text-0")
+	if ocrIcon.Frame.Origin.X >= ocrText.Frame.Origin.X {
+		t.Fatalf("expected clip-ocr-icon-0 (x=%v) to the left of clip-ocr-text-0 (x=%v)", ocrIcon.Frame.Origin.X, ocrText.Frame.Origin.X)
+	}
+	assertIconMatchesSVG(t, ocrIcon, "clip-ocr-icon-0", lucide.ScanText(), lucide.Sparkles(), 12)
+
+	// OCR text uses MaxLines: 2, muted color, reduced opacity (~0.72), and horizontal fade-out mask.
+	if ocrText.MaxLines != 2 {
+		t.Fatalf("clip-ocr-text-0 MaxLines = %d, want 2", ocrText.MaxLines)
+	}
+	if math.Abs(float64(ocrText.Style.Opacity)-0.72) > 0.02 {
+		t.Fatalf("clip-ocr-text-0 Opacity = %v, want ~0.72", ocrText.Style.Opacity)
+	}
+	plainText := panel.Find("id:clip-row-2 >> text:plain clipboard entry")
+	if ocrText.TextStyle.Color == plainText.TextStyle.Color {
+		t.Fatalf("expected OCR text color (%v) to be muted and distinct from plain text color (%v)", ocrText.TextStyle.Color, plainText.TextStyle.Color)
+	}
+	if ocrText.Style.Effects == nil || ocrText.Style.Effects.Mask == nil {
+		t.Fatal("expected clip-ocr-text-0 to have a horizontal fade gradient mask")
+	}
+	mask := ocrText.Style.Effects.Mask
+	if mask.Kind != core.GradientLinear {
+		t.Fatalf("OCR mask Kind = %v, want GradientLinear", mask.Kind)
+	}
+	if !(mask.X0 < mask.X1 && math.Abs(float64(mask.Y0-mask.Y1)) < 0.01) {
+		t.Fatalf("expected left-to-right horizontal mask (Angle 90), got (%v,%v)->(%v,%v)", mask.X0, mask.Y0, mask.X1, mask.Y1)
+	}
+	if len(mask.Stops) < 3 {
+		t.Fatalf("expected at least 3 mask stops (0%%, 55%%, 100%%), got %d: %+v", len(mask.Stops), mask.Stops)
+	}
+	firstStop := mask.Stops[0]
+	midStop := mask.Stops[1]
+	lastStop := mask.Stops[len(mask.Stops)-1]
+	if firstStop.Offset != 0 || (firstStop.Color&0xff) != 255 {
+		t.Fatalf("expected first mask stop opaque at 0, got %+v", firstStop)
+	}
+	if math.Abs(float64(midStop.Offset)-0.55) > 0.02 || (midStop.Color&0xff) != 255 {
+		t.Fatalf("expected mid mask stop opaque at ~0.55, got %+v", midStop)
+	}
+	if math.Abs(float64(lastStop.Offset)-1.0) > 0.01 || (lastStop.Color&0xff) != 0 {
+		t.Fatalf("expected last mask stop transparent at 1.0, got %+v", lastStop)
+	}
+
+	// Image clip without OCR text has no OCR icon/text.
+	if panel.Exists("id:clip-ocr-icon-1") || panel.Exists("id:clip-ocr-text-1") {
+		t.Fatal("did not expect OCR icon/text on image clip without OCR text")
+	}
+	// Plain text clip has no OCR icon/text.
+	if panel.Exists("id:clip-ocr-icon-2") || panel.Exists("id:clip-ocr-text-2") {
+		t.Fatal("did not expect OCR icon/text on plain text clip")
+	}
+
+	// Unified right-side OCR card header icon uses ScanText in both Main Panel and Preview Panel.
+	if !panel.Exists("id:detail-ocr-icon") {
+		t.Fatal("expected detail-ocr-icon in Main Panel OCR card header")
+	}
+	assertIconMatchesSVG(t, panel.Find("id:detail-ocr-icon"), "detail-ocr-icon", lucide.ScanText(), lucide.Sparkles(), 13)
+
+	panel.Key("space")
+	preview := app.Surface("id:preview-panel")
+	if !preview.Exists("id:preview-ocr-card-icon") {
+		t.Fatal("expected preview-ocr-card-icon in Preview Panel OCR card header")
+	}
+	assertIconMatchesSVG(t, preview.Find("id:preview-ocr-card-icon"), "preview-ocr-card-icon", lucide.ScanText(), lucide.Sparkles(), 13)
 }

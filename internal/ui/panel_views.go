@@ -172,6 +172,16 @@ const (
 	detailMediaFallbackH = 280.0
 )
 
+var ocrPreviewMask = &core.Gradient{
+	Kind:  core.GradientLinear,
+	Angle: 90,
+	Stops: []core.ColorStop{
+		{Color: core.RGBA(0, 1), At: core.Pct(0)},
+		{Color: core.RGBA(0, 1), At: core.Pct(55)},
+		{Color: core.RGBA(0, 0), At: core.Pct(100)},
+	},
+}
+
 func listScrollMask(fadeTop, fadeBottom bool, viewportH float64) *core.Gradient {
 	if !fadeTop && !fadeBottom {
 		return nil
@@ -317,7 +327,45 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 								return nil
 							}))
 						}
-						if preview != "" {
+						if c.Kind == clip.KindImage && preview != "" {
+							rowChildren = append(rowChildren, core.View{
+								TestID: fmt.Sprintf("clip-ocr-%d", i),
+								Style: core.Style{
+									Direction:  core.Row,
+									AlignItems: core.AlignCenter,
+									Gap:        4,
+									FlexGrow:   1,
+									MinWidth:   core.Pt(0),
+								},
+								Children: []core.Node{
+									core.Icon{
+										TestID: fmt.Sprintf("clip-ocr-icon-%d", i),
+										SVG:    lucide.ScanText(),
+										Style: core.Style{
+											Width:      core.Pt(12),
+											Height:     core.Pt(12),
+											FlexShrink: core.NoShrink,
+											Opacity:    core.Alpha(0.72),
+										},
+										StyleFunc: ui.Colored(colors.Muted),
+									},
+									core.Text{
+										TestID:   fmt.Sprintf("clip-ocr-text-%d", i),
+										Content:  preview,
+										MaxLines: 2,
+										Style: core.Style{
+											FlexGrow:   1,
+											MinWidth:   core.Pt(0),
+											FontSize:   12,
+											LineHeight: 16,
+											Opacity:    core.Alpha(0.72),
+											Mask:       ocrPreviewMask,
+										},
+										StyleFunc: ui.Colored(colors.Muted),
+									},
+								},
+							})
+						} else if preview != "" {
 							rowChildren = append(rowChildren, core.Text{
 								Content:  preview,
 								MaxLines: 2,
@@ -333,12 +381,16 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 						}
 						rowChildren = append(rowChildren, pinWrap)
 
+						rowDesktop := core.DesktopViewProps{WindowDrag: core.WindowDragOff}
+						if c.Kind == clip.KindImage || isFileLikeKind(c.Kind) {
+							rowDesktop = mergeDragProps(rowDesktop, a.media.dragFilesProps(c))
+						}
 						row := core.View{
 							TestID:   fmt.Sprintf("clip-row-%d", i),
 							Role:     core.RoleButton,
 							Label:    preview,
 							Selected: func() bool { return a.selectedID.Get() == id },
-							Desktop:  core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+							Desktop:  rowDesktop,
 							OnPress: func(ev core.PressEvent) {
 								a.selectedID.Set(id)
 								a.blurSearchToPanel()
