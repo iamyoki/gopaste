@@ -333,22 +333,11 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 								Style: core.Style{
 									Direction:  core.Row,
 									AlignItems: core.AlignCenter,
-									Gap:        4,
+									Gap:        6,
 									FlexGrow:   1,
 									MinWidth:   core.Pt(0),
 								},
 								Children: []core.Node{
-									core.Icon{
-										TestID: fmt.Sprintf("clip-ocr-icon-%d", i),
-										SVG:    lucide.ScanText(),
-										Style: core.Style{
-											Width:      core.Pt(12),
-											Height:     core.Pt(12),
-											FlexShrink: core.NoShrink,
-											Opacity:    core.Alpha(0.72),
-										},
-										StyleFunc: ui.Colored(colors.Muted),
-									},
 									core.Text{
 										TestID:   fmt.Sprintf("clip-ocr-text-%d", i),
 										Content:  preview,
@@ -360,6 +349,17 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 											LineHeight: 16,
 											Opacity:    core.Alpha(0.72),
 											Mask:       ocrPreviewMask,
+										},
+										StyleFunc: ui.Colored(colors.Muted),
+									},
+									core.Icon{
+										TestID: fmt.Sprintf("clip-ocr-icon-%d", i),
+										SVG:    lucide.ScanText(),
+										Style: core.Style{
+											Width:      core.Pt(12),
+											Height:     core.Pt(12),
+											FlexShrink: core.NoShrink,
+											Opacity:    core.Alpha(0.72),
 										},
 										StyleFunc: ui.Colored(colors.Muted),
 									},
@@ -382,7 +382,7 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 						rowChildren = append(rowChildren, pinWrap)
 
 						rowDesktop := core.DesktopViewProps{WindowDrag: core.WindowDragOff}
-						if c.Kind == clip.KindImage || isFileLikeKind(c.Kind) {
+						if hasFileBackedPath(c.Kind) {
 							rowDesktop = mergeDragProps(rowDesktop, a.media.dragFilesProps(c))
 						}
 						row := core.View{
@@ -622,7 +622,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			metaRows = append(metaRows, syncRow)
 		}
 		metaSection := vstack(core.Style{Padding: core.Edges{Top: 4}}, metaRows...)
-		if c.Kind == clip.KindImage || isFileLikeKind(c.Kind) {
+		if hasFileBackedPath(c.Kind) {
 			metaSection = vstack(core.Style{Padding: core.Edges{Top: 4}},
 				metaSection,
 				a.previewMetaCard(cx, c),
@@ -812,12 +812,7 @@ func metaRow(cx *core.Scope, key, val string, first bool) core.Node {
 		StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
 		Children: []core.Node{
 			core.Text{Content: key, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
-			selectableMetaValue(core.Text{
-				Content:    val,
-				Selectable: core.SelectableOn,
-				Style:      ui.TypeCaption.Merge(core.Style{TextAlign: core.TextAlignRight}),
-				StyleFunc:  ui.Colored(colors.Text),
-			}),
+			metaValueText(colors, core.Text{Content: val}),
 		},
 	}
 }

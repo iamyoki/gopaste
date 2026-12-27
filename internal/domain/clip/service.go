@@ -420,22 +420,7 @@ func (s *Service) UpdateOCRResult(ctx context.Context, id string, res OCRResult)
 // ReadImage returns the persisted image bytes for an Image Clip, falling back
 // to the original FilePath when no cached MediaPath is present.
 func (s *Service) ReadImage(c Clip) ([]byte, error) {
-	if c.Kind != KindImage {
-		return nil, fmt.Errorf("clip: image clip required, got %q", c.Kind)
-	}
-	if c.MediaPath != "" {
-		if s.media == nil {
-			return nil, ErrNotConfigured
-		}
-		return s.media.ReadMedia(c.MediaPath)
-	}
-	if c.FilePath != "" {
-		return os.ReadFile(c.FilePath)
-	}
-	if s.media == nil {
-		return nil, ErrNotConfigured
-	}
-	return nil, errors.New("clip: image clip has no media path")
+	return ReadImageBytes(c, s.media, 0)
 }
 
 // HasOCR reports whether an OCR adapter is configured on the Service.

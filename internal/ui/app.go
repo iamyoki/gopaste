@@ -107,23 +107,15 @@ type App struct {
 	panelWidth         *core.Signal[float32]
 	panelHeight        *core.Signal[float32]
 	panelMoved         *core.Signal[bool]
-	panelDefaultPosSet bool
-	panelDefaultX      float32
-	panelDefaultY      float32
-	panelLastPosSet    bool
-	panelLastX         float32
-	panelLastY         float32
-	panelAnchorSet     bool
-	panelAnchorX       core.Points
-	panelAnchorY       core.Points
-	panelFrameFn       func(*core.Scope) core.WindowFrame
-	panelFramedByApp   bool
+	panelDefaultPos   optionalPoint
+	panelLastPos      optionalPoint
+	panelAnchorPos    optionalPoint
+	panelTrayPos      optionalPoint
+	panelFrameFn      func(*core.Scope) core.WindowFrame
+	panelFramedByApp  bool
 	panelRestoring    bool
 	stopPanelRestore  func() bool
 	stopFocusCapture  func() bool
-	panelTrayOpened   bool
-	panelTrayX        float32
-	panelTrayY        float32
 	panelBlurHiddenAt int64
 
 	mainPanel    *desktop.Window

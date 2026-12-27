@@ -605,17 +605,20 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 		panel := app.Surface("id:main-panel")
 
 		// Initial placement at canonical default, then user drag.
+		// Live dragging must NEVER emit WindowSetAnchor (MoveTo moves a visible window
+		// immediately and fights the OS drag loop, causing flicker).
 		setFrame(core.WindowFrame{X: defX, Y: defY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
 		app.Settle()
 		setFrame(core.WindowFrame{X: dragX, Y: dragY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
 		app.Settle()
 
-		anchorReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetAnchor)
-		if !ok || anchorReq.AnchorBounds.Origin.X != dragX || anchorReq.AnchorBounds.Origin.Y != dragY-6 || anchorReq.Placement == 0 || anchorReq.Align != core.AlignStart {
-			t.Fatalf("expected MoveTo anchor (%v, %v, PlaceBottom, AlignStart), got %+v (ok=%v)", dragX, dragY-6, anchorReq, ok)
+		if _, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetAnchor); ok {
+			t.Fatalf("did not expect WindowSetAnchor during live drag, got %+v", panel.Window())
 		}
 
-		// Open Preview Panel and close it; Main Panel refocus must keep the dragged anchor.
+		// Open Preview Panel and close it; because a fresh-launch hotkey open
+		// never called ShowAt, NSGo has no stale anchor to snap back to, so no
+		// WindowSetAnchor is needed before WindowOrderFront.
 		panel.Key("space")
 		app.Settle()
 		preview := app.Surface("id:preview-panel")
@@ -633,17 +636,53 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 		if orderIdx < 0 {
 			t.Fatalf("expected WindowOrderFront on main panel after closing preview, got %+v", reqs)
 		}
-		var latestPlace nsgotest.WindowRequest
-		var foundPlace bool
-		for i := orderIdx - 1; i >= 0; i-- {
-			if reqs[i].Action == nsgotest.WindowSetAnchor || (reqs[i].Action == nsgotest.WindowShow && reqs[i].Placement != 0) {
-				latestPlace = reqs[i]
-				foundPlace = true
-				break
+		for _, req := range reqs {
+			if req.Action == nsgotest.WindowSetAnchor {
+				t.Fatalf("unexpected WindowSetAnchor when fresh-launch hotkey had no stale anchor: %+v", req)
 			}
 		}
-		if !foundPlace || latestPlace.AnchorBounds.Origin.X != dragX || latestPlace.AnchorBounds.Origin.Y != dragY-6 {
-			t.Fatalf("expected active anchor before refocus to be (%v, %v), got %+v (found=%v)", dragX, dragY-6, latestPlace, foundPlace)
+	})
+
+	t.Run("restore window then drag does not emit MoveTo mid-drag", func(t *testing.T) {
+		dataDir := t.TempDir()
+		start, setFrame := appWithPanelFrame(dataDir, core.WindowFrame{})
+		app := nsgotest.StartApp(t, start, nsgotest.Environment(baseEnv()))
+		simulateCopy(app, "restore and drag")
+
+		app.HotKey("ctrl+v")
+		panel := app.Surface("id:main-panel")
+
+		// Move panel so restore button appears, then click Restore Window.
+		setFrame(core.WindowFrame{X: defX, Y: defY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+		app.Settle()
+		setFrame(core.WindowFrame{X: dragX, Y: dragY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+		app.Settle()
+		panel.Press("id:restore-size-btn")
+		app.Settle()
+		app.Advance(200 * time.Millisecond)
+
+		// Dragging after Restore must not call MoveTo (SetFrame already cleared NSGo's anchor).
+		before := len(panel.Window())
+		setFrame(core.WindowFrame{X: 220, Y: 140, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+		app.Settle()
+		setFrame(core.WindowFrame{X: 260, Y: 180, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+		app.Settle()
+		for _, req := range panel.Window()[before:] {
+			if req.Action == nsgotest.WindowSetAnchor {
+				t.Fatalf("unexpected WindowSetAnchor during post-restore drag: %+v", req)
+			}
+		}
+
+		// Opening and closing Preview after post-restore drag must not emit WindowSetAnchor either.
+		beforePreview := len(panel.Window())
+		panel.Key("space")
+		app.Settle()
+		app.Surface("id:preview-panel").Key("escape")
+		app.Settle()
+		for _, req := range panel.Window()[beforePreview:] {
+			if req.Action == nsgotest.WindowSetAnchor {
+				t.Fatalf("unexpected WindowSetAnchor after post-restore preview close: %+v", req)
+			}
 		}
 	})
 
@@ -784,9 +823,8 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 				setFrame(core.WindowFrame{X: trayDragX, Y: trayDragY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
 				app.Settle()
 
-				anchorReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetAnchor)
-				if !ok || anchorReq.AnchorBounds.Origin.X != trayDragX || anchorReq.AnchorBounds.Origin.Y != trayDragY-6 {
-					t.Fatalf("expected MoveTo anchor (%v, %v) after tray drag, got %+v (ok=%v)", trayDragX, trayDragY-6, anchorReq, ok)
+				if _, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetAnchor); ok {
+					t.Fatalf("did not expect WindowSetAnchor during live tray drag, got %+v", panel.Window())
 				}
 
 				panel.Key("space")
@@ -838,9 +876,8 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 				setFrame(core.WindowFrame{X: trayDragX, Y: trayDragY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
 				app.Settle()
 
-				anchorReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetAnchor)
-				if !ok || anchorReq.AnchorBounds.Origin.X != trayDragX || anchorReq.AnchorBounds.Origin.Y != trayDragY-6 {
-					t.Fatalf("expected MoveTo anchor (%v, %v) after tray drag, got %+v (ok=%v)", trayDragX, trayDragY-6, anchorReq, ok)
+				if _, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetAnchor); ok {
+					t.Fatalf("did not expect WindowSetAnchor during live tray drag, got %+v", panel.Window())
 				}
 
 				panel.Key("space")

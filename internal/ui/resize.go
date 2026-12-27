@@ -244,6 +244,24 @@ func (a *App) panelFrame(cx *core.Scope) core.WindowFrame {
 	return desktop.Frame(cx)
 }
 
+type optionalPoint struct {
+	set bool
+	x   core.Points
+	y   core.Points
+}
+
+func (p *optionalPoint) setTo(x, y core.Points) {
+	p.set = true
+	p.x = x
+	p.y = y
+}
+
+func (p *optionalPoint) clear() {
+	p.set = false
+	p.x = 0
+	p.y = 0
+}
+
 func panelAnchorBounds(x, y core.Points) core.Bounds {
 	return core.Bounds{
 		Origin: core.Point{
@@ -253,42 +271,47 @@ func panelAnchorBounds(x, y core.Points) core.Bounds {
 	}
 }
 
-func (a *App) setPanelAnchor(x, y core.Points) {
-	a.panelAnchorSet = true
-	a.panelAnchorX = x
-	a.panelAnchorY = y
-}
-
 func (a *App) syncPanelAnchor(x, y core.Points) {
 	if a.mainPanel == nil {
 		return
 	}
-	if a.panelAnchorSet && a.panelAnchorX == x && a.panelAnchorY == y {
+	if a.panelAnchorPos.set && a.panelAnchorPos.x == x && a.panelAnchorPos.y == y {
 		return
 	}
-	a.setPanelAnchor(x, y)
+	a.panelAnchorPos.setTo(x, y)
 	_ = a.mainPanel.MoveTo(panelAnchorBounds(x, y), core.PlaceBottom, core.AlignStart)
+}
+
+// syncPanelAnchorBeforeFocus updates NSGo's cached ShowAt anchor right before
+// refocusing Main Panel after Preview Panel closes. Never call MoveTo inside
+// live frame tracking: MoveTo repositions a visible window immediately and
+// fights the OS drag loop (causing severe move/resize flicker after Restore).
+func (a *App) syncPanelAnchorBeforeFocus() {
+	if !a.panelAnchorPos.set || a.panelMoved == nil || !a.panelMoved.GetUntracked() || !a.panelLastPos.set {
+		return
+	}
+	if a.panelAnchorPos.x == a.panelLastPos.x && a.panelAnchorPos.y == a.panelLastPos.y {
+		return
+	}
+	a.beginPanelRestoreGuard()
+	a.syncPanelAnchor(a.panelLastPos.x, a.panelLastPos.y)
 }
 
 func (a *App) initPanelSize(cx *core.Scope, w, h float32, prefs clip.Settings) {
 	a.panelWidth = core.NewSignal(cx, w)
 	a.panelHeight = core.NewSignal(cx, h)
 	a.panelMoved = core.NewSignal(cx, prefs.PanelMoved)
-	a.panelDefaultPosSet = false
-	a.panelDefaultX = 0
-	a.panelDefaultY = 0
-	a.panelLastPosSet = prefs.PanelMoved
-	a.panelLastX = prefs.PanelX
-	a.panelLastY = prefs.PanelY
-	a.panelAnchorSet = false
-	a.panelAnchorX = 0
-	a.panelAnchorY = 0
+	a.panelDefaultPos.clear()
+	if prefs.PanelMoved {
+		a.panelLastPos.setTo(core.Points(prefs.PanelX), core.Points(prefs.PanelY))
+	} else {
+		a.panelLastPos.clear()
+	}
+	a.panelAnchorPos.clear()
+	a.panelTrayPos.clear()
 	a.panelFramedByApp = prefs.PanelMoved
 	a.panelRestoring = false
 	a.stopPanelRestore = nil
-	a.panelTrayOpened = false
-	a.panelTrayX = 0
-	a.panelTrayY = 0
 }
 
 const (
@@ -331,14 +354,12 @@ func (a *App) showMainPanelAtBottomRight() {
 		// remembered hotkey position.
 		a.beginPanelRestoreGuard()
 		if f.Move {
-			a.panelTrayOpened = true
-			a.panelTrayX = float32(f.X)
-			a.panelTrayY = float32(f.Y)
-			a.setPanelAnchor(f.X, f.Y)
+			a.panelTrayPos.setTo(f.X, f.Y)
+			a.panelAnchorPos.setTo(f.X, f.Y)
 			_ = a.mainPanel.ShowAt(panelAnchorBounds(f.X, f.Y), core.PlaceBottom, core.AlignStart)
 			a.mainPanel.SetFrame(core.WindowFrame{Width: f.Width, Height: f.Height, Move: false})
 		} else {
-			a.panelTrayOpened = false
+			a.panelTrayPos.clear()
 			a.mainPanel.Show()
 		}
 		a.mainPanel.Focus()
@@ -368,15 +389,15 @@ func (a *App) showMainPanelAtBottomRight() {
 }
 
 func (a *App) showMainPanelWithFrame() {
-	a.panelTrayOpened = false
+	a.panelTrayPos.clear()
 	moved := a.panelMoved != nil && a.panelMoved.GetUntracked()
-	if moved && a.panelLastPosSet {
+	if moved && a.panelLastPos.set {
 		// Use ShowAt (plus size-only SetFrame with Move: false) so NSGo keeps
 		// panelFramed=false and runs SetWindowPos on Show, keeping Windows 11
 		// Acrylic live with zero polling or DWM hacks.
 		a.beginPanelRestoreGuard()
-		x, y := core.Points(a.panelLastX), core.Points(a.panelLastY)
-		a.setPanelAnchor(x, y)
+		x, y := a.panelLastPos.x, a.panelLastPos.y
+		a.panelAnchorPos.setTo(x, y)
 		_ = a.mainPanel.ShowAt(panelAnchorBounds(x, y), core.PlaceBottom, core.AlignStart)
 		a.mainPanel.SetFrame(core.WindowFrame{
 			Width:  core.Points(a.panelWidth.GetUntracked()),
@@ -413,10 +434,8 @@ func (a *App) showMainPanelWithFrame() {
 		cur := a.mainPanel.Frame()
 		if !cur.Move || isPanelPosModified(float32(cur.X), float32(cur.Y), float32(next.X), float32(next.Y), true) || isPanelSizeModified(float32(cur.Width), float32(cur.Height)) {
 			a.beginPanelRestoreGuard()
-			a.panelDefaultX = float32(next.X)
-			a.panelDefaultY = float32(next.Y)
-			a.panelDefaultPosSet = true
-			a.setPanelAnchor(next.X, next.Y)
+			a.panelDefaultPos.setTo(next.X, next.Y)
+			a.panelAnchorPos.setTo(next.X, next.Y)
 			_ = a.mainPanel.ShowAt(panelAnchorBounds(next.X, next.Y), core.PlaceBottom, core.AlignStart)
 			a.mainPanel.SetFrame(core.WindowFrame{Width: next.Width, Height: next.Height, Move: false})
 		}
@@ -439,12 +458,12 @@ func (a *App) trackPanelFrameEffect(cx *core.Scope) {
 		}
 		fx, fy := float32(f.X), float32(f.Y)
 		fw, fh := float32(f.Width), float32(f.Height)
-		if a.panelTrayOpened {
-			if !isPanelPosModified(fx, fy, a.panelTrayX, a.panelTrayY, true) {
+		if a.panelTrayPos.set {
+			if !isPanelPosModified(fx, fy, float32(a.panelTrayPos.x), float32(a.panelTrayPos.y), true) {
 				prevMoved := a.panelMoved != nil && a.panelMoved.GetUntracked()
 				var saveX, saveY float32
-				if prevMoved && a.panelLastPosSet {
-					saveX, saveY = a.panelLastX, a.panelLastY
+				if prevMoved && a.panelLastPos.set {
+					saveX, saveY = float32(a.panelLastPos.x), float32(a.panelLastPos.y)
 				}
 				if isPanelSizeModified(fw, fh) {
 					a.savePanelFrame(fw, fh, saveX, saveY, prevMoved)
@@ -453,50 +472,38 @@ func (a *App) trackPanelFrameEffect(cx *core.Scope) {
 				}
 				return
 			}
-			a.panelTrayOpened = false
+			a.panelTrayPos.clear()
 			justShown = false
-			if !a.panelDefaultPosSet {
+			if !a.panelDefaultPos.set {
 				disp := activeDisplay(cx, f)
 				if def := computeDefaultPanelFrame(disp, f.Width, f.Height); def.Move {
-					a.panelDefaultX = float32(def.X)
-					a.panelDefaultY = float32(def.Y)
-					a.panelDefaultPosSet = true
+					a.panelDefaultPos.setTo(def.X, def.Y)
 				}
 			}
 		}
 		isMovedFlag := a.panelMoved != nil && a.panelMoved.GetUntracked()
 		if justShown && !isMovedFlag {
-			a.panelDefaultX = fx
-			a.panelDefaultY = fy
-			a.panelDefaultPosSet = true
+			a.panelDefaultPos.setTo(f.X, f.Y)
 			return
 		}
-		if !a.panelDefaultPosSet {
+		if !a.panelDefaultPos.set {
 			if isMovedFlag {
-				a.panelLastX = fx
-				a.panelLastY = fy
-				a.panelLastPosSet = true
-				a.syncPanelAnchor(f.X, f.Y)
+				a.panelLastPos.setTo(f.X, f.Y)
 				a.savePanelFrame(fw, fh, fx, fy, true)
 				return
 			}
-			a.panelDefaultX = fx
-			a.panelDefaultY = fy
-			a.panelDefaultPosSet = true
+			a.panelDefaultPos.setTo(f.X, f.Y)
 			return
 		}
-		moved := isPanelPosModified(fx, fy, a.panelDefaultX, a.panelDefaultY, true)
+		moved := isPanelPosModified(fx, fy, float32(a.panelDefaultPos.x), float32(a.panelDefaultPos.y), true)
 		if a.panelMoved != nil && a.panelMoved.GetUntracked() != moved {
 			a.panelMoved.Set(moved)
 		}
 		if moved {
-			a.panelLastX = fx
-			a.panelLastY = fy
-			a.panelLastPosSet = true
+			a.panelLastPos.setTo(f.X, f.Y)
 		} else {
-			a.panelLastPosSet = false
+			a.panelLastPos.clear()
 		}
-		a.syncPanelAnchor(f.X, f.Y)
 		if moved || isPanelSizeModified(fw, fh) {
 			a.savePanelFrame(fw, fh, fx, fy, moved)
 		} else {
@@ -535,10 +542,10 @@ func (a *App) savePanelFrame(w, h, x, y float32, moved bool) {
 func (a *App) savePanelSize(w, h float32) {
 	var x, y float32
 	moved := false
-	if a.panelTrayOpened {
+	if a.panelTrayPos.set {
 		moved = a.panelMoved != nil && a.panelMoved.GetUntracked()
-		if moved && a.panelLastPosSet {
-			x, y = a.panelLastX, a.panelLastY
+		if moved && a.panelLastPos.set {
+			x, y = float32(a.panelLastPos.x), float32(a.panelLastPos.y)
 		}
 		a.savePanelFrame(w, h, x, y, moved)
 		return
@@ -547,8 +554,8 @@ func (a *App) savePanelSize(w, h float32) {
 		f := a.mainPanel.Frame()
 		if f.Move {
 			x, y = float32(f.X), float32(f.Y)
-			if a.panelDefaultPosSet {
-				moved = isPanelPosModified(x, y, a.panelDefaultX, a.panelDefaultY, true)
+			if a.panelDefaultPos.set {
+				moved = isPanelPosModified(x, y, float32(a.panelDefaultPos.x), float32(a.panelDefaultPos.y), true)
 			} else {
 				moved = a.panelMoved != nil && a.panelMoved.GetUntracked()
 			}
@@ -572,31 +579,23 @@ func (a *App) restorePanelSize(cx *core.Scope) {
 	disp := activeDisplay(cx, cur)
 	next := computeResetFrame(cur, disp)
 	hasDisplay := disp.Frame.Size.Width > 0 && disp.Frame.Size.Height > 0 || disp.VisibleFrame.Size.Width > 0 && disp.VisibleFrame.Size.Height > 0
-	if !hasDisplay && a.panelDefaultPosSet && cur.Move {
-		next.X = core.Points(a.panelDefaultX)
-		next.Y = core.Points(a.panelDefaultY)
+	if !hasDisplay && a.panelDefaultPos.set && cur.Move {
+		next.X = a.panelDefaultPos.x
+		next.Y = a.panelDefaultPos.y
 		next.Move = true
 	}
 	a.beginPanelRestoreGuard()
 	if next.Move {
-		a.panelDefaultX = float32(next.X)
-		a.panelDefaultY = float32(next.Y)
-		a.panelDefaultPosSet = true
+		a.panelDefaultPos.setTo(next.X, next.Y)
 	}
 	a.panelWidth.Set(DefaultMainPanelWidth)
 	a.panelHeight.Set(DefaultMainPanelHeight)
 	if a.panelMoved != nil {
 		a.panelMoved.Set(false)
 	}
-	a.panelLastX = 0
-	a.panelLastY = 0
-	a.panelLastPosSet = false
-	a.panelAnchorSet = false
-	a.panelAnchorX = 0
-	a.panelAnchorY = 0
-	a.panelTrayOpened = false
-	a.panelTrayX = 0
-	a.panelTrayY = 0
+	a.panelLastPos.clear()
+	a.panelAnchorPos.clear()
+	a.panelTrayPos.clear()
 	if a.mainPanel != nil {
 		a.mainPanel.SetFrame(next)
 		if next.Move {
@@ -763,12 +762,10 @@ func (a *App) makeResizeHandle(spec resizeHandleSpec) core.Node {
 				next := computeResizedFrame(startFrame, spec.dir, dx, dy, core.Points(MinMainPanelWidth), core.Points(MinMainPanelHeight), core.Points(MaxMainPanelWidth), core.Points(MaxMainPanelHeight))
 				a.panelWidth.Set(float32(next.Width))
 				a.panelHeight.Set(float32(next.Height))
-				if next.Move && !a.panelTrayOpened {
+				if next.Move && !a.panelTrayPos.set {
 					a.panelFramedByApp = true
-					if a.panelDefaultPosSet && isPanelPosModified(float32(next.X), float32(next.Y), a.panelDefaultX, a.panelDefaultY, true) {
-						a.panelLastX = float32(next.X)
-						a.panelLastY = float32(next.Y)
-						a.panelLastPosSet = true
+					if a.panelDefaultPos.set && isPanelPosModified(float32(next.X), float32(next.Y), float32(a.panelDefaultPos.x), float32(a.panelDefaultPos.y), true) {
+						a.panelLastPos.setTo(next.X, next.Y)
 					}
 				}
 				a.mainPanel.SetFrame(next)

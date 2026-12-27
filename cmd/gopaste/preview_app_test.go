@@ -1333,7 +1333,8 @@ func TestDetailMetadataTruncationTooltipAndSelection(t *testing.T) {
 		t.Fatal("expected top inset filename card to keep MaxLines == 0 and SelectableOn")
 	}
 
-	// Standard metadata rows (Kind / Source / Time) disable window drag and allow selection.
+	// Standard metadata rows (Kind / Source / Time) and file metadata rows (Size / Format)
+	// disable window drag and allow selection consistently.
 	for _, tc := range []struct {
 		name string
 		val  string
@@ -1341,6 +1342,8 @@ func TestDetailMetadataTruncationTooltipAndSelection(t *testing.T) {
 		{"Kind", "File"},
 		{"Source", "Visual Studio Code"},
 		{"Time", "Just now"},
+		{"Size", "2.0 KB"},
+		{"Format", "PDF"},
 	} {
 		v := panel.Find("id:detail-scroll-content >> text:" + tc.val)
 		if v.Props.Selectable != core.SelectableOn {

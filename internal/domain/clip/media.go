@@ -2,9 +2,61 @@ package clip
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
+
+// ReadImageBytes returns image bytes for an Image Clip, preferring cached
+// MediaPath over the original FilePath. When maxBytes > 0 and reading from
+// FilePath, it checks file size before loading and returns ErrFileTooLarge if
+// exceeded.
+func ReadImageBytes(c Clip, media MediaStore, maxBytes int64) ([]byte, error) {
+	if c.Kind != KindImage {
+		return nil, fmt.Errorf("clip: image clip required, got %q", c.Kind)
+	}
+	if c.MediaPath != "" {
+		if media == nil {
+			return nil, ErrNotConfigured
+		}
+		data, err := media.ReadMedia(c.MediaPath)
+		if err != nil {
+			return nil, err
+		}
+		if maxBytes > 0 && int64(len(data)) > maxBytes {
+			return nil, ErrFileTooLarge
+		}
+		return data, nil
+	}
+	if c.FilePath != "" {
+		if maxBytes > 0 {
+			info, err := os.Stat(c.FilePath)
+			if err != nil {
+				return nil, err
+			}
+			if info.IsDir() {
+				return nil, errors.New("clip: image file path is a directory")
+			}
+			if info.Size() > maxBytes {
+				return nil, ErrFileTooLarge
+			}
+		}
+		data, err := os.ReadFile(c.FilePath)
+		if err != nil {
+			return nil, err
+		}
+		if maxBytes > 0 && int64(len(data)) > maxBytes {
+			return nil, ErrFileTooLarge
+		}
+		return data, nil
+	}
+	if media == nil {
+		return nil, ErrNotConfigured
+	}
+	return nil, errors.New("clip: image clip has no media path")
+}
 
 func sniffImageExtension(data []byte) string {
 	switch {

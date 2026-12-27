@@ -575,7 +575,7 @@ func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node 
 		When: st.connected.Get,
 		Then: func(cx *core.Scope) core.Node {
 			valChildren := []core.Node{
-				selectableMetaValue(core.Text{
+				metaValueText(colors, core.Text{
 					TestID: "detail-meta-sync-value",
 					ContentFunc: func() string {
 						if st.syncing.Get() {
@@ -586,9 +586,6 @@ func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node 
 						}
 						return locales.SyncMetaNotYet(cx)
 					},
-					Selectable: core.SelectableOn,
-					Style:      ui.TypeCaption.Merge(core.Style{TextAlign: core.TextAlignRight}),
-					StyleFunc:  ui.Colored(colors.Text),
 				}),
 			}
 			if isFileLikeKind(clipCopy.Kind) && clipCopy.FilePath != "" {

@@ -313,14 +313,14 @@ func TestListOCRPresentationAndUnifiedScanTextIcon(t *testing.T) {
 		return panel.Exists("id:clip-ocr-text-0") && panel.Find("id:clip-ocr-text-0").Text == ocrSample
 	})
 
-	// Left list OCR icon sits to the left of the OCR text and uses ScanText.
+	// Left list OCR icon sits to the right of the OCR text and uses ScanText.
 	if !panel.Exists("id:clip-ocr-icon-0") {
 		t.Fatal("expected clip-ocr-icon-0 beside OCR text in left list")
 	}
 	ocrIcon := panel.Find("id:clip-ocr-icon-0")
 	ocrText := panel.Find("id:clip-ocr-text-0")
-	if ocrIcon.Frame.Origin.X >= ocrText.Frame.Origin.X {
-		t.Fatalf("expected clip-ocr-icon-0 (x=%v) to the left of clip-ocr-text-0 (x=%v)", ocrIcon.Frame.Origin.X, ocrText.Frame.Origin.X)
+	if ocrIcon.Frame.Origin.X <= ocrText.Frame.Origin.X {
+		t.Fatalf("expected clip-ocr-icon-0 (x=%v) to the right of clip-ocr-text-0 (x=%v)", ocrIcon.Frame.Origin.X, ocrText.Frame.Origin.X)
 	}
 	assertIconMatchesSVG(t, ocrIcon, "clip-ocr-icon-0", lucide.ScanText(), lucide.Sparkles(), 12)
 

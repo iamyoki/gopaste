@@ -388,6 +388,10 @@ func isFileLikeKind(kind clip.Kind) bool {
 	return kind == clip.KindFile || kind == clip.KindVideo || kind == clip.KindAudio
 }
 
+func hasFileBackedPath(kind clip.Kind) bool {
+	return kind == clip.KindImage || isFileLikeKind(kind)
+}
+
 func (m *mediaThumbs) thumbnailNode(c clip.Clip, testID string, width, height core.Length, resize core.ResizeMode) core.Node {
 	if c.Kind == clip.KindImage {
 		if path := clipFilePath(c); path != "" {
@@ -443,7 +447,7 @@ func (m *mediaThumbs) thumbnailNode(c clip.Clip, testID string, width, height co
 }
 
 func previewOpenActionNode(cx *core.Scope, c clip.Clip) core.Node {
-	if (!isFileLikeKind(c.Kind) && c.Kind != clip.KindImage) || c.FilePath == "" {
+	if !hasFileBackedPath(c.Kind) || c.FilePath == "" {
 		return nil
 	}
 	path := c.FilePath

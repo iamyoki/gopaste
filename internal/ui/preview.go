@@ -250,6 +250,7 @@ func (a *App) closePreviewPanelWithFocus(restoreFocus bool) {
 		a.previewPanel.Hide()
 	}
 	if restoreFocus && a.mainPanel != nil && a.root != nil && core.Untracked(a.root, a.mainPanel.Visible) {
+		a.syncPanelAnchorBeforeFocus()
 		a.mainPanel.Focus()
 	}
 }
