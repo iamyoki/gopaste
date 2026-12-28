@@ -549,7 +549,13 @@ func (a *App) trackPanelFrameEffect(cx *core.Scope) {
 		}
 		isMovedFlag := a.panelMoved != nil && a.panelMoved.GetUntracked()
 		if justShown && !isMovedFlag {
-			a.panelDefaultPos.setTo(f.X, f.Y)
+			// On the very first Show of a fresh HWND, desktop.Frame(cx) can
+			// briefly report (0, 0) before NSGo's presentFirst()/placePanel()
+			// moves the panel to center-top. Skip latching (0, 0) so the real
+			// default position isn't misread as user movement (restore-size-btn).
+			if f.X != 0 || f.Y != 0 {
+				a.panelDefaultPos.setTo(f.X, f.Y)
+			}
 			return
 		}
 		if !a.panelDefaultPos.set {
@@ -558,7 +564,9 @@ func (a *App) trackPanelFrameEffect(cx *core.Scope) {
 				a.savePanelFrame(fw, fh, fx, fy, true)
 				return
 			}
-			a.panelDefaultPos.setTo(f.X, f.Y)
+			if f.X != 0 || f.Y != 0 {
+				a.panelDefaultPos.setTo(f.X, f.Y)
+			}
 			return
 		}
 		moved := isPanelPosModified(fx, fy, float32(a.panelDefaultPos.x), float32(a.panelDefaultPos.y), true)

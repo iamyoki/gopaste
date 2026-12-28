@@ -18,9 +18,13 @@ var (
 	backdropSetWindowPos    = backdropUser32.NewProc("SetWindowPos")
 	backdropIsIconic        = backdropUser32.NewProc("IsIconic")
 	backdropIsWindowVisible = backdropUser32.NewProc("IsWindowVisible")
+	backdropPostMessageW          = backdropUser32.NewProc("PostMessageW")
+	backdropRegisterWindowMessage = backdropUser32.NewProc("RegisterWindowMessageW")
+	wmAppRefreshAcrylic           = registerBackdropMessage()
 
 	mainPanelSubclassesMu sync.RWMutex
 	mainPanelSubclasses   = make(map[uintptr]uintptr)
+	mainPanelFirstBounced = make(map[uintptr]bool)
 	mainPanelSubclassCB   = syscall.NewCallback(mainPanelWndProc)
 	mainPanelRefreshing   atomic.Bool
 )
@@ -40,14 +44,23 @@ const (
 	gwlStyle            = ^uintptr(15) // GWL_STYLE (-16)
 	wsPopup             = 0x80000000
 	wmNcCalcSize        = 0x0083
-	wmWindowPosChanged  = 0x0047
-	swpNoSize           = 0x0001
+	wmWindowPosChanged = 0x0047
+	swpNoSize          = 0x0001
 	swpNoMove           = 0x0002
 	swpNoZOrder         = 0x0004
 	swpNoActivate       = 0x0010
 	swpFrameChanged     = 0x0020
 	swpShowWindow       = 0x0040
 )
+
+func registerBackdropMessage() uintptr {
+	name, err := syscall.UTF16PtrFromString("GoPaste.RefreshAcrylic")
+	if err != nil {
+		return 0
+	}
+	id, _, _ := backdropRegisterWindowMessage.Call(uintptr(unsafe.Pointer(name)))
+	return id
+}
 
 func isWin32Window(win *desktop.Window) bool {
 	return win32HandleOf(win) != 0
@@ -115,6 +128,10 @@ func mainPanelWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	if msg == wmNcCalcSize && wParam != 0 {
 		return 0
 	}
+	if wmAppRefreshAcrylic != 0 && msg == wmAppRefreshAcrylic {
+		bounceMainPanelBackdrop(hwnd)
+		return 0
+	}
 	ret, _, _ := previewCallWindowProcW.Call(orig, hwnd, msg, wParam, lParam)
 	if msg == wmWindowPosChanged && lParam != 0 {
 		// lParam points to a Win32-owned WINDOWPOS struct outside the Go heap.
@@ -122,11 +139,24 @@ func mainPanelWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		*(*uintptr)(unsafe.Pointer(&wp)) = lParam
 		if wp.flags&swpShowWindow != 0 {
 			bounceMainPanelBackdrop(hwnd)
+			// On a brand-new HWND's very first show, NSGo's DirectComposition
+			// swapchain commits right after ShowWindow; queue one deferred
+			// bounce on the message loop so the initial frame binds live Acrylic.
+			mainPanelSubclassesMu.Lock()
+			first := !mainPanelFirstBounced[hwnd]
+			if first {
+				mainPanelFirstBounced[hwnd] = true
+			}
+			mainPanelSubclassesMu.Unlock()
+			if first && wmAppRefreshAcrylic != 0 {
+				backdropPostMessageW.Call(hwnd, wmAppRefreshAcrylic, 0, 0)
+			}
 		}
 	}
 	if msg == prevWmNcDestroy {
 		mainPanelSubclassesMu.Lock()
 		delete(mainPanelSubclasses, hwnd)
+		delete(mainPanelFirstBounced, hwnd)
 		mainPanelSubclassesMu.Unlock()
 	}
 	return ret
