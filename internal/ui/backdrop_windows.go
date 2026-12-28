@@ -24,7 +24,6 @@ var (
 
 	mainPanelSubclassesMu sync.RWMutex
 	mainPanelSubclasses   = make(map[uintptr]uintptr)
-	mainPanelFirstBounced = make(map[uintptr]bool)
 	mainPanelSubclassCB   = syscall.NewCallback(mainPanelWndProc)
 	mainPanelRefreshing   atomic.Bool
 )
@@ -137,26 +136,16 @@ func mainPanelWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		// lParam points to a Win32-owned WINDOWPOS struct outside the Go heap.
 		var wp *winWindowPos
 		*(*uintptr)(unsafe.Pointer(&wp)) = lParam
-		if wp.flags&swpShowWindow != 0 {
-			bounceMainPanelBackdrop(hwnd)
-			// On a brand-new HWND's very first show, NSGo's DirectComposition
-			// swapchain commits right after ShowWindow; queue one deferred
-			// bounce on the message loop so the initial frame binds live Acrylic.
-			mainPanelSubclassesMu.Lock()
-			first := !mainPanelFirstBounced[hwnd]
-			if first {
-				mainPanelFirstBounced[hwnd] = true
-			}
-			mainPanelSubclassesMu.Unlock()
-			if first && wmAppRefreshAcrylic != 0 {
-				backdropPostMessageW.Call(hwnd, wmAppRefreshAcrylic, 0, 0)
-			}
+		if wp.flags&swpShowWindow != 0 && wmAppRefreshAcrylic != 0 {
+			// Defer the Acrylic bounce onto the message loop so it runs after
+			// NSGo finishes ShowWindow, placement, and DirectComposition commit
+			// (covers fresh launch, tray open, and tray -> Alt+V transitions).
+			backdropPostMessageW.Call(hwnd, wmAppRefreshAcrylic, 0, 0)
 		}
 	}
 	if msg == prevWmNcDestroy {
 		mainPanelSubclassesMu.Lock()
 		delete(mainPanelSubclasses, hwnd)
-		delete(mainPanelFirstBounced, hwnd)
 		mainPanelSubclassesMu.Unlock()
 	}
 	return ret
