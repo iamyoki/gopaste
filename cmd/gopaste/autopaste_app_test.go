@@ -333,16 +333,12 @@ func TestApplyPromotesClipDoubleClickAndDetailSelectable(t *testing.T) {
 	}
 	assertAncestorWindowDragOff(t, panel.Find("id:detail-ocr"), "detail-ocr")
 
-	// Link clip renders selectable detail-link-text under WindowDragOff.
+	// Link clip renders a clickable ui.Link detail item under WindowDragOff.
 	panel.Press("id:clip-row-1")
-	if !panel.Exists("id:detail-link-text") {
-		t.Fatal("expected detail-link-text for link clip")
+	if !panel.Exists("id:detail-link") {
+		t.Fatal("expected clickable detail-link for link clip")
 	}
-	linkView := panel.Find("id:detail-link-text")
-	if linkView.Props.Selectable != core.SelectableOn {
-		t.Fatalf("detail-link-text Selectable = %v, want SelectableOn", linkView.Props.Selectable)
-	}
-	assertAncestorWindowDragOff(t, linkView, "detail-link-text")
+	assertAncestorWindowDragOff(t, panel.Find("id:detail-link"), "detail-link")
 
 	// Text clip renders selectable detail-body-text under WindowDragOff.
 	panel.Press("id:clip-row-2")

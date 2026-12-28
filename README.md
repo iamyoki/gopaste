@@ -52,7 +52,7 @@ Download the latest build from [GitHub Releases](https://github.com/iamyoki/gopa
 | `Ctrl+V` (macOS) / `Alt+V` (Windows) | Toggle **Main Panel** (configurable in Settings) |
 | `Enter` | **Apply** selected Clip (apply to paste) |
 | `Shift+Enter` | Copy selected Clip only |
-| `Space` | Open / close **Preview Panel** (yields while typing or composing IME input) |
+| `Space` | Open / close **Preview Panel** when the Clip list has focus (the search field keeps native Space editing) |
 | `Esc` | Dismiss dialog, close **Preview Panel**, clear search, or hide **Main Panel** |
 
 ## GitHub Sync Configuration

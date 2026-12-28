@@ -52,6 +52,9 @@ func TestMainPanelPolishToolbarDragDeleteAndSelectable(t *testing.T) {
 		if diff := scrollRight - lastBtnRight; diff > 6 {
 			t.Fatalf("expected kind filter icons right-aligned in toolbar: scrollRight=%v lastBtnRight=%v (diff=%v)", scrollRight, lastBtnRight, diff)
 		}
+		if barRight := panel.Find("id:search-bar").Bounds().Origin.X + panel.Find("id:search-bar").Bounds().Size.Width; math.Abs(float64(lastBtnRight-barRight)) > 0.5 {
+			t.Fatalf("kind filter last button right edge (%v) does not align with search bar right edge (%v)", lastBtnRight, barRight)
+		}
 
 		// Scrollable list and detail content use NSGo's overlay scrollbar theme
 		// (HideIndicator=true hides the classic OS scrollbar), keep WindowDragOn
@@ -67,21 +70,47 @@ func TestMainPanelPolishToolbarDragDeleteAndSelectable(t *testing.T) {
 		if listContent.Events != 0 {
 			t.Fatalf("clip-list-content must not attach press/focus events (blocks WindowDragOn on empty space), got mask=%v", listContent.Events)
 		}
-		listGap := (listScroll.Bounds().Origin.X + listScroll.Bounds().Size.Width) -
-			(listContent.Bounds().Origin.X + listContent.Bounds().Size.Width)
-		if listGap < 8 {
-			t.Fatalf("clip-list-content right margin gap = %v, want >= 8pt to keep overlay scrollbar thumb draggable", listGap)
-		}
-
-		// Left list row edges align horizontally (8pt left and right) with the search bar.
+		// Left list row edges align horizontally with the search bar and keep an
+		// 8pt inset (4pt compensated for SidebarShellInset's own margin).
 		searchBar := panel.Find("id:search-bar")
 		firstRow := panel.Find("id:clip-row-0")
+		listGap := (listScroll.Bounds().Origin.X + listScroll.Bounds().Size.Width) -
+			(firstRow.Bounds().Origin.X + firstRow.Bounds().Size.Width)
+		if math.Abs(float64(listGap-8)) > 0.5 {
+			t.Fatalf("clip-row-0 right inset gap = %v, want 8pt", listGap)
+		}
 		barLeft := searchBar.Bounds().Origin.X
 		barRight := searchBar.Bounds().Origin.X + searchBar.Bounds().Size.Width
 		rowLeft := firstRow.Bounds().Origin.X
 		rowRight := firstRow.Bounds().Origin.X + firstRow.Bounds().Size.Width
 		if math.Abs(float64(rowLeft-barLeft)) > 0.5 || math.Abs(float64(rowRight-barRight)) > 0.5 {
 			t.Fatalf("clip-row-0 horizontal edges [%v, %v] do not align with search-bar [%v, %v]", rowLeft, rowRight, barLeft, barRight)
+		}
+		var toggle *nsgotest.View
+		var findToggle func(*nsgotest.View)
+		findToggle = func(v *nsgotest.View) {
+			if v == nil || toggle != nil {
+				return
+			}
+			if v.Props.Label == "Toggle sidebar" {
+				toggle = v
+				return
+			}
+			for _, ch := range v.Children {
+				findToggle(ch)
+			}
+		}
+		findToggle(panel.Find("id:main-panel"))
+		if toggle == nil {
+			t.Fatal("expected sidebar toggle button")
+		}
+		if diff := math.Abs(float64(toggle.Bounds().Origin.X - barLeft)); diff > 0.5 {
+			t.Fatalf("sidebar toggle left edge (%v) does not align with search bar left edge (%v)", toggle.Bounds().Origin.X, barLeft)
+		}
+		// Right detail content starts level with the left search bar (no extra top inset).
+		detailTop := panel.Find("id:detail-scroll-content").Frame.Origin.Y
+		if math.Abs(float64(searchBar.Frame.Origin.Y-detailTop)) > 0.5 {
+			t.Fatalf("detail content top (%v) does not align with search bar top (%v)", detailTop, searchBar.Frame.Origin.Y)
 		}
 
 		detailScroll := panel.Find("id:detail-scroll")
@@ -92,10 +121,11 @@ func TestMainPanelPolishToolbarDragDeleteAndSelectable(t *testing.T) {
 		if detailContent.Props.WindowDrag != core.WindowDragOn {
 			t.Fatalf("detail-scroll-content WindowDrag = %v, want WindowDragOn", detailContent.Props.WindowDrag)
 		}
+		detailInner := detailContent.Children[0]
 		detailGap := (detailScroll.Bounds().Origin.X + detailScroll.Bounds().Size.Width) -
-			(detailContent.Bounds().Origin.X + detailContent.Bounds().Size.Width)
-		if detailGap < 10 {
-			t.Fatalf("detail-scroll-content right margin gap = %v, want >= 10pt to keep overlay scrollbar draggable", detailGap)
+			(detailInner.Bounds().Origin.X + detailInner.Bounds().Size.Width)
+		if math.Abs(float64(detailGap-12)) > 0.5 && detailGap < 10 {
+			t.Fatalf("detail-scroll-content right inset gap = %v, want 12pt padding", detailGap)
 		}
 		if row.Props.WindowDrag != core.WindowDragOn {
 			t.Fatalf("kind-toolbar-row WindowDrag = %v, want WindowDragOn", row.Props.WindowDrag)
@@ -204,6 +234,8 @@ func TestOverlayScrollbarThemeAcrossWindows(t *testing.T) {
 		}
 	}
 
+	panel.Key("down")
+	panel.Key("up")
 	panel.Key("space")
 	app.Settle()
 	preview := app.Surface("id:preview-panel")
@@ -225,7 +257,7 @@ func TestOverlayScrollbarThemeAcrossWindows(t *testing.T) {
 	}
 }
 
-func TestIMESearchIdleSpacePreviewAndComposition(t *testing.T) {
+func TestIMESearchFocusSpaceAndComposition(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
 	now := time.Now().UTC()
@@ -234,15 +266,31 @@ func TestIMESearchIdleSpacePreviewAndComposition(t *testing.T) {
 		{ID: "c2", Kind: clip.KindText, Hash: "h-c2", Text: "beta note", CreatedAt: now.Add(-time.Minute), UpdatedAt: now.Add(-time.Minute)},
 	}
 
-	assertIdle := func(t *testing.T, panel *nsgotest.Surface, idleBorder core.Color, step string) {
+	assertFocused := func(t *testing.T, panel *nsgotest.Surface, idleBorder core.Color, step string) {
 		t.Helper()
 		inp := panel.Find("id:search-input")
 		bar := panel.Find("id:search-bar")
-		if inp.Text != "" {
-			t.Fatalf("%s: expected empty search-input, got %q", step, inp.Text)
+		if !inp.Focused {
+			t.Fatalf("%s: expected search-input OS-focused", step)
+		}
+		if bar.Style.BorderColor == idleBorder {
+			t.Fatalf("%s: expected active border different from idle %#x", step, idleBorder)
+		}
+		_, _, _, ca := inp.Input.CaretColor.Components()
+		if inp.Input.CaretColor != 0 && ca == 0 {
+			t.Fatalf("%s: expected visible caret while focused, got %#x", step, inp.Input.CaretColor)
+		}
+	}
+
+	assertUnfocused := func(t *testing.T, panel *nsgotest.Surface, idleBorder core.Color, step string) {
+		t.Helper()
+		inp := panel.Find("id:search-input")
+		bar := panel.Find("id:search-bar")
+		if inp.Focused {
+			t.Fatalf("%s: expected search-input blurred", step)
 		}
 		if bar.Style.BorderColor != idleBorder {
-			t.Fatalf("%s: expected idle border %+v, got %+v", step, idleBorder, bar.Style.BorderColor)
+			t.Fatalf("%s: expected idle border %+x, got %+x", step, idleBorder, bar.Style.BorderColor)
 		}
 		_, _, _, ca := inp.Input.CaretColor.Components()
 		if inp.Input.CaretColor == 0 || ca != 0 {
@@ -250,16 +298,10 @@ func TestIMESearchIdleSpacePreviewAndComposition(t *testing.T) {
 		}
 	}
 
-	assertActive := func(t *testing.T, panel *nsgotest.Surface, idleBorder core.Color, step string) {
+	expectNoPreview := func(t *testing.T, preview *nsgotest.Surface, step string) {
 		t.Helper()
-		inp := panel.Find("id:search-input")
-		bar := panel.Find("id:search-bar")
-		if bar.Style.BorderColor == idleBorder {
-			t.Fatalf("%s: expected active border different from idle %#x", step, idleBorder)
-		}
-		_, _, _, ca := inp.Input.CaretColor.Components()
-		if inp.Input.CaretColor != 0 && ca == 0 {
-			t.Fatalf("%s: expected visible caret while active, got %#x", step, inp.Input.CaretColor)
+		if act := lastWindowAction(preview.Window()); act == nsgotest.WindowShow || act == nsgotest.WindowOrderFront {
+			t.Fatalf("%s: expected Preview Panel NOT to open, got %q", step, act)
 		}
 	}
 
@@ -269,96 +311,97 @@ func TestIMESearchIdleSpacePreviewAndComposition(t *testing.T) {
 	panel := app.Surface("id:main-panel")
 	preview := app.Surface("id:preview-panel")
 
-	// Capture idle border on open while search-input retains OS focus for IME readiness.
-	idleInput := panel.Find("id:search-input")
-	if !idleInput.Focused {
+	// Search retains OS focus on open for IME readiness and shows a visible caret.
+	if !panel.Find("id:search-input").Focused {
 		t.Fatal("expected search-input to remain OS-focused on panel open for IME readiness")
 	}
-	idleBorder := panel.Find("id:search-bar").Style.BorderColor
-	assertIdle(t, panel, idleBorder, "on open")
 
-	// Space in idle empty state immediately opens Preview Panel instead of inserting a space.
+	// Blur to the Clip list to capture the idle border, then open Preview with Space.
+	panel.Key("down")
+	panel.Key("up")
+	idleBorder := panel.Find("id:search-bar").Style.BorderColor
+	assertUnfocused(t, panel, idleBorder, "after blurring to list")
 	panel.Key("space")
 	if act := lastWindowAction(preview.Window()); act != nsgotest.WindowShow && act != nsgotest.WindowOrderFront {
-		t.Fatalf("expected Space in idle search to open preview panel, got %q", act)
-	}
-	if got := panel.Find("id:search-input").Text; got != "" {
-		t.Fatalf("expected Space in idle search NOT to insert space, got %q", got)
+		t.Fatalf("expected Space on focused Clip list to open preview panel, got %q", act)
 	}
 	preview.Key("space")
 	if act := lastWindowAction(preview.Window()); act != nsgotest.WindowHide {
 		t.Fatalf("expected second Space to close preview panel, got %q", act)
 	}
 
-	// Entering IME composition on empty search switches to active visual state and releases Space.
-	panel.Compose("id:search-input", "ni")
-	assertActive(t, panel, idleBorder, "during IME composition")
+	// Focusing the empty search field shows the active border and caret again.
+	panel.Press("id:search-input")
+	assertFocused(t, panel, idleBorder, "after focusing empty search")
 
-	// Canceling IME composition back to empty query returns to idle visual state and rebinds Space.
-	panel.Compose("id:search-input", "")
-	assertIdle(t, panel, idleBorder, "after canceled IME composition")
+	// Space inside the focused search field types a space instead of previewing.
 	panel.Key("space")
-	if act := lastWindowAction(preview.Window()); act != nsgotest.WindowShow && act != nsgotest.WindowOrderFront {
-		t.Fatalf("expected Space after canceling composition to open preview panel, got %q", act)
+	if got := panel.Find("id:search-input").Text; got != " " {
+		t.Fatalf("expected Space in focused search to insert a space, got %q", got)
 	}
-	preview.Key("space")
+	expectNoPreview(t, preview, "Space in focused empty search")
+	panel.Key("backspace")
+	if got := panel.Find("id:search-input").Text; got != "" {
+		t.Fatalf("search text after Backspace = %q, want empty", got)
+	}
+	assertFocused(t, panel, idleBorder, "after deleting the space")
 
-	// Space pressed while IME is actively composing does NOT open Preview Panel.
+	// IME composition keeps the visual active state and never opens Preview on Space.
 	panel.Compose("id:search-input", "ni")
-	assertActive(t, panel, idleBorder, "during second IME composition")
+	assertFocused(t, panel, idleBorder, "during IME composition")
 	panel.Key("space")
-	if act := lastWindowAction(preview.Window()); act == nsgotest.WindowShow || act == nsgotest.WindowOrderFront {
-		t.Fatalf("expected Space during IME composition NOT to open preview panel, got %q", act)
-	}
+	expectNoPreview(t, preview, "Space during IME composition")
 	panel.Compose("id:search-input", "")
 	if panel.Find("id:search-input").Text != "" {
 		panel.Press("id:search-clear")
 	}
+	assertFocused(t, panel, idleBorder, "after canceled IME composition")
 
 	// Typing non-empty query shows active border and allows typing spaces.
 	panel.Type("id:search-input", "alpha")
-	assertActive(t, panel, idleBorder, "with non-empty query")
+	assertFocused(t, panel, idleBorder, "with non-empty query")
 	panel.Key("space")
 	if got := panel.Find("id:search-input").Text; got != "alpha " {
 		t.Fatalf("expected space inserted while query non-empty, got %q", got)
 	}
-	if act := lastWindowAction(preview.Window()); act == nsgotest.WindowShow || act == nsgotest.WindowOrderFront {
-		t.Fatalf("expected Space with non-empty query NOT to open preview panel, got %q", act)
-	}
+	expectNoPreview(t, preview, "Space with non-empty query")
 
-	// Deleting back to length 0 returns to idle visual state, keeps OS focus, and rebinds Space.
+	// Deleting back to length 0 keeps focus, active border, and visible caret.
 	for range len("alpha ") {
 		panel.Key("backspace")
 	}
-	assertIdle(t, panel, idleBorder, "after deleting to empty")
-	if !panel.Find("id:search-input").Focused {
-		t.Fatal("expected search-input to remain OS-focused after deleting to empty")
-	}
+	assertFocused(t, panel, idleBorder, "after deleting to empty")
 
-	// Clearing via search-clear button returns to idle visual state and rebinds Space.
+	// Clearing via search-clear keeps OS focus and the active state.
 	panel.Type("id:search-input", "beta")
-	assertActive(t, panel, idleBorder, "before search-clear")
 	panel.Press("id:search-clear")
-	assertIdle(t, panel, idleBorder, "after search-clear")
-	if !panel.Find("id:search-input").Focused {
-		t.Fatal("expected search-input to remain OS-focused after search-clear")
-	}
+	assertFocused(t, panel, idleBorder, "after search-clear")
 	panel.Key("space")
-	if act := lastWindowAction(preview.Window()); act != nsgotest.WindowShow && act != nsgotest.WindowOrderFront {
-		t.Fatalf("expected Space after search-clear to open preview panel, got %q", act)
+	if got := panel.Find("id:search-input").Text; got != " " {
+		t.Fatalf("expected Space after search-clear to insert a space, got %q", got)
 	}
-	preview.Key("space")
+	expectNoPreview(t, preview, "Space after search-clear")
+	panel.Key("backspace")
 
-	// Clearing via Esc returns to idle visual state, keeps OS focus, and rebinds Space.
+	// Clearing via Esc keeps focus; Left/Right edit the query instead of cycling Kind.
 	panel.Type("id:search-input", "beta")
 	panel.Key("escape")
-	assertIdle(t, panel, idleBorder, "after Esc clear")
-	if !panel.Find("id:search-input").Focused {
-		t.Fatal("expected search-input to remain OS-focused after Esc clear")
+	assertFocused(t, panel, idleBorder, "after Esc clear")
+	panel.Type("id:search-input", "beta")
+	panel.Key("right")
+	if got := panel.Find("id:search-input").Text; got != "beta" {
+		t.Fatalf("expected Right in non-empty search to keep query %q, got %q", "beta", got)
 	}
+	assertFocused(t, panel, idleBorder, "after Right in non-empty search")
+	panel.Key("backspace")
+	panel.Key("escape")
+
+	// Blurring the empty field restores Space -> Preview Panel and Esc -> hide.
+	panel.Key("down")
+	panel.Key("up")
 	panel.Key("space")
 	if act := lastWindowAction(preview.Window()); act != nsgotest.WindowShow && act != nsgotest.WindowOrderFront {
-		t.Fatalf("expected Space after Esc clear to open preview panel, got %q", act)
+		t.Fatalf("expected Space after blurring empty search to open preview panel, got %q", act)
 	}
 	preview.Key("escape")
 

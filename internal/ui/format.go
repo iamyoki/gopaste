@@ -131,6 +131,31 @@ func kindBadgeLabel(cx *core.Scope, k clip.Kind) string {
 	}
 }
 
+// rowPreviewAccent reports whether a Clip's row preview text uses the link
+// blue: links and file-like clips, plus file-path-backed image clips.
+func rowPreviewAccent(c clip.Clip) bool {
+	if c.Kind == clip.KindLink || isFileLikeKind(c.Kind) {
+		return true
+	}
+	return c.Kind == clip.KindImage && c.FilePath != ""
+}
+
+// clipRowLabel builds the accessible name for a Clip row: source app,
+// Clip Kind, then the visible preview text.
+func (a *App) clipRowLabel(cx *core.Scope, c clip.Clip, preview string) string {
+	parts := make([]string, 0, 3)
+	if src := a.resolveSourceName(c.SourceID, c.Source); src != "" {
+		parts = append(parts, src)
+	}
+	if kind := kindBadgeLabel(cx, c.Kind); kind != "" {
+		parts = append(parts, kind)
+	}
+	if preview != "" {
+		parts = append(parts, preview)
+	}
+	return strings.Join(parts, " · ")
+}
+
 func kindIcon(k clip.Kind) func() *core.SVG {
 	switch k {
 	case clip.KindLink:

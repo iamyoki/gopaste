@@ -1339,17 +1339,11 @@ func TestDetailMetadataTruncationTooltipAndSelection(t *testing.T) {
 	}, "tooltip displaying full preview-file-path")
 	panel.HoverOut()
 
-	// The top inset filename card in detailPane keeps wrapping normally (MaxLines == 0).
-	foundTopCard := false
-	for _, v := range panel.Query("id:detail-scroll-content >> text:" + longName) {
-		if v.ID != nameView.ID && v.MaxLines == 0 && v.Props.Selectable == core.SelectableOn {
-			assertAncestorWindowDragOff(t, v, "detail-top-filename-card")
-			foundTopCard = true
-		}
+	// The top detail filename is a plain clickable ui.Link under WindowDragOff.
+	if !panel.Exists("id:action-open-file") {
+		t.Fatal("expected clickable action-open-file link in detail pane")
 	}
-	if !foundTopCard {
-		t.Fatal("expected top inset filename card to keep MaxLines == 0 and SelectableOn")
-	}
+	assertAncestorWindowDragOff(t, panel.Find("id:action-open-file"), "detail-top-filename-link")
 
 	// Standard metadata rows (Kind / Source / Time) and file metadata rows (Size / Format)
 	// disable window drag and allow selection consistently.

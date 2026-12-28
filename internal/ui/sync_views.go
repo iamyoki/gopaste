@@ -346,7 +346,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 							TestID:          "settings-sync-repo-input",
 							Value:           st.repoNameDraft.Get,
 							PlaceholderFunc: func() string { return locales.SyncRepoNamePlaceholder(cx) },
-							Style:           core.Style{Width: core.Pt(180), Padding: core.Symmetric(spaceXS, spaceSM)},
+							Style:           core.Style{Width: core.Pt(settingsControlWidth), Padding: core.Symmetric(spaceXS, spaceSM)},
 							OnChange:        st.repoNameDraft.Set,
 						},
 					}
@@ -386,7 +386,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 									Value:           st.passphraseDraft.Get,
 									Masked:          true,
 									PlaceholderFunc: func() string { return locales.SyncPassphrasePlaceholder(cx) },
-									Style:           core.Style{Width: core.Pt(160), Padding: core.Symmetric(spaceXS, spaceSM)},
+									Style:           core.Style{Width: core.Pt(settingsControlWidth), Padding: core.Symmetric(spaceXS, spaceSM)},
 									OnChange:        st.passphraseDraft.Set,
 								},
 								ui.Button{

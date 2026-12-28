@@ -54,6 +54,36 @@ func countSettingsSurfaces(app *nsgotest.App) int {
 	return count
 }
 
+func TestSettingsInputControlsShareOneWidth(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
+	win := openSettingsFromTray(t, app)
+
+	recorder := win.Find("id:settings-hotkey-recorder")
+	maxItems := win.Find("id:settings-max-items")
+	maxDays := win.Find("id:settings-max-days")
+	for name, v := range map[string]*nsgotest.View{
+		"settings-hotkey-recorder": recorder,
+		"settings-max-items":       maxItems,
+		"settings-max-days":        maxDays,
+	} {
+		if v == nil {
+			t.Fatalf("%s not found", name)
+		}
+		if math.Abs(float64(v.Bounds().Size.Width)-160) > 0.5 {
+			t.Fatalf("%s width = %v, want 160", name, v.Bounds().Size.Width)
+		}
+	}
+	recRight := recorder.Bounds().Origin.X + recorder.Bounds().Size.Width
+	if diff := math.Abs(float64(recRight - (maxItems.Bounds().Origin.X + maxItems.Bounds().Size.Width))); diff > 0.5 {
+		t.Fatalf("recorder and max-items right edges differ by %v", diff)
+	}
+	if diff := math.Abs(float64(recRight - (maxDays.Bounds().Origin.X + maxDays.Bounds().Size.Width))); diff > 0.5 {
+		t.Fatalf("recorder and max-days right edges differ by %v", diff)
+	}
+}
+
 func TestSettingsWindowSingleInstanceFromTrayAndMainPanel(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 

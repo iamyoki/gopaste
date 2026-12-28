@@ -12,16 +12,15 @@ import (
 	"gopaste/internal/locales"
 )
 
-// draggableScrollContent keeps WindowDragOn across empty scrollable backgrounds
-// while leaving rightMargin uncovered on the right edge so NSGo's overlay
-// scrollbar track/thumb hits the scrollbar directly instead of HTCAPTION.
-func draggableScrollContent(testID string, rightMargin core.Points, padding core.Edges, gap core.Points, children []core.Node) core.Node {
+// draggableScrollContent keeps WindowDragOn across scrollable backgrounds. It
+// takes no layout margin: inset comes from its own padding so the scroll
+// viewport and the content share one box.
+func draggableScrollContent(testID string, padding core.Edges, gap core.Points, children []core.Node) core.Node {
 	return core.View{
 		TestID:  testID,
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 		Style: core.Style{
 			MinHeight: core.Pct(100),
-			Margin:    core.Edges{Right: rightMargin},
 			Padding:   padding,
 			Gap:       gap,
 		},
@@ -35,7 +34,7 @@ func (a *App) kindIconToolbar(cx *core.Scope) core.Node {
 		Horizontal:    true,
 		HideIndicator: true,
 		EdgeEffects:   core.EdgeEffects{Left: core.EdgeEffectSoft, Right: core.EdgeEffectSoft},
-		Style:         core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MaxWidth: core.Pt(240)},
+		Style:         core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MaxWidth: core.Pt(240), Margin: core.Edges{Right: -spaceXS}},
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				kinds := a.visibleKinds()
@@ -107,7 +106,7 @@ func (a *App) searchBar(cx *core.Scope) core.Node {
 		},
 		StyleFunc: func() core.Style {
 			border := colors.FieldBorder()
-			if focused.Get() && !a.isSearchIdle() {
+			if focused.Get() {
 				border = colors.Accent()
 			}
 			return core.Style{
@@ -128,8 +127,8 @@ func (a *App) searchBar(cx *core.Scope) core.Node {
 				Value:               a.query.Get,
 				OnChange:            func(text string) { a.query.Set(text); a.refresh(false) },
 				OnCompositionChange: func(c core.Composition) { a.composing.Set(c.Composing) },
-				OnFocus:             func() { focused.Set(true) },
-				OnBlur:              func() { focused.Set(false); a.composing.Set(false) },
+				OnFocus:             func() { focused.Set(true); a.searchFocused.Set(true) },
+				OnBlur:              func() { focused.Set(false); a.searchFocused.Set(false); a.composing.Set(false) },
 				PlaceholderFunc:     func() string { return locales.SearchPlaceholder(cx) },
 				Style: core.Style{
 					FlexGrow:    1,
@@ -141,7 +140,7 @@ func (a *App) searchBar(cx *core.Scope) core.Node {
 					BorderWidth: core.Zero,
 				},
 				StyleFunc: func() core.Style {
-					if a.isSearchIdle() {
+					if !focused.Get() {
 						// Use non-zero RGB with alpha 0 because CaretColor == 0 falls back to SelectionColor.
 						return core.Style{CaretColor: core.RGBA(0xffffff, 0)}
 					}
@@ -175,14 +174,18 @@ const (
 	detailMediaFallbackH = 280.0
 )
 
-var rowTextFadeMask = &core.Gradient{
-	Kind:  core.GradientLinear,
-	Angle: 90,
-	Stops: []core.ColorStop{
-		{Color: core.RGBA(0, 1), At: core.Pct(0)},
-		{Color: core.RGBA(0, 1), At: core.Pct(65)},
-		{Color: core.RGBA(0, 0), At: core.Pct(100)},
-	},
+// clipListScrollbarTheme keeps the Clip list scrollbar compact and closer to
+// the sidebar's right edge so the reduced 8pt list margin never collides with
+// the thumb.
+func clipListScrollbarTheme(cx *core.Scope) *base.ScrollbarTheme {
+	theme := ui.ScrollbarTheme(cx)
+	if theme.Vertical != nil {
+		theme.Vertical.Style = theme.Vertical.Style.Merge(core.Style{
+			Width:   core.Pt(8),
+			Padding: core.Symmetric(2, 2),
+		})
+	}
+	return theme
 }
 
 func listScrollMask(fadeTop, fadeBottom bool, viewportH float64) *core.Gradient {
@@ -240,6 +243,7 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 	return core.Scroll{
 		TestID: "clip-list",
 		Ref:    &a.clipListScrollRef,
+		Bar:    clipListScrollbarTheme(cx),
 		Style:  ui.FillRest,
 		StyleFunc: func() core.Style {
 			mask := listScrollMask(fadeTop.Get(), fadeBottom.Get(), viewportH.Get())
@@ -260,181 +264,163 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 				list := a.clips.Get()
 				clear(a.clipRowRefs)
 				children := make([]core.Node, 0, len(list))
-				if len(list) == 0 {
-					note := locales.EmptyHistory(cx)
-					if a.query.GetUntracked() != "" || a.kind.GetUntracked() != "" {
-						note = locales.NoMatches(cx)
-					}
-					children = append(children, core.View{
-						Style: core.Style{Padding: core.Symmetric(spaceMD, spaceSM)},
+				// Empty and no-match messages render once in the detail pane only;
+				// repeating them in the list column reads like a broken panel.
+				for i, c := range list {
+					id := c.ID
+					preview := rowPreviewText(c)
+
+					const (
+						rowPadX core.Points = spaceSM
+						rowPadY core.Points = spaceSM
+					)
+					pinWrap := core.View{
+						Style: core.Style{
+							Position:       core.Absolute,
+							Right:          core.Pt(rowPadX),
+							Top:            core.Pt(0),
+							Bottom:         core.Pt(0),
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+							ZIndex:         2,
+						},
+						StyleFunc: func() core.Style {
+							if a.isPinned(id) {
+								return core.Style{Opacity: core.Alpha(1)}
+							}
+							return core.Style{
+								Opacity: core.Alpha(0),
+								GroupStyle: &core.GroupStyle{
+									Name:  "clip-row",
+									Hover: &core.Style{Opacity: core.Alpha(1)},
+								},
+							}
+						},
 						Children: []core.Node{
-							core.Text{
-								Content:   note,
-								Style:     typeCaption,
-								StyleFunc: ui.Colored(colors.Muted),
+							ui.IconButton{
+								TestID:   fmt.Sprintf("pin-btn-%d", i),
+								Icon:     lucide.Pin,
+								Size:     22,
+								IconSize: 12,
+								LabelFunc: func() string {
+									if a.isPinned(id) {
+										return locales.Unpin(cx)
+									}
+									return locales.Pin(cx)
+								},
+								Selected: func() bool { return a.isPinned(id) },
+								OnPress:  func() { a.togglePin(id) },
 							},
 						},
-					})
-				} else {
-					for i, c := range list {
-						id := c.ID
-						preview := rowPreviewText(c)
+					}
 
-						const (
-							kindIconSize core.Points = 14
-							rowPadRight  core.Points = 6 // matches (26 - 14) / 2 inside toolbar IconButton
-						)
-						pinWrap := core.View{
-							Style: core.Style{
-								Position:       core.Absolute,
-								Right:          core.Pt(rowPadRight + kindIconSize + spaceXS),
-								Top:            core.Pt(0),
-								Bottom:         core.Pt(0),
-								JustifyContent: core.JustifyCenter,
-								ZIndex:         2,
-							},
-							StyleFunc: func() core.Style {
-								if a.isPinned(id) {
-									return core.Style{Opacity: core.Alpha(1)}
-								}
-								return core.Style{
-									Opacity: core.Alpha(0),
-									GroupStyle: &core.GroupStyle{
-										Name:  "clip-row",
-										Hover: &core.Style{Opacity: core.Alpha(1)},
-									},
-								}
-							},
-							Children: []core.Node{
-								ui.IconButton{
-									TestID:   fmt.Sprintf("pin-btn-%d", i),
-									Icon:     lucide.Pin,
-									Size:     22,
-									IconSize: 12,
-									LabelFunc: func() string {
-										if a.isPinned(id) {
-											return locales.Unpin(cx)
-										}
-										return locales.Pin(cx)
-									},
-									Selected: func() bool { return a.isPinned(id) },
-									OnPress:  func() { a.togglePin(id) },
-								},
-							},
+					rowChildren := make([]core.Node, 0, 4)
+					if appIcon := a.appIcons.iconNode(c.SourceID, fmt.Sprintf("clip-app-icon-%d", i), 16); appIcon != nil {
+						rowChildren = append(rowChildren, appIcon)
+					}
+					thumb := a.media.thumbnailNode(c, fmt.Sprintf("clip-thumb-%d", i), core.Pt(32), core.Pt(32), core.Cover)
+					if c.Kind == clip.KindColor {
+						if cv, ok := clip.ParseCSSColor(c.Text); ok {
+							rowChildren = append(rowChildren, colorSwatch(cx, cv, 16, fmt.Sprintf("clip-swatch-%d", i)))
 						}
-
-						rowChildren := make([]core.Node, 0, 4)
-						if appIcon := a.appIcons.iconNode(c.SourceID, fmt.Sprintf("clip-app-icon-%d", i), 16); appIcon != nil {
-							rowChildren = append(rowChildren, appIcon)
-						}
-						thumb := a.media.thumbnailNode(c, fmt.Sprintf("clip-thumb-%d", i), core.Pt(32), core.Pt(32), core.Cover)
-						if c.Kind == clip.KindColor {
-							if cv, ok := clip.ParseCSSColor(c.Text); ok {
-								rowChildren = append(rowChildren, colorSwatch(cx, cv, 16, fmt.Sprintf("clip-swatch-%d", i)))
+					} else if c.Kind == clip.KindImage && thumb != nil {
+						rowChildren = append(rowChildren, thumb)
+					} else if c.Kind == clip.KindVideo && thumb != nil {
+						videoPath := c.FilePath
+						rowChildren = append(rowChildren, core.Dynamic(func(_ *core.Scope) core.Node {
+							if a.media.videoFrame(videoPath) != nil {
+								return thumb
 							}
-						} else if c.Kind == clip.KindImage && thumb != nil {
-							rowChildren = append(rowChildren, thumb)
-						} else if c.Kind == clip.KindVideo && thumb != nil {
-							videoPath := c.FilePath
-							rowChildren = append(rowChildren, core.Dynamic(func(_ *core.Scope) core.Node {
-								if a.media.videoFrame(videoPath) != nil {
-									return thumb
-								}
-								return nil
-							}))
-						}
-						if c.Kind == clip.KindImage && preview != "" {
-							rowChildren = append(rowChildren, core.Text{
-								TestID:   fmt.Sprintf("clip-ocr-text-%d", i),
-								Content:  preview,
-								MaxLines: 2,
-								Style: typeCaption.Merge(core.Style{
-									FlexGrow: 1,
-									MinWidth: core.Pt(0),
-									Mask:     rowTextFadeMask,
-								}),
-								StyleFunc: ui.Colored(colors.Muted),
-							})
-						} else if preview != "" {
-							rowChildren = append(rowChildren, core.Text{
-								Content:  preview,
-								MaxLines: 2,
-								Style: typeBody.Merge(core.Style{
-									FlexGrow: 1,
-									MinWidth: core.Pt(0),
-									Mask:     rowTextFadeMask,
-								}),
-							})
-						} else {
-							rowChildren = append(rowChildren, ui.Spacer{})
-						}
-						rowChildren = append(rowChildren, core.Icon{
-							TestID: fmt.Sprintf("clip-kind-icon-%d", i),
-							SVG:    kindIcon(c.Kind)(),
-							Style: core.Style{
-								Width:      core.Pt(kindIconSize),
-								Height:     core.Pt(kindIconSize),
-								FlexShrink: core.NoShrink,
-							},
+							return nil
+						}))
+					}
+					if c.Kind == clip.KindImage && preview != "" {
+						rowChildren = append(rowChildren, core.Text{
+							TestID:   fmt.Sprintf("clip-ocr-text-%d", i),
+							Content:  preview,
+							MaxLines: 2,
+							Style: typeCaption.Merge(core.Style{
+								FlexGrow: 1,
+								MinWidth: core.Pt(0),
+							}),
 							StyleFunc: func() core.Style {
-								return core.Style{Color: ui.Alpha(colors.Muted(), 0.45)}
+								if rowPreviewAccent(c) {
+									return core.Style{Color: colors.Accent()}
+								}
+								return core.Style{Color: colors.Muted()}
 							},
 						})
-						rowChildren = append(rowChildren, pinWrap)
-
-						rowDesktop := core.DesktopViewProps{WindowDrag: core.WindowDragOff}
-						if hasFileBackedPath(c.Kind) {
-							rowDesktop = mergeDragProps(rowDesktop, a.media.dragFilesProps(c))
-						}
-						var rowRef core.Ref
-						a.clipRowRefs[id] = &rowRef
-						row := core.View{
-							TestID:   fmt.Sprintf("clip-row-%d", i),
-							Ref:      &rowRef,
-							Role:     core.RoleButton,
-							Label:    preview,
-							Selected: func() bool { return a.selectedID.Get() == id },
-							Desktop:  rowDesktop,
-							OnPress: func(ev core.PressEvent) {
-								a.selectedID.Set(id)
-								a.blurSearchToPanel()
-								if ev.Clicks >= 2 {
-									a.pasteClip(id)
-								}
-							},
-							Style: core.Style{
-								Position:     core.Relative,
-								Group:        "clip-row",
-								Direction:    core.Row,
-								AlignItems:   core.AlignCenter,
-								Gap:          spaceSM,
-								Padding:      core.Edges{Top: spaceSM, Right: rowPadRight, Bottom: spaceSM, Left: spaceSM},
-								CornerRadius: radiusControl,
-								BorderCurve:  core.BorderCurveContinuous,
-								Overflow:     core.Hidden,
-							},
+					} else if preview != "" {
+						rowChildren = append(rowChildren, core.Text{
+							Content:  preview,
+							MaxLines: 2,
+							Style: typeBody.Merge(core.Style{
+								FlexGrow: 1,
+								MinWidth: core.Pt(0),
+							}),
 							StyleFunc: func() core.Style {
-								bg := core.Transparent
-								if a.selectedID.Get() == id {
-									bg = ui.Alpha(colors.Text(), 0.1)
+								if rowPreviewAccent(c) {
+									return core.Style{Color: colors.Accent()}
 								}
-								return core.Style{
-									Background: bg,
-									Hover:      &core.Style{Background: ui.Alpha(colors.Text(), 0.06)},
-									Selected:   &core.Style{Background: ui.Alpha(colors.Text(), 0.1)},
-								}
+								return core.Style{}
 							},
-							Children: rowChildren,
-						}
-						children = append(children, row)
+						})
+					} else {
+						rowChildren = append(rowChildren, ui.Spacer{})
 					}
+					rowChildren = append(rowChildren, pinWrap)
+
+					rowDesktop := core.DesktopViewProps{WindowDrag: core.WindowDragOff}
+					if hasFileBackedPath(c.Kind) {
+						rowDesktop = mergeDragProps(rowDesktop, a.media.dragFilesProps(c))
+					}
+					var rowRef core.Ref
+					a.clipRowRefs[id] = &rowRef
+					row := core.View{
+						TestID:   fmt.Sprintf("clip-row-%d", i),
+						Ref:      &rowRef,
+						Role:     core.RoleButton,
+						Label:    a.clipRowLabel(cx, c, preview),
+						Selected: func() bool { return a.selectedID.Get() == id },
+						Desktop:  rowDesktop,
+						OnPress: func(ev core.PressEvent) {
+							a.selectedID.Set(id)
+							a.blurSearchToPanel()
+							if ev.Clicks >= 2 {
+								a.pasteClip(id)
+							}
+						},
+						Style: core.Style{
+							Position:     core.Relative,
+							Group:        "clip-row",
+							Direction:    core.Row,
+							AlignItems:   core.AlignCenter,
+							Gap:          spaceSM,
+							Padding:      core.Edges{Top: rowPadY, Right: rowPadX, Bottom: rowPadY, Left: rowPadX},
+							CornerRadius: radiusControl,
+							BorderCurve:  core.BorderCurveContinuous,
+							Overflow:     core.Hidden,
+						},
+						StyleFunc: func() core.Style {
+							bg := core.Transparent
+							if a.selectedID.Get() == id {
+								bg = ui.Alpha(colors.Text(), 0.1)
+							}
+							return core.Style{
+								Background: bg,
+								Hover:      &core.Style{Background: ui.Alpha(colors.Text(), 0.06)},
+								Selected:   &core.Style{Background: ui.Alpha(colors.Text(), 0.1)},
+							}
+						},
+						Children: rowChildren,
+					}
+					children = append(children, row)
 				}
 
 				return draggableScrollContent(
 					"clip-list-content",
-					spaceMD,
-					core.Edges{Right: 0, Bottom: spaceMD, Left: spaceMD},
-					spaceMicro,
+					core.Edges{Right: spaceSM, Bottom: spaceMD, Left: spaceSM},
+					spaceSM,
 					children,
 				)
 			}),
@@ -467,32 +453,20 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			if href == "" {
 				href = c.Text
 			}
-			bodyNode = hstack(core.Style{Gap: spaceXS, AlignItems: core.AlignStart},
-				core.View{
-					Selectable: true,
-					Desktop:    core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-					Style:      core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
-					Children: []core.Node{
-						core.Text{
-							TestID:     "detail-link-text",
-							Content:    href,
-							Selectable: core.SelectableOn,
-							Style:      typeBody,
-							StyleFunc:  func() core.Style { return core.Style{Color: colors.Accent()} },
+			bodyNode = core.View{
+				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+				Style:   core.Style{MinWidth: core.Pt(0)},
+				Children: []core.Node{
+					ui.Link{
+						TestID: "detail-link",
+						Text:   href,
+						Label:  href,
+						OnPress: func() {
+							cx.OpenURL(href, nil)
 						},
 					},
 				},
-				ui.IconButton{
-					TestID:    "detail-link",
-					Icon:      lucide.ExternalLink,
-					LabelFunc: func() string { return locales.PreviewOpenLink(cx) },
-					Tooltip:   func() string { return locales.PreviewOpenLink(cx) },
-					Variant:   ui.IconButtonGhost,
-					Size:      24,
-					IconSize:  13,
-					OnPress:   func() { cx.OpenURL(href, nil) },
-				},
-			)
+			}
 		case clip.KindColor:
 			bodyNode = a.colorDetailNode(cx, c)
 		case clip.KindText:
@@ -521,7 +495,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 						StyleFunc: func() core.Style {
 							h := detailMediaFallbackH
 							if imgW, imgH, ok := a.media.imageDims(imgPath); ok && imgW > 0 && imgH > 0 {
-								availW := float64(a.panelWidth.Get()) - 310 - 48
+								availW := float64(a.panelWidth.Get()) - float64(a.sidebarWidth.Get()) - 48
 								if availW < 240 {
 									availW = 240
 								}
@@ -589,20 +563,24 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				label = string(c.Kind)
 			}
 			if label != "" {
+				var info core.Node
+				if c.FilePath != "" {
+					path, name := c.FilePath, c.FileName
+					info = ui.Link{
+						TestID: "action-open-file",
+						Text:   label,
+						Label:  label,
+						OnPress: func() {
+							cx.OpenFile(core.SharedFile{Path: path, Name: name}, func(bool, error) {})
+						},
+					}
+				} else {
+					info = core.Text{Content: label, Selectable: core.SelectableOn, Style: typeCode}
+				}
 				mediaChildren = append(mediaChildren, core.View{
-					Selectable: true,
-					Desktop:    mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(c)),
-					Style:      core.Style{Padding: core.All(spaceMD), CornerRadius: radiusControl, BorderCurve: core.BorderCurveContinuous},
-					StyleFunc:  ui.Filled(colors.Inset),
-					Children: []core.Node{
-						core.Text{Content: label, Selectable: core.SelectableOn, Style: typeCode},
-					},
-				})
-			}
-			if openBtn := previewOpenActionNode(cx, c); openBtn != nil {
-				mediaChildren = append(mediaChildren, core.View{
-					Style:    core.Style{Direction: core.Row, Gap: spaceSM, AlignItems: core.AlignCenter},
-					Children: []core.Node{openBtn},
+					Desktop:  core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+					Style:    core.Style{MinWidth: core.Pt(0)},
+					Children: []core.Node{info},
 				})
 			}
 			bodyNode = vstack(core.Style{Gap: spaceSM}, mediaChildren...)
@@ -641,7 +619,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				Direction:      core.Row,
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifySpaceBetween,
-				Padding:        core.Symmetric(spaceSM, spaceLG),
+				Padding:        core.Symmetric(spaceSM, spaceMD),
 				Borders:        core.Edges{Top: 1},
 				FlexShrink:     core.NoShrink,
 			},
@@ -698,8 +676,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				Children: []core.Node{
 					draggableScrollContent(
 						"detail-scroll-content",
-						spaceMD,
-						core.Edges{Top: spaceLG, Right: spaceXS, Bottom: spaceLG, Left: spaceLG},
+						core.Edges{Top: 0, Right: spaceMD, Bottom: spaceMD, Left: spaceMD},
 						spaceMD,
 						[]core.Node{
 							bodyNode,
@@ -794,7 +771,10 @@ func shortcutActionButton(
 			// },
 			core.Text{
 				ContentFunc: func() string { return labelFn(cx) },
-				Style:       typeLabel,
+				Style: core.Style{
+					FontSize:   typeLabel.FontSize,
+					FontWeight: typeLabel.FontWeight,
+				},
 			},
 			shortcutKeycap(cx, primary, capIcons...),
 		},

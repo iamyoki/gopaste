@@ -75,11 +75,11 @@ type App struct {
 	clipboard        *ScopeClipboard
 	clipReader       clip.ClipboardReader
 	paster           clip.Paster
-	focusRestorer  clip.FocusRestorer
-	ocrAdapter     clip.OCR
-	appIconAdapter clip.AppIcon
-	sourceNameFn   func(sourceID, fallback string) string
-	watcher        *clipboardWatcher
+	focusRestorer    clip.FocusRestorer
+	ocrAdapter       clip.OCR
+	appIconAdapter   clip.AppIcon
+	sourceNameFn     func(sourceID, fallback string) string
+	watcher          *clipboardWatcher
 	settingsStore    clip.SettingsStore
 	settingsWriter   *settingsWriter
 	settingsSections []SettingsSection
@@ -102,6 +102,7 @@ type App struct {
 	clips               *core.Signal[[]clip.Clip]
 	query               *core.Signal[string]
 	composing           *core.Signal[bool]
+	searchFocused       *core.Signal[bool]
 	kind                *core.Signal[clip.Kind]
 	selectedID          *core.Signal[string]
 	sidebarOpen         *core.Signal[bool]
@@ -113,15 +114,15 @@ type App struct {
 	accessibilityDenied *core.Signal[bool]
 	pasteError          *core.Signal[string]
 
-	searchRef          core.Ref
-	panelFocusRef      core.Ref
-	clipListScrollRef  core.Ref
-	clipRowRefs        map[string]*core.Ref
-	kindTabRefs        map[clip.Kind]*core.Ref
-	applyingPaste      bool
-	panelWidth         *core.Signal[float32]
-	panelHeight        *core.Signal[float32]
-	panelMoved         *core.Signal[bool]
+	searchRef         core.Ref
+	panelFocusRef     core.Ref
+	clipListScrollRef core.Ref
+	clipRowRefs       map[string]*core.Ref
+	kindTabRefs       map[clip.Kind]*core.Ref
+	applyingPaste     bool
+	panelWidth        *core.Signal[float32]
+	panelHeight       *core.Signal[float32]
+	panelMoved        *core.Signal[bool]
 	panelDefaultPos   optionalPoint
 	panelLastPos      optionalPoint
 	panelAnchorPos    optionalPoint
@@ -157,6 +158,7 @@ func (a *App) Mount(cx *core.Scope) {
 	a.clips = core.NewSignalFunc[[]clip.Clip](cx, nil, nil)
 	a.query = core.NewSignal(cx, "")
 	a.composing = core.NewSignal(cx, false)
+	a.searchFocused = core.NewSignal(cx, false)
 	a.kind = core.NewSignal[clip.Kind](cx, "")
 	a.selectedID = core.NewSignal(cx, "")
 	a.sidebarOpen = core.NewSignal(cx, true)
@@ -332,34 +334,35 @@ func (a *App) trayMenu(cx *core.Scope) []desktop.MenuItem {
 }
 
 func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
-	// Dynamically bind Space: when search is idle (empty and not IME composing),
-	// capture Space even while the input keeps OS focus for IME readiness.
-	// While typing or composing, yield Space to the focused input so typing and
-	// candidate selection work normally (while keeping Space working when the
-	// user arrows into the list).
+	// Space keeps its native behavior inside the search field (typing a space);
+	// it toggles the Preview Panel only while no text input holds focus, so IME
+	// composition and query editing are never interrupted.
+	cx.OnKeyWith("space", core.KeyOptions{When: core.KeyNotEditing}, func() {
+		a.togglePreviewPanel()
+	})
+	// Left/Right yield to the search field while it holds text or an IME
+	// composition so the caret moves normally inside the query. With an empty
+	// idle search they blur the field and cycle Clip Kinds, keeping the
+	// keyboard-only fast path intact.
 	cx.Effect(func() {
 		if a.clearConfirmOpen.Get() || a.menuOpen.Get() {
 			return
 		}
-		when := core.KeyNotEditing
-		if a.isSearchIdle() {
-			when = core.KeyAlways
+		if a.searchFocused.Get() && (a.query.Get() != "" || a.composing.Get()) {
+			return
 		}
-		cx.OnKeyWith("space", core.KeyOptions{When: when}, func() {
-			a.togglePreviewPanel()
+		cx.OnKeyWith("left", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
+			if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+				return
+			}
+			a.cycleKind(-1)
 		})
-	})
-	cx.OnKeyWith("left", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
-		if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
-			return
-		}
-		a.cycleKind(-1)
-	})
-	cx.OnKeyWith("right", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
-		if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
-			return
-		}
-		a.cycleKind(1)
+		cx.OnKeyWith("right", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
+			if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+				return
+			}
+			a.cycleKind(1)
+		})
 	})
 	cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
 		if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
@@ -535,126 +538,142 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 		Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 		Children: []core.Node{
 			vstack(core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-				ui.SidebarShell{
-					TestID:         "sidebar-shell",
-					Variant:        ui.SidebarShellInset,
-					DefaultWidth:   310,
-					MinWidth:       260,
-					MaxWidth:       420,
-					Width:          a.sidebarWidth.Get,
-					OnWidthChange:  a.sidebarWidth.Set,
-					Open:           a.sidebarOpen.Get,
-					OnOpenChange:   func(open bool) { a.sidebarOpen.Set(open) },
-					ToggleLabel:    locales.ToggleSidebar(cx),
-					ResizeLabel:    locales.ResizeSidebar(cx),
-					SidebarActions: []core.Node{a.kindIconToolbar(cx)},
-					Sidebar: []core.Node{
-						core.View{
-							Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-							Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Gap: spaceSM},
-							Children: []core.Node{
-								core.View{
-									Style:    core.Style{Padding: core.Symmetric(0, spaceMD), FlexShrink: core.NoShrink},
-									Children: []core.Node{a.searchBar(cx)},
-								},
-								core.View{
-									Style:    ui.FillRest,
-									Children: []core.Node{a.flatClipList(cx)},
+				// SidebarShellInset adds its own 4pt inset around the toggle and
+				// header leading edge; compensate the left inset so the toggle
+				// shares the search bar's 8pt compensated left edge.
+				core.Func(func(cx *core.Scope) core.Node {
+					prevInsets := core.InsetsFunc(cx)
+					core.ProvideInsets(cx, func() core.Edges {
+						in := prevInsets()
+						in.Left -= spaceXS
+						return in
+					})
+					return ui.SidebarShell{
+						TestID:         "sidebar-shell",
+						Variant:        ui.SidebarShellInset,
+						DefaultWidth:   310,
+						MinWidth:       260,
+						MaxWidth:       420,
+						Width:          a.sidebarWidth.Get,
+						OnWidthChange:  a.sidebarWidth.Set,
+						Open:           a.sidebarOpen.Get,
+						OnOpenChange:   func(open bool) { a.sidebarOpen.Set(open) },
+						ToggleLabel:    locales.ToggleSidebar(cx),
+						ResizeLabel:    locales.ResizeSidebar(cx),
+						SidebarActions: []core.Node{a.kindIconToolbar(cx)},
+						Sidebar: []core.Node{
+							core.View{
+								Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+								Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Gap: spaceSM},
+								Children: []core.Node{
+									core.View{
+										Style:    core.Style{Padding: core.Symmetric(0, spaceSM), FlexShrink: core.NoShrink},
+										Children: []core.Node{a.searchBar(cx)},
+									},
+									core.View{
+										Style:    ui.FillRest.Merge(core.Style{Margin: core.Edges{Top: 4}}),
+										Children: []core.Node{a.flatClipList(cx)},
+									},
 								},
 							},
 						},
-					},
-					SidebarFooter: []core.Node{
-						core.View{
-							Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-							Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, Gap: spaceMicro},
-							Children: []core.Node{
-								core.Text{
-									TestID: "clip-count",
-									ContentFunc: func() string {
-										n := len(a.clips.Get())
-										if n == 1 {
-											return locales.ClipCountOne(cx)
-										}
-										return locales.ClipCount(cx, strconv.Itoa(n))
+						SidebarFooter: []core.Node{
+							core.View{
+								Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+								Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, Gap: spaceMicro},
+								Children: []core.Node{
+									core.Text{
+										TestID: "clip-count",
+										ContentFunc: func() string {
+											n := len(a.clips.Get())
+											if n == 1 {
+												return locales.ClipCountOne(cx)
+											}
+											return locales.ClipCount(cx, strconv.Itoa(n))
+										},
+										Style:     typeCaption,
+										StyleFunc: ui.Colored(colors.Muted),
 									},
-									Style:     typeCaption,
-									StyleFunc: ui.Colored(colors.Muted),
-								},
-								a.footerSyncStatusNode(cx),
-								ui.Spacer{},
-								a.footerSyncButtonNode(cx),
-								a.restoreSizeButton(cx),
-								ui.IconButton{
-									TestID:    "always-on-top-btn",
-									Icon:      squareArrowUpEnter,
-									Size:      26,
-									IconSize:  14,
-									LabelFunc: func() string { return locales.MenuAlwaysOnTop(cx) },
-									Tooltip:   func() string { return locales.MenuAlwaysOnTop(cx) },
-									Selected:  a.alwaysOnTop.Get,
-									OnPress:   a.toggleAlwaysOnTop,
-								},
-								ui.Menu{
-									TestID:       "more-menu-btn",
-									Open:         a.menuOpen.Get,
-									OnOpenChange: func(open bool, _ base.Reason) { a.menuOpen.Set(open) },
-									Placement:    core.PlaceTop,
-									Align:        core.AlignEnd,
-									Trigger: ui.Button{
-										Icon:    lucide.Ellipsis,
-										Label:   locales.MoreActions(cx),
-										Variant: ui.ButtonGhost,
-										Size:    ui.SizeSmall,
-									},
-									Children: []core.Node{
-										ui.MenuItem{
-											TestID:   "menu-settings",
-											TextFunc: func() string { return locales.MenuSettings(cx) },
-											Icon:     lucide.Settings,
-											OnSelect: func() {
-												if a.onSettings != nil {
-													a.onSettings()
-													return
-												}
-												a.OpenSettings()
+									a.footerSyncStatusNode(cx),
+									ui.Spacer{},
+									hstack(core.Style{Gap: spaceSM},
+										a.footerSyncButtonNode(cx),
+										a.restoreSizeButton(cx),
+										ui.IconButton{
+											TestID:    "always-on-top-btn",
+											Icon:      squareArrowUpEnter,
+											Size:      26,
+											IconSize:  14,
+											LabelFunc: func() string { return locales.MenuAlwaysOnTop(cx) },
+											Tooltip:   func() string { return locales.MenuAlwaysOnTop(cx) },
+											Selected:  a.alwaysOnTop.Get,
+											OnPress:   a.toggleAlwaysOnTop,
+										},
+										ui.Menu{
+											TestID:       "more-menu-btn",
+											Open:         a.menuOpen.Get,
+											OnOpenChange: func(open bool, _ base.Reason) { a.menuOpen.Set(open) },
+											Placement:    core.PlaceTop,
+											Align:        core.AlignEnd,
+											Trigger: ui.Button{
+												Icon:     lucide.Ellipsis,
+												Label:    locales.MoreActions(cx),
+												Variant:  ui.ButtonGhost,
+												Size:     ui.SizeSmall,
+												Side:     26,
+												IconSize: 14,
+												Style:    core.Style{Width: core.Pt(26), Height: core.Pt(26)},
+											},
+											Children: []core.Node{
+												ui.MenuItem{
+													TestID:   "menu-settings",
+													TextFunc: func() string { return locales.MenuSettings(cx) },
+													Icon:     lucide.Settings,
+													OnSelect: func() {
+														if a.onSettings != nil {
+															a.onSettings()
+															return
+														}
+														a.OpenSettings()
+													},
+												},
 											},
 										},
-									},
+									),
 								},
 							},
 						},
-					},
-					Header: []core.Node{
-						core.Dynamic(func(cx *core.Scope) core.Node {
-							c, ok := a.selectedClip()
-							if !ok {
-								return hstack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: spaceSM},
-									core.Text{ContentFunc: func() string { return locales.AppName(cx) }, Style: typeLabel},
+						Header: []core.Node{
+							core.Dynamic(func(cx *core.Scope) core.Node {
+								c, ok := a.selectedClip()
+								if !ok {
+									return hstack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: spaceSM},
+										core.Text{ContentFunc: func() string { return locales.AppName(cx) }, Style: typeLabel},
+									)
+								}
+								metaText := formatRelativeTime(cx, c.UpdatedAt)
+								headerChildren := make([]core.Node, 0, 2)
+								if iconNode := a.appIcons.iconNode(c.SourceID, "detail-app-icon", 16); iconNode != nil {
+									headerChildren = append(headerChildren, iconNode)
+								}
+								headerChildren = append(headerChildren,
+									core.Text{
+										TestID:        "detail-header-meta",
+										Content:       metaText,
+										MaxLines:      1,
+										EllipsizeMode: core.EllipsizeTail,
+										Style:         typeCaption,
+										StyleFunc:     ui.Colored(colors.Muted),
+									},
 								)
-							}
-							metaText := formatRelativeTime(cx, c.UpdatedAt)
-							headerChildren := make([]core.Node, 0, 2)
-							if iconNode := a.appIcons.iconNode(c.SourceID, "detail-app-icon", 16); iconNode != nil {
-								headerChildren = append(headerChildren, iconNode)
-							}
-							headerChildren = append(headerChildren,
-								core.Text{
-									TestID:        "detail-header-meta",
-									Content:       metaText,
-									MaxLines:      1,
-									EllipsizeMode: core.EllipsizeTail,
-									Style:         typeCaption,
-									StyleFunc:     ui.Colored(colors.Muted),
-								},
-							)
-							return hstack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: spaceSM}, headerChildren...)
-						}),
-					},
-					Content: []core.Node{
-						a.detailPane(cx),
-					},
-				},
+								return hstack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: spaceSM}, headerChildren...)
+							}),
+						},
+						Content: []core.Node{
+							a.detailPane(cx),
+						},
+					}
+				}),
 				a.accessibilityBanner(cx),
 			),
 			// Override SidebarShellInset's internal insetControls effect, which resets Hidden: false on mount/slide.

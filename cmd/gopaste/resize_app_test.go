@@ -122,8 +122,8 @@ func TestMainPanelResizePersistsAndRestores(t *testing.T) {
 		if math.Abs(float64(restoreB.Origin.Y-aotB.Origin.Y)) > 2 {
 			t.Fatalf("expected restore-size-btn (y=%v) in footer row with always-on-top-btn (y=%v), not header (y=%v)", restoreB.Origin.Y, aotB.Origin.Y, headerB.Origin.Y)
 		}
-		if gap := aotB.Origin.X - (restoreB.Origin.X + restoreB.Size.Width); gap > 6 {
-			t.Fatalf("expected restore-size-btn immediately left of always-on-top-btn, gap=%vpt", gap)
+		if gap := aotB.Origin.X - (restoreB.Origin.X + restoreB.Size.Width); math.Abs(float64(gap-8)) > 0.5 {
+			t.Fatalf("expected restore-size-btn left of always-on-top-btn with spaceSM gap, gap=%vpt", gap)
 		}
 		if restoreView.Props.Label != "Restore default size and position" {
 			t.Fatalf("restore-size-btn label = %q, want %q", restoreView.Props.Label, "Restore default size and position")
@@ -585,6 +585,8 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 		// Open Preview Panel and close it; because a fresh-launch hotkey open
 		// never called ShowAt, NSGo has no stale anchor to snap back to, so no
 		// WindowSetAnchor is needed before WindowOrderFront.
+		panel.Key("down")
+		panel.Key("up")
 		panel.Key("space")
 		app.Settle()
 		preview := app.Surface("id:preview-panel")
@@ -641,6 +643,8 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 
 		// Opening and closing Preview after post-restore drag must not emit WindowSetAnchor either.
 		beforePreview := len(panel.Window())
+		panel.Key("down")
+		panel.Key("up")
 		panel.Key("space")
 		app.Settle()
 		app.Surface("id:preview-panel").Key("escape")
@@ -792,6 +796,8 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 					t.Fatalf("did not expect WindowSetAnchor during live tray drag, got %+v", panel.Window())
 				}
 
+				panel.Key("down")
+				panel.Key("up")
 				panel.Key("space")
 				app.Settle()
 				app.Surface("id:preview-panel").Key("escape")
@@ -844,6 +850,8 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 					t.Fatalf("did not expect WindowSetAnchor during live tray drag, got %+v", panel.Window())
 				}
 
+				panel.Key("down")
+				panel.Key("up")
 				panel.Key("space")
 				app.Settle()
 				app.Surface("id:preview-panel").Key("escape")

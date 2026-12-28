@@ -141,7 +141,7 @@ Confirmed visual rejections exclude ornate decoration, broad gradients, marketin
 A disciplined neutral palette derived from NSGo's `core.DefaultTheme()` paired with one system accent blue and strictly scoped categorical tints; dark mode mirrors every semantic role automatically via `ui.ColorsOf(cx)`.
 
 ### Primary
-- **Electric Utility Blue** (`#007aff` light; hover `#006be0`, pressed `#005cbf`; dark `#0a84ff`, hover `#2793ff`, pressed `#0974e0`): Primary action button (`Auto-Paste`), Link Clip text, active search bar / hotkey recorder border, and OCR header icon. Paired with pure white **On Accent** (`#ffffff`).
+- **Electric Utility Blue** (`#007aff` light; hover `#006be0`, pressed `#005cbf`; dark `#0a84ff`, hover `#2793ff`, pressed `#0974e0`): Primary action button (`Apply`), Link Clip text and Link / file-like Clip row previews, active search bar / hotkey recorder border, and OCR header icon. Paired with pure white **On Accent** (`#ffffff`).
 
 ### Neutral
 - **Paper Canvas** (`#ffffff` light / `#1f1f1f` dark): Base window background behind Settings and page surfaces (`colors.Background`).
@@ -162,7 +162,7 @@ A disciplined neutral palette derived from NSGo's `core.DefaultTheme()` paired w
 - **Amber Warn** (`#b45309` light / `#e6b567` dark): OCR/audio error and warning messages (`colors.Warn`).
 - **Crimson Down** (`#b4444c` light / `#e58f95` dark): Destructive delete button hover/active tint (`14%`/`22%` fill) and Settings validation errors (`colors.Down`).
 
-**The One Accent Rule.** Electric Utility Blue is reserved exclusively for interactive intent (primary action, links, active focus border, OCR glyph); never apply it to passive backgrounds, decorative borders, or category toolbar icons.
+**The One Accent Rule.** Electric Utility Blue is reserved for interactive intent (primary action, links, active focus border, OCR glyph) and the Link / file-like row previews that replace the removed Clip Kind glyphs; never apply it to passive backgrounds, decorative borders, or category toolbar icons.
 
 **The Semantic Token Rule.** Views bind semantic `ui.ColorsOf(cx)` roles rather than raw hex literals.
 
@@ -187,15 +187,15 @@ Every text node maps directly to the six aliases in `internal/ui/tokens.go` (4 d
 
 Desktop-first multi-surface layout on a strict **4pt spacing grid** (`spaceXS = 4`, `spaceSM = 8`, `spaceMD = 12`, `spaceLG = 16`, `spaceXL = 20`) plus `spaceMicro = 2` for tight icon groups and scrollbar-free rows:
 
-- **Main Panel** (`ui.SidebarShellInset`): Default sidebar width `310pt` (resizable `260pt`–`420pt`), paired with a flexible detail pane and persistent 8-direction outer window resize (default frame around `780×518pt` observed at runtime).
-  - Sidebar header (`48pt` tall): right-aligned scrollable Clip Kind icon toolbar (`26×26pt` buttons, `2pt` gap, soft horizontal edge fades, max width `240pt`).
-  - Search bar (`34pt` tall, `8pt` horizontal inset above the Clip list, `8pt` vertical gap below).
-  - Clip History list: scrollable rows with `2pt` vertical gap, `8pt` left padding, and an `8pt` right margin cleared for the overlay scrollbar so drag gestures never collide with `HTCAPTION`.
-  - Scroll-edge fade: `24px` linear alpha mask fades top/bottom edges of overflowing Clip lists; OCR row previews fade smoothly rightwards (`55% → 100%`).
-  - Detail scroll pane: `16pt` padding (`4pt` right inside a `12pt` scrollbar clearance margin, maintaining `16pt` visual balance while satisfying `>= 10pt` clearance) with `12pt` vertical section rhythm.
-  - Detail footer: `8pt × 16pt` padding anchored beneath a `1px` top hairline (`Hairline Mist`), splitting destructive delete (left) from `Copy` and `Auto-Paste` (right, `8pt` gap).
+- **Main Panel** (`ui.SidebarShell`, `SidebarShellInset` floating glass): Default sidebar width `310pt` (resizable `260pt`–`420pt`), paired with a flexible detail pane and persistent 8-direction outer window resize (default frame around `780×518pt` observed at runtime). Sidebar and content sit as inset translucent panes with the absolutely positioned drag handle overlaying the gap between them and the standard sidebar toggle at the leading header edge.
+  - Sidebar header (`48pt` tall): right-aligned scrollable Clip Kind icon toolbar (`26×26pt` buttons, `2pt` gap, soft horizontal edge fades, max width `240pt`); the action strip compensates the header's `12pt` trailing padding by `4pt` so its last icon aligns with the search bar's right edge, and a `-4pt` inset compensation aligns the leading sidebar toggle with the search bar's left edge.
+  - Search bar (`34pt` tall) inside `8pt` horizontal padding (`4pt` compensated for `SidebarShellInset`'s internal margin and gutter) above the Clip list.
+  - Clip History list: scrollable rows with `2pt` vertical gap and `8pt` padding on both sides (also compensated `4pt` for the inset shell); its compact overlay scrollbar sits at the right edge without reserving a layout margin.
+  - Scroll-edge fade: `24px` linear alpha mask fades top/bottom edges of overflowing Clip lists.
+  - Detail scroll pane: top aligned with the sidebar search bar, `12pt` left/right/bottom padding, with `12pt` vertical section rhythm.
+  - Detail footer: `8pt × 12pt` padding anchored beneath a `1px` top hairline (`Hairline Mist`), splitting destructive delete (left) from `Copy` and `Apply` (right, `8pt` gap); the sidebar footer uses the shell's `8pt` side inset.
 - **Preview Panel**: Standalone frameless popover window (`title bar hidden`, default/min sizes persisted in settings) with a `40pt` header bar (`0 × 12pt` padding, `8pt` gap), `16pt` padded content stage (`12pt` gap), zoom toolbar (`4pt` gap), and collapsible OCR card.
-- **Settings Window**: Single-instance `460×540pt` scrollable window using grouped `ui.FormSection` / `ui.FormRow` blocks with `16pt` outer padding and `20pt` section spacing (`spaceXL`); select dropdowns are `130pt` wide.
+- **Settings Window**: Single-instance `460×540pt` scrollable window using grouped `ui.FormSection` / `ui.FormRow` blocks with `16pt` outer padding and `20pt` section spacing (`spaceXL`); the right-hand input column (hotkey recorder, retention selects, sync repository/passphrase fields) shares one `160pt` width, with switches and buttons aligned to the same right edge.
 
 ## Elevation & Depth
 
@@ -245,14 +245,20 @@ Icon-only trash button anchored on the left of the detail footer with tooltip.
 
 ### Search Bar
 Single-line well keeping OS focus ready for immediate typing and IME composition.
-- Shape: `34px` height, `0 8px` padding, `8px` gap, `8px` continuous radius, `1px` border, `15px` muted search icon, optional `20×20px` clear button when non-empty.
+- Shape: `34px` height, `0 8px` padding, `8px` gap, `8px` continuous radius, `1px` border, `15px` muted search icon, optional `20×20px` clear button when non-empty, inside `8pt` sidebar padding (`4pt` compensated for the inset shell).
 - Typography: `typeBody` (`13px` / `400`).
-- Colors: `Input Well` fill, `Border Edge` idle border switching to `Electric Utility Blue` when focused and actively filtering/typing; caret hides transparently while search is idle so `Space` previews stay quiet.
-
+- Colors: `Input Well` fill, `Border Edge` idle border switching to `Electric Utility Blue` on focus with a visible caret; the caret only hides when focus leaves the search field.
 ### Clip Row
 Dense, scannable history row pairing source identity, preview, and hover-revealed pin control.
-- Shape: `8px` padding, `8px` continuous radius, `8px` horizontal gap; displays `16×16px` app icon (`4px` radius), optional `32×32px` thumbnail (`8px` radius) or `16×16px` color swatch (`4px` radius), up to 2 lines of `typeBody` (`13px`), and `22×22px` pin button (`12px` icon).
-- States: Idle transparent (`pin` hidden at `0%` opacity unless pinned); hover `6%` `Graphite Ink` tint (reveals pin button); selected `10%` `Graphite Ink` tint.
+- Shape: `8px` padding, `8px` continuous radius, `8px` horizontal gap; displays `16×16px` app icon (`4px` radius), optional `32×32px` thumbnail (`8px` radius) or `16×16px` color swatch (`4px` radius), up to 2 lines of `typeBody` (`13px`) growing to the row's full inner width, and an absolutely positioned `22×22px` pin button (`12px` icon) overlaid at the row's right edge.
+- Colors: Link, file-like, and file-path-backed image previews use `Electric Utility Blue` to distinguish types without trailing kind glyphs; OCR preview text stays `Muted Ink`.
+- States: Idle transparent (pin hidden at `0%` opacity unless pinned); hover `6%` `Graphite Ink` tint (reveals pin button); selected `10%` `Graphite Ink` tint.
+
+### Detail Link
+
+Clickable text inside the detail pane for Link Clips and file-backed media filenames.
+- Shape: plain accent-blue text with no surrounding box or trailing button; grows with content and wraps as needed.
+- Behavior: hover underlines; press opens the URL or file; receives the standard keyboard `FocusRing` and keeps `WindowDragOff` so drags do not move the panel.
 
 ### Kind Icon Toolbar
 Compact horizontal filter rail in the sidebar header showing only Clip Kinds present in history (plus `All`).

@@ -735,6 +735,132 @@ func TestDetailPaneOmitsLiteralImageLabelAndUnconfiguredOCRStaysSilent(t *testin
 	}
 }
 
+func TestMainPanelEmptyStateRendersOnceAndRowAccessibleName(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	now := time.Now().UTC()
+
+	t.Run("empty and no-match copy appears once", func(t *testing.T) {
+		app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
+		app.HotKey("alt+v")
+		app.Advance(0)
+		panel := app.Surface("id:main-panel")
+
+		count := func(want string) int {
+			n := 0
+			for _, txt := range panel.Texts() {
+				if txt == want {
+					n++
+				}
+			}
+			return n
+		}
+		if got := count("Copy something to see it here."); got != 1 {
+			t.Fatalf("empty history message count = %d, want 1 (texts=%v)", got, panel.Texts())
+		}
+		panel.Type("id:search-input", "no-such-clip")
+		if got := count("No matching clips"); got != 1 {
+			t.Fatalf("no-match message count = %d, want 1 (texts=%v)", got, panel.Texts())
+		}
+	})
+
+	t.Run("clip row accessible name includes source, kind, and preview", func(t *testing.T) {
+		seeds := []clip.Clip{
+			{ID: "t1", Kind: clip.KindText, Hash: "h-t1", Text: "plain clipboard note", Source: "VS Code", CreatedAt: now, UpdatedAt: now},
+		}
+		app := nsgotest.StartApp(t, appWithSeededStore(t, t.TempDir(), seeds), desktopEnv(core.OSWindows))
+		app.HotKey("alt+v")
+		app.Advance(0)
+		panel := app.Surface("id:main-panel")
+
+		want := "VS Code · Text · plain clipboard note"
+		if got := panel.Find("id:clip-row-0").Props.Label; got != want {
+			t.Fatalf("clip-row-0 Label = %q, want %q", got, want)
+		}
+	})
+}
+
+func TestRowPreviewAccentColorsLinksAndFilesBlue(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	now := time.Now().UTC()
+	seeds := []clip.Clip{
+		{ID: "t1", Kind: clip.KindText, Hash: "h-t1", Text: "plain text preview", CreatedAt: now, UpdatedAt: now},
+		{ID: "l1", Kind: clip.KindLink, Hash: "h-l1", Text: "https://example.com/docs", URL: "https://example.com/docs", CreatedAt: now.Add(-time.Second), UpdatedAt: now.Add(-time.Second)},
+		{ID: "f1", Kind: clip.KindFile, Hash: "h-f1", FilePath: `C:\tmp\report.pdf`, FileName: "report.pdf", CreatedAt: now.Add(-2 * time.Second), UpdatedAt: now.Add(-2 * time.Second)},
+		{ID: "i1", Kind: clip.KindImage, Hash: "h-i1", FilePath: `C:\tmp\shot.png`, FileName: "shot.png", OCRText: "file backed image text", CreatedAt: now.Add(-3 * time.Second), UpdatedAt: now.Add(-3 * time.Second)},
+		{ID: "i2", Kind: clip.KindImage, Hash: "h-i2", OCRText: "embedded screenshot ocr", CreatedAt: now.Add(-4 * time.Second), UpdatedAt: now.Add(-4 * time.Second)},
+	}
+	app := nsgotest.StartApp(t, appWithSeededStore(t, t.TempDir(), seeds), desktopEnv(core.OSWindows))
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+
+	isBlue := func(v *nsgotest.View) bool {
+		if v == nil {
+			return false
+		}
+		r, _, b, _ := v.TextStyle.Color.Components()
+		return b > r
+	}
+	if !isBlue(panel.Find("id:clip-row-1 >> text:https://example.com/docs")) {
+		t.Fatal("expected link row preview to use link blue")
+	}
+	if !isBlue(panel.Find("id:clip-row-2 >> text:report.pdf")) {
+		t.Fatal("expected file row preview to use link blue")
+	}
+	if !isBlue(panel.Find("id:clip-ocr-text-3")) {
+		t.Fatal("expected file-path-backed image preview to use link blue")
+	}
+	if isBlue(panel.Find("id:clip-row-0 >> text:plain text preview")) {
+		t.Fatal("expected plain text row preview to keep body ink")
+	}
+	if isBlue(panel.Find("id:clip-ocr-text-4")) {
+		t.Fatal("expected embedded image OCR preview to keep muted ink")
+	}
+}
+
+func TestSearchArrowKeysYieldWhenQueryNonEmpty(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	now := time.Now().UTC()
+	seeds := []clip.Clip{
+		{ID: "t1", Kind: clip.KindText, Hash: "h-t1", Text: "alpha text", CreatedAt: now, UpdatedAt: now},
+		{ID: "l1", Kind: clip.KindLink, Hash: "h-l1", Text: "https://example.com", URL: "https://example.com", CreatedAt: now.Add(-time.Minute), UpdatedAt: now.Add(-time.Minute)},
+	}
+	app := nsgotest.StartApp(t, appWithSeededStore(t, t.TempDir(), seeds), desktopEnv(core.OSWindows))
+	app.HotKey("alt+v")
+	app.Advance(0)
+	panel := app.Surface("id:main-panel")
+
+	// Empty focused search: Right blurs and cycles to the next visible Kind.
+	panel.Key("right")
+	if panel.Find("id:search-input").Focused {
+		t.Fatal("expected Right on empty focused search to blur to panel")
+	}
+	if got := panel.Find("id:clip-count").Text; got != "1 clip" {
+		t.Fatalf("after Right on empty search clip-count = %q, want 1 clip", got)
+	}
+	panel.Key("left")
+	if got := panel.Find("id:clip-count").Text; got != "2 clips" {
+		t.Fatalf("after Left clip-count = %q, want 2 clips", got)
+	}
+
+	// Non-empty focused search: arrows stay in the field and never blur or cycle.
+	panel.Press("id:search-input")
+	if !panel.Find("id:search-input").Focused {
+		t.Fatal("expected clicking search-input to focus it")
+	}
+	panel.Type("id:search-input", "https")
+	panel.Key("right")
+	panel.Key("left")
+	if !panel.Find("id:search-input").Focused {
+		t.Fatal("expected Left/Right in non-empty search to keep focus in the field")
+	}
+	if got := panel.Find("id:search-input").Text; got != "https" {
+		t.Fatalf("search text after Left/Right = %q, want %q", got, "https")
+	}
+}
+
 func TestAlwaysOnTopPreservesSelectionOnNewCapture(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 

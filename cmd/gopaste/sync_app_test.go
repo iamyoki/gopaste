@@ -779,7 +779,7 @@ func TestSyncRateLimitingAndManualBypass(t *testing.T) {
 	// 1. Debounce (1s) coalesces rapid copies (each simulateCopy advances 300ms) into a single push.
 	simulateCopy(app, "burst-1")
 	app.Advance(200 * time.Millisecond) // 500ms after burst-1 (< 1s)
-	simulateCopy(app, "burst-2")       // resets debounce to 1s; advances 300ms
+	simulateCopy(app, "burst-2")        // resets debounce to 1s; advances 300ms
 	app.Advance(400 * time.Millisecond) // 700ms after burst-2 (< 1s), 1.2s after burst-1
 	if got := gh.pushCalls.Load(); got != 0 {
 		t.Fatalf("expected debounce to hold push, got %d pushes", got)
@@ -937,6 +937,8 @@ func TestManualUploadRejectsFileOver10MiB(t *testing.T) {
 		t.Fatal("expected huge.mp4 captured as ref-only clip")
 	}
 
+	panel.Key("down")
+	panel.Key("up")
 	panel.Key("space")
 	preview := app.Surface("id:preview-panel")
 	if !preview.Exists("id:action-upload-source") {

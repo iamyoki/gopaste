@@ -462,6 +462,8 @@ func (a *App) formatKeyLabel(cx *core.Scope, key string) string {
 	return key
 }
 
+const settingsControlWidth core.Points = 160
+
 func settingsAlignedError(colors ui.Colors, testID string, msgFn func() string) core.Node {
 	return core.Show{
 		When: func() bool { return msgFn() != "" },
@@ -534,7 +536,7 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 			return true
 		},
 		Style: core.Style{
-			MinWidth:       core.Pt(160),
+			Width:          core.Pt(settingsControlWidth),
 			Height:         core.Pt(30),
 			Padding:        core.Symmetric(0, spaceMD),
 			CornerRadius:   radiusControl,
@@ -668,7 +670,7 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 						TestID:  "settings-max-items",
 						Options: maxItemOptions,
 						Value:   st.maxItemsDraft.Get,
-						Style:   core.Style{Width: core.Pt(130)},
+						Style:   core.Style{Width: core.Pt(settingsControlWidth)},
 						OnChange: func(v int) {
 							a.applyRetentionValues(cx, v, st.maxDaysDraft.GetUntracked())
 						},
@@ -680,7 +682,7 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 						TestID:  "settings-max-days",
 						Options: maxDayOptions,
 						Value:   st.maxDaysDraft.Get,
-						Style:   core.Style{Width: core.Pt(130)},
+						Style:   core.Style{Width: core.Pt(settingsControlWidth)},
 						OnChange: func(v int) {
 							a.applyRetentionValues(cx, st.maxItemsDraft.GetUntracked(), v)
 						},
