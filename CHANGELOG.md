@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-29
+
+### Changed
+- Unified **Main Panel** padding around a compensated `12pt` grid for the `SidebarShellInset` glass chrome: sidebar search/list/footer use `8pt` compensated left/right padding, the sidebar toggle and Clip Kind toolbar align with the search bar edges, the detail pane keeps `12pt` padding with no stray right margin, and the detail content top aligns with the search bar.
+- Reworked **Clip** rows: moved the pin button to an absolute overlay at the right edge, removed the trailing Clip Kind icon and right-edge fade mask, made the preview text fill remaining width, and tinted Link / file-like preview text with the accent blue; clip text gap stays `spaceSM`.
+- Reworked **Clip** detail actions: Link URLs and file-backed media filenames are now plain accent-blue `ui.Link` text with hover underline and click-to-open instead of boxed labels and outline buttons (no tooltips), and detail link metadata no longer leaves a large vertical gap.
+- Removed trailing fade masks from Clip preview text and aligned the empty/no-match state to render once in the detail pane.
+- Unified Settings right-hand input controls (hotkey recorder, retention selects, sync repository and passphrase fields) to a shared `160pt` width.
+- Removed fixed line height from footer `Copy` / `Apply` button labels so they center vertically like standard `ui.Button` controls.
+- Added source-app and Clip Kind to Clip-row accessible names.
+- Updated `DESIGN.md`, `PRODUCT.md`, and `README.md` for the new layout and keyboard behavior.
+
+### Fixed
+- Fixed the search field showing no visible caret or accent border when focused empty, while keeping Space and Left/Right native editing inside the query and only blurring to filter/navigate when the query is empty.
+- Fixed detail image height calculation to use the actual resizable sidebar width instead of assuming `310pt`.
+- Updated Main Panel keyboard tests and added regression coverage for focus, empty-state deduplication, row accessible names, link preview colors, settings control widths, and toggle/toolbar alignment.
+
 ## [0.4.3] - 2026-12-28
 
 ### Changed
@@ -149,7 +166,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/iamyoki/gopaste/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/iamyoki/gopaste/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/iamyoki/gopaste/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/iamyoki/gopaste/compare/v0.4.0...v0.4.1
