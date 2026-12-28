@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-28
+
+### Fixed
+- Fixed Windows **Main Panel** appearing opaque on the very first `Alt+V` show of a fresh launch by posting one deferred `RegisterWindowMessageW("GoPaste.RefreshAcrylic")` refresh after the initial `SWP_SHOWWINDOW` (avoiding collision with NSGo's internal `wmApply = 0x8001`).
+- Fixed the spurious `restore-size-btn` appearing on first launch when `trackPanelFrameEffect` observed an unplaced `(0, 0)` frame before NSGo's `presentFirst()` / `placePanel()` moved the panel to its canonical center-top position.
+
 ## [0.4.1] - 2026-12-28
 
 > Note: `v0.4.0` was not published to GitHub Releases due to a macOS runner queue timeout; `v0.4.1` is the latest release and includes everything from `v0.4.0` plus the fixes below.
@@ -135,7 +141,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/iamyoki/gopaste/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/iamyoki/gopaste/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/iamyoki/gopaste/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/iamyoki/gopaste/compare/v0.3.1...v0.3.2
