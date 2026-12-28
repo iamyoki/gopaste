@@ -25,7 +25,7 @@
    git tag vX.Y.Z
    git push origin vX.Y.Z
    ```
-   [`.github/workflows/release.yml`](../.github/workflows/release.yml) 会先校验 Tag 与 `nsgo.yaml` / `CHANGELOG.md` 一致并截取 Release Notes，再分别在 `macos-latest` 与 `windows-latest` runner 上执行检查、测试与 `nsgo build -release`，最后汇总发布 GitHub Release。
+   [`.github/workflows/test-and-release.yml`](../.github/workflows/test-and-release.yml) 会先执行 `nsgo check` 与 `ubuntu-latest` / `windows-latest` 测试，通过后再校验 Tag 与 `nsgo.yaml` / `CHANGELOG.md` 一致并截取 Release Notes，随后在 `macos-latest`（先跑一次 macOS 测试）与 `windows-latest` 上并行执行 `nsgo build -release`，最后汇总发布 GitHub Release。
 4. **核验 Release**：确认产物与 Release Notes（含自动附加的 `**Full Changelog**` 链接）无误。
 
 ## 发版产物
