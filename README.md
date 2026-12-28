@@ -15,7 +15,9 @@
   <a href="https://github.com/iamyoki/gopaste/releases/latest"><img src="https://img.shields.io/badge/Windows-x64-0078D4" alt="Windows x64" /></a>
 </p>
 
-Native desktop views with zero WebView — one global shortcut, local storage, nothing else in your way.
+<p align="center">
+    Efficient UX / Native / No Webview / Local / Github Sync
+</p>
 
 ## Features
 
