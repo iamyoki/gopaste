@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-28
+
+### Changed
+- Merged CI and Release into a single [`.github/workflows/test-and-release.yml`](.github/workflows/test-and-release.yml) pipeline (`check` + `test` on `ubuntu-latest` / `windows-latest` → tag-gated `validate` → `build` → `publish`), simplified `nsgo check` to `go tool nsgo check -target macos,windows`, and reduced release-time `macos-latest` runner usage to a single VM.
+
+### Fixed
+- Fixed **Main Panel** Acrylic staying opaque when opening from the Windows system tray and when subsequently reopening via `Alt+V` at center-top by deferring the `+1px` backdrop refresh via `PostMessageW` on every `SWP_SHOWWINDOW` (removing the first-show-only guard and avoiding a double bounce per show).
+
 ## [0.4.2] - 2026-12-28
 
 ### Fixed
@@ -141,7 +149,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/iamyoki/gopaste/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/iamyoki/gopaste/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/iamyoki/gopaste/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/iamyoki/gopaste/compare/v0.3.2...v0.4.0
