@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
+### Added
+- Windows synchronous clipboard reader (`internal/platform/clipboard_windows.go`, `dib_windows.go`) behind `clip.ClipboardReader` with `OpenClipboard` retry, `runtime.LockOSThread()`, `CF_HDROP` fast path, `IsClipboardFormatAvailable` contention retry, and priority decoding across `PNG`, `image/png`, `image/jpeg`, `image/jpg`, `image/webp`, `image/gif`, `CF_DIBV5`, and `CF_DIB`.
+- Event-driven Windows foreground tracking (`clip.FocusTracker` using `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` with zero polling), child-control focus restoration (`GetGUIThreadInfo` + `AttachThreadInput` + `SetFocus`), and UIPI privilege-elevation detection (`clip.ElevationChecker`) with non-blocking Administrator target notices.
+- New **Interaction** (`交互`) Settings section placed below **Global Shortcut**, with descriptions for **Move to top on Apply** (`PromoteOnApply`, default `false`) and **Keep panel focused after Apply** (`KeepFocusOnApply`, default `false`), keeping **Main Panel** open and refocused after Apply for consecutive pastes when enabled.
+- Key repeat (`Repeat: true`) on `←`/`→`/`↑`/`↓` in both **Main Panel** and **Preview Panel**, plus fade-safe automatic scroll-into-view (`Reveal` with `40pt` vertical margin past the `24pt` scroll masks).
+- Always-visible `14×14` **Clip Kind** icons (`clip-kind-icon-*`, `45%` muted opacity) aligned down the right edge of every **Clip** row (replacing `ScanText` on left-list `Image` rows), with the floating pin button positioned immediately to their left.
+- Architecture decision record `docs/adr/0005-windows-focus-restore-and-nonactivating-preview.md` and `internal/ui/text_truncation_test.go` enforcing explicit `EllipsizeMode` on single-line `core.Text`.
+
+### Changed
+- Renamed `Auto-Paste` to `Apply` in `GLOSSARY.md` and aligned Chinese/English Settings copy (`交互`, `应用`, `数据` replacing `危险操作` / `Danger Zone`).
+- Unified the **Main Panel** sidebar on a crisp `12pt` left/right alignment grid so the toggle button, `kind-toolbar`, `search-bar`, **Clip** rows, app icons, and right-side kind icons align vertically while keeping rows clear of the overlay scrollbar track.
+- Unified horizontal right-edge text fade masks (`65% → 100%`) across both OCR preview rows and regular **Clip** rows.
+- Switching **Clip Kind** tabs (keyboard or click) now selects the first **Clip** in that category and scrolls the list back to the top.
+- Kept **Apply** order unchanged by default (`PromoteOnApply: false`); when enabled and **Main Panel** stays visible, scroll offset stays put and selection remains at the previous row index.
+
+### Fixed
+- Fixed intermittent missed captures of large multi-format WeChat images (e.g., `CF_HDROP` + `image/png` + `CF_DIBV5`) caused by `OpenClipboard` contention and unconditional `lastChangeCount` latching.
+- Fixed Windows **Apply** focus restoration in both unpinned and Always-on-Top modes, closed **Preview Panel** automatically on **Apply**, and stopped bare `Window.Focus()` from shrinking `Main Panel` height or dropping Windows 11 Acrylic on refocus (`focusMainPanelInPlace` + `refreshMainPanelBackdrop`).
+- Fixed **Preview Panel** and Settings window being occluded behind a pinned **Main Panel** by syncing `WindowLevelFloating` and making **Preview Panel** a non-activating owned popup (`WS_EX_NOACTIVATE` + `MA_NOACTIVATE` + `GWLP_HWNDPARENT` + manual caption drag) on Windows.
+- Fixed **Always on Top** Apply targeting the first foreground app instead of the latest when switching directly between external apps (A → B → C).
+- Added `Overflow: core.Hidden` and extra right margin on **Clip** rows to eliminate the faint hover right-edge artifact against the overlay scrollbar.
+
 ## [0.3.2] - 2026-12-28
 
 ### Added
@@ -94,7 +118,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/iamyoki/gopaste/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/iamyoki/gopaste/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/iamyoki/gopaste/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/iamyoki/gopaste/compare/v0.2.0...v0.3.0
