@@ -9,7 +9,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 
-	"gopaste/internal/domain/clip"
 	"gopaste/internal/locales"
 )
 
@@ -297,19 +296,15 @@ func (a *App) syncPanelAnchorBeforeFocus() {
 	a.syncPanelAnchor(a.panelLastPos.x, a.panelLastPos.y)
 }
 
-func (a *App) initPanelSize(cx *core.Scope, w, h float32, prefs clip.Settings) {
+func (a *App) initPanelSize(cx *core.Scope, w, h float32) {
 	a.panelWidth = core.NewSignal(cx, w)
 	a.panelHeight = core.NewSignal(cx, h)
-	a.panelMoved = core.NewSignal(cx, prefs.PanelMoved)
+	a.panelMoved = core.NewSignal(cx, false)
 	a.panelDefaultPos.clear()
-	if prefs.PanelMoved {
-		a.panelLastPos.setTo(core.Points(prefs.PanelX), core.Points(prefs.PanelY))
-	} else {
-		a.panelLastPos.clear()
-	}
+	a.panelLastPos.clear()
 	a.panelAnchorPos.clear()
 	a.panelTrayPos.clear()
-	a.panelFramedByApp = prefs.PanelMoved
+	a.panelFramedByApp = false
 	a.panelRestoring = false
 	a.stopPanelRestore = nil
 }
@@ -342,6 +337,7 @@ func (a *App) showMainPanelAtBottomRight() {
 	if a.mainPanel == nil {
 		return
 	}
+	configureMainPanelWindow(a.mainPanel)
 	if a.focusRestorer != nil {
 		a.focusRestorer.Capture()
 	}
@@ -357,12 +353,16 @@ func (a *App) showMainPanelAtBottomRight() {
 			a.panelTrayPos.setTo(f.X, f.Y)
 			a.panelAnchorPos.setTo(f.X, f.Y)
 			_ = a.mainPanel.ShowAt(panelAnchorBounds(f.X, f.Y), core.PlaceBottom, core.AlignStart)
-			a.mainPanel.SetFrame(core.WindowFrame{Width: f.Width, Height: f.Height, Move: false})
+			if !isWin32Window(a.mainPanel) || isPanelSizeModified(float32(f.Width), float32(f.Height)) {
+				a.mainPanel.SetFrame(core.WindowFrame{Width: f.Width, Height: f.Height, Move: false})
+			}
 		} else {
 			a.panelTrayPos.clear()
 			a.mainPanel.Show()
 		}
-		a.mainPanel.Focus()
+		if !isWin32Window(a.mainPanel) {
+			a.mainPanel.Focus()
+		}
 		if a.root != nil {
 			a.root.Run(func() {
 				a.root.AfterFunc(0, func() { a.searchRef.Focus() })
@@ -389,6 +389,7 @@ func (a *App) showMainPanelAtBottomRight() {
 }
 
 func (a *App) showMainPanelWithFrame(afterShow func()) {
+	configureMainPanelWindow(a.mainPanel)
 	finish := func() {
 		if afterShow != nil {
 			afterShow()
@@ -397,18 +398,22 @@ func (a *App) showMainPanelWithFrame(afterShow func()) {
 	a.panelTrayPos.clear()
 	moved := a.panelMoved != nil && a.panelMoved.GetUntracked()
 	if moved && a.panelLastPos.set {
-		// Use ShowAt (plus size-only SetFrame with Move: false) so NSGo keeps
-		// panelFramed=false and runs SetWindowPos on Show, keeping Windows 11
-		// Acrylic live with zero polling or DWM hacks.
+		// Use ShowAt so NSGo keeps panelFramed=false and runs SetWindowPos on
+		// Show, keeping Windows 11 Acrylic live with zero polling. Only send a
+		// follow-up size-only SetFrame when the user actually resized the panel
+		// (avoiding a 2px GetClientRect <-> outer-rect bounce on every Show).
 		a.beginPanelRestoreGuard()
 		x, y := a.panelLastPos.x, a.panelLastPos.y
+		w, h := a.panelWidth.GetUntracked(), a.panelHeight.GetUntracked()
 		a.panelAnchorPos.setTo(x, y)
 		_ = a.mainPanel.ShowAt(panelAnchorBounds(x, y), core.PlaceBottom, core.AlignStart)
-		a.mainPanel.SetFrame(core.WindowFrame{
-			Width:  core.Points(a.panelWidth.GetUntracked()),
-			Height: core.Points(a.panelHeight.GetUntracked()),
-			Move:   false,
-		})
+		if !isWin32Window(a.mainPanel) || isPanelSizeModified(w, h) {
+			a.mainPanel.SetFrame(core.WindowFrame{
+				Width:  core.Points(w),
+				Height: core.Points(h),
+				Move:   false,
+			})
+		}
 		a.panelFramedByApp = true
 		finish()
 		return
@@ -420,13 +425,16 @@ func (a *App) showMainPanelWithFrame(afterShow func()) {
 		if a.panelDefaultPos.set {
 			a.beginPanelRestoreGuard()
 			x, y := a.panelDefaultPos.x, a.panelDefaultPos.y
+			w, h := a.panelWidth.GetUntracked(), a.panelHeight.GetUntracked()
 			a.panelAnchorPos.setTo(x, y)
 			_ = a.mainPanel.ShowAt(panelAnchorBounds(x, y), core.PlaceBottom, core.AlignStart)
-			a.mainPanel.SetFrame(core.WindowFrame{
-				Width:  core.Points(a.panelWidth.GetUntracked()),
-				Height: core.Points(a.panelHeight.GetUntracked()),
-				Move:   false,
-			})
+			if !isWin32Window(a.mainPanel) || isPanelSizeModified(w, h) {
+				a.mainPanel.SetFrame(core.WindowFrame{
+					Width:  core.Points(w),
+					Height: core.Points(h),
+					Move:   false,
+				})
+			}
 			a.panelFramedByApp = true
 			finish()
 			return
@@ -570,32 +578,10 @@ func (a *App) trackPanelFrameEffect(cx *core.Scope) {
 	})
 }
 
-func (a *App) savePanelFrame(w, h, x, y float32, moved bool) {
-	if a.settings != nil {
-		cur := a.settings.prefs.GetUntracked()
-		if cur.PanelWidth == w && cur.PanelHeight == h && cur.PanelX == x && cur.PanelY == y && cur.PanelMoved == moved {
-			return
-		}
-		cur.PanelWidth = w
-		cur.PanelHeight = h
-		cur.PanelX = x
-		cur.PanelY = y
-		cur.PanelMoved = moved
-		a.settings.prefs.Set(cur)
-		a.persistSettingsAsync(cur)
-		return
-	}
-	if a.settingsStore == nil {
-		return
-	}
-	cur := clip.DefaultSettings(defaultHotKey(a.root.Env().OS()))
-	cur.PanelWidth = w
-	cur.PanelHeight = h
-	cur.PanelX = x
-	cur.PanelY = y
-	cur.PanelMoved = moved
-	a.persistSettingsAsync(cur)
-}
+// savePanelFrame is intentionally a no-op: Main Panel size and position are
+// kept strictly in runtime memory so every fresh launch starts cleanly at the
+// canonical default geometry without stale OS frame drift persisted to disk.
+func (a *App) savePanelFrame(_, _, _, _ float32, _ bool) {}
 
 func (a *App) savePanelSize(w, h float32) {
 	var x, y float32
@@ -646,6 +632,7 @@ func (a *App) restorePanelSize(cx *core.Scope) {
 	if next.Move {
 		a.panelDefaultPos.setTo(next.X, next.Y)
 	}
+	prevW, prevH := a.panelWidth.GetUntracked(), a.panelHeight.GetUntracked()
 	a.panelWidth.Set(DefaultMainPanelWidth)
 	a.panelHeight.Set(DefaultMainPanelHeight)
 	if a.panelMoved != nil {
@@ -655,9 +642,13 @@ func (a *App) restorePanelSize(cx *core.Scope) {
 	a.panelAnchorPos.clear()
 	a.panelTrayPos.clear()
 	if a.mainPanel != nil {
+		configureMainPanelWindow(a.mainPanel)
 		a.mainPanel.SetFrame(next)
 		if next.Move {
 			a.panelFramedByApp = true
+		}
+		if !isPanelSizeModified(prevW, prevH) {
+			refreshMainPanelBackdrop(a.mainPanel)
 		}
 	}
 	a.savePanelFrame(0, 0, 0, 0, false)

@@ -135,30 +135,35 @@ func TestMainPanelResizePersistsAndRestores(t *testing.T) {
 		}
 	})
 
-	saved, found := readSettings(t, dataDir)
-	if !found {
-		t.Fatal("expected persisted settings after resize")
-	}
-	if saved.PanelWidth != 940 || saved.PanelHeight != 640 {
-		t.Fatalf("persisted panel size = %vx%v, want 940x640", saved.PanelWidth, saved.PanelHeight)
-	}
-	if saved.IsEncryptionEnabled() {
-		t.Fatal("resizing panel must preserve EncryptionEnabled=false")
+	// Main Panel size is kept strictly in runtime memory (never persisted to disk).
+	if saved, found := readSettings(t, dataDir); found && (saved.PanelWidth != 0 || saved.PanelHeight != 0) {
+		t.Fatalf("expected panel size NOT persisted to disk, got %+v", saved)
 	}
 
-	t.Run("restart applies remembered size and restore button resets to default", func(t *testing.T) {
+	t.Run("restart ignores stale persisted size and opens at default", func(t *testing.T) {
+		stale := clip.DefaultSettings("alt+v")
+		stale.PanelWidth = 940
+		stale.PanelHeight = 640
+		stale.SetEncryptionEnabled(false)
+		seedSettings(t, dataDir, stale)
+
 		app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
 		app.HotKey("alt+v")
 		panel := app.Surface("id:main-panel")
 		cfg := panel.Config()
-		if cfg.Width != 940 || cfg.Height != 640 {
-			t.Fatalf("restarted panel size = %vx%v, want 940x640", cfg.Width, cfg.Height)
+		if cfg.Width != ui.DefaultMainPanelWidth || cfg.Height != ui.DefaultMainPanelHeight {
+			t.Fatalf("restarted panel size = %vx%v, want default %vx%v", cfg.Width, cfg.Height, ui.DefaultMainPanelWidth, ui.DefaultMainPanelHeight)
 		}
-		if !panel.Exists("id:restore-size-btn") {
-			t.Fatal("expected restore-size-btn visible after restart with custom size")
+		if panel.Exists("id:restore-size-btn") {
+			t.Fatal("restore-size-btn must stay hidden on fresh launch")
 		}
 
-		// Click Restore Size to reset to default, clear persistence, and hide the button.
+		// Resize in memory, then click Restore Size to reset to default and hide the button.
+		panel.Pan("id:resize-handle-se", core.Point{X: 0, Y: 0}, core.Point{X: 160, Y: 120})
+		app.Settle()
+		if !panel.Exists("id:restore-size-btn") {
+			t.Fatal("expected restore-size-btn visible after runtime resize")
+		}
 		panel.Press("id:restore-size-btn")
 		app.Settle()
 
@@ -171,30 +176,6 @@ func TestMainPanelResizePersistsAndRestores(t *testing.T) {
 		}
 		if panel.Exists("id:restore-size-btn") {
 			t.Fatal("expected restore-size-btn to hide after restoring default size")
-		}
-	})
-
-	cleared, found := readSettings(t, dataDir)
-	if !found {
-		t.Fatal("expected settings to still exist after restore")
-	}
-	if cleared.PanelWidth != 0 || cleared.PanelHeight != 0 {
-		t.Fatalf("expected cleared panel size 0x0, got %vx%v", cleared.PanelWidth, cleared.PanelHeight)
-	}
-	if cleared.IsEncryptionEnabled() {
-		t.Fatal("restoring panel size must preserve EncryptionEnabled=false")
-	}
-
-	t.Run("restart after restore opens at default size with button hidden", func(t *testing.T) {
-		app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
-		app.HotKey("alt+v")
-		panel := app.Surface("id:main-panel")
-		cfg := panel.Config()
-		if cfg.Width != ui.DefaultMainPanelWidth || cfg.Height != ui.DefaultMainPanelHeight {
-			t.Fatalf("restarted panel size after restore = %vx%v, want %vx%v", cfg.Width, cfg.Height, ui.DefaultMainPanelWidth, ui.DefaultMainPanelHeight)
-		}
-		if panel.Exists("id:restore-size-btn") {
-			t.Fatal("restore-size-btn should stay hidden after restart following restore")
 		}
 	})
 }
@@ -320,7 +301,7 @@ func TestMainPanelMoveAlwaysOnTopRestoreAndHideReopen(t *testing.T) {
 		}
 	})
 
-	t.Run("restart with persisted moved position restores to canonical default, not moved origin", func(t *testing.T) {
+	t.Run("restart ignores stale persisted moved position and keeps restore button hidden", func(t *testing.T) {
 		dataDir := t.TempDir()
 		s := clip.DefaultSettings("alt+v")
 		s.PanelMoved = true
@@ -331,23 +312,8 @@ func TestMainPanelMoveAlwaysOnTopRestoreAndHideReopen(t *testing.T) {
 		app := nsgotest.StartApp(t, appWithDataDir(dataDir), displayEnv())
 		app.HotKey("alt+v")
 		panel := app.Surface("id:main-panel")
-		if !panel.Exists("id:restore-size-btn") {
-			t.Fatal("expected restore-size-btn visible after restart with PanelMoved=true")
-		}
-		panel.Press("id:always-on-top-btn")
-		app.Settle()
-		panel.Press("id:restore-size-btn")
-		app.Settle()
-
-		req, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetFrame)
-		if !ok {
-			t.Fatal("expected WindowSetFrame request on restore after restart")
-		}
-		if req.Frame.X != wantDefX || req.Frame.Y != wantDefY {
-			t.Fatalf("restored frame after restart = (%v, %v), want canonical default (%v, %v)", req.Frame.X, req.Frame.Y, wantDefX, wantDefY)
-		}
-		if lvlReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowSetLevel); !ok || lvlReq.Level != core.WindowLevelFloating {
-			t.Fatalf("expected WindowLevelFloating preserved after restore on restart, got %+v (ok=%v)", lvlReq, ok)
+		if panel.Exists("id:restore-size-btn") {
+			t.Fatal("expected restore-size-btn hidden on fresh launch even if stale PanelMoved exists in storage")
 		}
 	})
 
@@ -688,35 +654,30 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 
 	t.Run("reopen moved panel guards intermediate frame events", func(t *testing.T) {
 		dataDir := t.TempDir()
-		s := clip.DefaultSettings("ctrl+v")
-		s.PanelMoved = true
-		s.PanelX = float32(dragX)
-		s.PanelY = float32(dragY)
-		seedSettings(t, dataDir, s)
+		start, setFrame := appWithPanelFrame(dataDir, core.WindowFrame{})
+		app := nsgotest.StartApp(t, start, nsgotest.Environment(baseEnv()))
+		app.HotKey("ctrl+v")
+		panel := app.Surface("id:main-panel")
+		setFrame(core.WindowFrame{X: defX, Y: defY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+		app.Settle()
+		setFrame(core.WindowFrame{X: dragX, Y: dragY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+		app.Settle()
+		panel.Key("escape")
+		app.Settle()
 
-		t.Run("ui", func(t *testing.T) {
-			start, setFrame := appWithPanelFrame(dataDir, core.WindowFrame{X: dragX, Y: dragY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
-			app := nsgotest.StartApp(t, start, nsgotest.Environment(baseEnv()))
-			app.HotKey("ctrl+v")
-			panel := app.Surface("id:main-panel")
+		app.HotKey("ctrl+v")
+		// Intermediate bogus frame event arriving inside the 120ms restore guard must be ignored.
+		setFrame(core.WindowFrame{X: defX, Y: defY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
+		app.Settle()
 
-			// Intermediate bogus frame event arriving inside the 120ms restore guard must be ignored.
-			setFrame(core.WindowFrame{X: defX, Y: defY, Width: ui.DefaultMainPanelWidth, Height: ui.DefaultMainPanelHeight, Move: true})
-			app.Settle()
+		panel.Key("escape")
+		app.Settle()
+		app.HotKey("ctrl+v")
+		app.Settle()
 
-			panel.Key("escape")
-			app.Settle()
-			app.HotKey("ctrl+v")
-			app.Settle()
-
-			showReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowShow)
-			if !ok || showReq.AnchorBounds.Origin.X != dragX || showReq.AnchorBounds.Origin.Y != dragY-6 {
-				t.Fatalf("expected remembered hotkey position (%v, %v) preserved by restore guard, got %+v (ok=%v)", dragX, dragY-6, showReq, ok)
-			}
-		})
-		saved, found := readSettings(t, dataDir)
-		if !found || !saved.PanelMoved || saved.PanelX != float32(dragX) || saved.PanelY != float32(dragY) {
-			t.Fatalf("persisted settings clobbered by intermediate frame: found=%v saved=%+v", found, saved)
+		showReq, ok := lastWindowRequestOf(panel.Window(), nsgotest.WindowShow)
+		if !ok || showReq.AnchorBounds.Origin.X != dragX || showReq.AnchorBounds.Origin.Y != dragY-6 {
+			t.Fatalf("expected remembered hotkey position (%v, %v) preserved by restore guard, got %+v (ok=%v)", dragX, dragY-6, showReq, ok)
 		}
 	})
 
@@ -790,7 +751,7 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 
 	t.Run("fresh-launch tray open then resize without drag does not persist moved or tray coords", func(t *testing.T) {
 		dataDir := t.TempDir()
-		t.Run("frame update at tray origin", func(t *testing.T) {
+		t.Run("ui", func(t *testing.T) {
 			start, setFrame := appWithPanelFrame(dataDir, core.WindowFrame{})
 			app := nsgotest.StartApp(t, start, nsgotest.Environment(baseEnv()))
 
@@ -800,41 +761,13 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 
 			setFrame(core.WindowFrame{X: trayX, Y: trayY, Width: 940, Height: 640, Move: true})
 			app.Settle()
-		})
-		saved, found := readSettings(t, dataDir)
-		if !found {
-			t.Fatal("expected resized dimensions persisted after tray resize")
-		}
-		if saved.PanelMoved || saved.PanelX != 0 || saved.PanelY != 0 {
-			t.Fatalf("expected tray resize without drag NOT to persist moved position, got %+v", saved)
-		}
-		if saved.PanelWidth != 940 || saved.PanelHeight != 640 {
-			t.Fatalf("persisted panel size = %vx%v, want 940x640", saved.PanelWidth, saved.PanelHeight)
-		}
-
-		// Also verify SE resize handle drag after fresh-launch tray open.
-		dataDir2 := t.TempDir()
-		t.Run("resize handle drag at tray origin", func(t *testing.T) {
-			start, _ := appWithPanelFrame(dataDir2, core.WindowFrame{})
-			app := nsgotest.StartApp(t, start, nsgotest.Environment(baseEnv()))
-
-			app.ClickTray("index:0", core.MouseButtonLeft)
-			app.Settle()
-			app.Advance(200 * time.Millisecond)
 
 			panel := app.Surface("id:main-panel")
 			panel.Pan("id:resize-handle-se", core.Point{X: 0, Y: 0}, core.Point{X: 160, Y: 120})
 			app.Settle()
 		})
-		saved2, found2 := readSettings(t, dataDir2)
-		if !found2 {
-			t.Fatal("expected resized dimensions persisted after tray SE handle resize")
-		}
-		if saved2.PanelMoved || saved2.PanelX != 0 || saved2.PanelY != 0 {
-			t.Fatalf("expected tray SE handle resize without drag NOT to persist moved position, got %+v", saved2)
-		}
-		if saved2.PanelWidth != 940 || saved2.PanelHeight != 640 {
-			t.Fatalf("persisted panel size = %vx%v, want 940x640", saved2.PanelWidth, saved2.PanelHeight)
+		if saved, found := readSettings(t, dataDir); found && (saved.PanelMoved || saved.PanelX != 0 || saved.PanelY != 0 || saved.PanelWidth != 0 || saved.PanelHeight != 0) {
+			t.Fatalf("expected geometry NOT persisted to disk, got %+v", saved)
 		}
 	})
 
@@ -878,9 +811,8 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 					t.Fatalf("expected anchor after closing preview to be (%v, %v), got %+v (found=%v)", trayDragX, trayDragY-6, latestPlace, foundPlace)
 				}
 			})
-			saved, found := readSettings(t, dataDir)
-			if !found || !saved.PanelMoved || saved.PanelX != float32(trayDragX) || saved.PanelY != float32(trayDragY) {
-				t.Fatalf("expected dragged tray position persisted, got found=%v saved=%+v", found, saved)
+			if saved, found := readSettings(t, dataDir); found && (saved.PanelMoved || saved.PanelX != 0 || saved.PanelY != 0) {
+				t.Fatalf("expected dragged tray position kept in memory only, got %+v", saved)
 			}
 		})
 
@@ -931,9 +863,8 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 					t.Fatalf("expected anchor after closing preview to be (%v, %v), got %+v (found=%v)", trayDragX, trayDragY-6, latestPlace, foundPlace)
 				}
 			})
-			saved, found := readSettings(t, dataDir)
-			if !found || !saved.PanelMoved || saved.PanelX != float32(trayDragX) || saved.PanelY != float32(trayDragY) {
-				t.Fatalf("expected dragged tray position persisted, got found=%v saved=%+v", found, saved)
+			if saved, found := readSettings(t, dataDir); found && (saved.PanelMoved || saved.PanelX != 0 || saved.PanelY != 0) {
+				t.Fatalf("expected dragged tray position kept in memory only, got %+v", saved)
 			}
 		})
 	})

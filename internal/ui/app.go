@@ -182,8 +182,8 @@ func (a *App) Mount(cx *core.Scope) {
 		a.settingsWriter.flush()
 	})
 	prefs, settingsFound := a.loadInitialSettings(cx)
-	initW, initH := initialPanelSize(prefs.PanelWidth, prefs.PanelHeight)
-	a.initPanelSize(cx, initW, initH, prefs)
+	initW, initH := float32(DefaultMainPanelWidth), float32(DefaultMainPanelHeight)
+	a.initPanelSize(cx, initW, initH)
 	a.initSettingsWithPrefs(cx, prefs, settingsFound)
 	a.initSync(cx)
 
@@ -199,6 +199,7 @@ func (a *App) Mount(cx *core.Scope) {
 	// Acrylic stuck on its opaque #545454 fallback. showMainPanelWithFrame restores
 	// the saved position via ShowAt instead.
 	a.mainPanel = desktop.OpenPanel(cx, panelOpts, a.mainPanelView)
+	configureMainPanelWindow(a.mainPanel)
 
 	previewW, previewH := clip.DefaultPreviewWidth, clip.DefaultPreviewHeight
 	if a.settings != nil {
@@ -289,7 +290,12 @@ func (a *App) showAndFocusSearch() {
 		if a.mainPanel == nil {
 			return
 		}
-		a.mainPanel.Focus()
+		// On Windows, NSGo's WindowShow already calls orderFront() /
+		// SetForegroundWindow; a redundant Focus() triggers a second
+		// placePanel() pass (2px GetClientRect shrink + visible jitter).
+		if !isWin32Window(a.mainPanel) {
+			a.mainPanel.Focus()
+		}
 		if a.root != nil {
 			a.root.Run(func() {
 				a.root.AfterFunc(0, func() { a.searchRef.Focus() })
@@ -502,6 +508,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 	wasVisible := false
 	cx.Effect(func() {
 		vis := a.mainPanel.Visible()
+		configureMainPanelWindow(a.mainPanel)
 		if vis && !wasVisible {
 			cx.AfterFunc(0, func() { a.searchRef.Focus() })
 		}
