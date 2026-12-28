@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-28
+
+> Note: `v0.4.0` was not published to GitHub Releases due to a macOS runner queue timeout; `v0.4.1` is the latest release and includes everything from `v0.4.0` plus the fixes below.
+
+### Changed
+- Kept **Main Panel** size and position strictly in runtime memory instead of persisting them to `gopaste.db`, so every fresh launch starts cleanly at the canonical default geometry (`780×520`).
+- Clarified **Apply** (`Apply to paste` / `应用以粘贴`) terminology in `GLOSSARY.md` and `README.md`, and refreshed README copy.
+- Collapsed the macOS `macos_arm64` and `macos_x64` release builds into a single `macos-latest` runner job and skipped redundant `main` push CI for `cmd/gopaste/nsgo.yaml` version bumps to cut release-time macOS runner contention from 3 to 1.
+
+### Fixed
+- Fixed Windows 11 **Main Panel** Acrylic dropping to its opaque `#545454` fallback across hide/show, drag, and restore flows by subclassing the `WS_POPUP` panel and bouncing height by `+1px` on `WM_WINDOWPOSCHANGED` (`SWP_SHOWWINDOW`, without `SWP_NOREDRAW`).
+- Eliminated the `2px` progressive height shrink and hide/show jitter caused by NSGo v0.7.0 applying `topBorder()` inside `WM_NCCALCSIZE` on `WS_POPUP` panels while `panelPixels()` reads `GetClientRect`.
+- Simplified Windows `restorePanelSize` back to `SetFrame(next)` while ensuring live Acrylic refresh when restoring an already-visible default-sized panel.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added
@@ -118,7 +132,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/iamyoki/gopaste/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/iamyoki/gopaste/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/iamyoki/gopaste/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/iamyoki/gopaste/compare/v0.3.0...v0.3.1
