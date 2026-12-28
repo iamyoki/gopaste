@@ -13,4 +13,4 @@ GoPaste keeps the desktop NSGo app (`main.go`, `nsgo.yaml`, and its `package mai
 
 - `cmd/gopaste/nsgo.yaml` sets `i18n.dir: ../../internal/locales` and `build.output: ../../dist` because NSGo resolves both paths relative to `nsgo.yaml`, not the module root; future desktop assets or resources (`assets/`, `resources/`) belong under `cmd/gopaste/`.
 - Because `nsgo check ./cmd/gopaste` only runs `go vet ./...` inside `cmd/gopaste/`, `Taskfile.yml` and CI explicitly check `./cmd/gopaste`, `./internal/...`, and `./cmd/releasecheck`.
-- CI workflows (`.github/workflows/ci.yml` and `release.yml`) invoke `go tool nsgo` / `nsgo` / `go test` / `go run ./cmd/releasecheck` directly without requiring `go-task` on runners, while `Taskfile.yml` provides the ergonomic root entry point for local development.
+- CI workflows (`.github/workflows/test.yml` and `release.yml`) invoke `go tool nsgo` / `nsgo` / `go test` / `go run ./cmd/releasecheck` directly without requiring `go-task` on runners, while `Taskfile.yml` provides the ergonomic root entry point for local development.

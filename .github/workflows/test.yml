@@ -1,4 +1,4 @@
-name: CI
+name: Test
 
 on:
   push:
@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: test-workflow-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
