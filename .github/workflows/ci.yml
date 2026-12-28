@@ -9,6 +9,7 @@ on:
       - '.agents/**'
       - 'skills-lock.json'
       - '.gitignore'
+      - 'cmd/gopaste/nsgo.yaml'
   pull_request:
     branches: [main]
     paths-ignore:

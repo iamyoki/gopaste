@@ -51,7 +51,7 @@ jobs:
           if-no-files-found: error
 
   build:
-    name: Build (${{ matrix.target }})
+    name: Build (${{ matrix.label }})
     needs: validate
     runs-on: ${{ matrix.os }}
     strategy:
@@ -59,11 +59,11 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            target: macos_arm64
-          - os: macos-latest
-            target: macos_x64
+            label: macOS
+            platform: macos
           - os: windows-latest
-            target: windows_x64
+            label: windows_x64
+            platform: windows
     steps:
       - uses: actions/checkout@v7
 
@@ -81,36 +81,46 @@ jobs:
           name: release-notes
           path: .
 
-      - name: Check target
+      - name: Check targets (macOS)
+        if: matrix.platform == 'macos'
         run: |
-          nsgo check -target ${{ matrix.target }} ./cmd/gopaste
-          nsgo check -target ${{ matrix.target }} ./internal/...
-          nsgo check -target ${{ matrix.target }} ./cmd/releasecheck
+          nsgo check -target macos_arm64,macos_x64 ./cmd/gopaste
+          nsgo check -target macos_arm64,macos_x64 ./internal/...
+          nsgo check -target macos_arm64,macos_x64 ./cmd/releasecheck
+
+      - name: Check target (Windows)
+        if: matrix.platform == 'windows'
+        run: |
+          nsgo check -target windows_x64 ./cmd/gopaste
+          nsgo check -target windows_x64 ./internal/...
+          nsgo check -target windows_x64 ./cmd/releasecheck
 
       - name: Run test suite
         run: go test -count=1 ./...
 
-      - name: Build release package
-        run: nsgo build -release -target ${{ matrix.target }} -release-notes release-notes.md ./cmd/gopaste
-
-      - name: Stage macOS release artifacts
-        if: startsWith(matrix.target, 'macos_')
+      - name: Build and stage macOS release artifacts
+        if: matrix.platform == 'macos'
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release-staging
-          cp dist/releases/*.dmg release-staging/
-          cp dist/releases/*.dmg.sha256 release-staging/
-          if [ "${{ matrix.target }}" = "macos_arm64" ] && [ -f dist/releases/install.sh ]; then
-            cp dist/releases/install.sh release-staging/
-          fi
+          for target in macos_arm64 macos_x64; do
+            rm -rf dist/releases
+            nsgo build -release -target "${target}" -release-notes release-notes.md ./cmd/gopaste
+            cp dist/releases/*.dmg release-staging/
+            cp dist/releases/*.dmg.sha256 release-staging/
+            if [ "${target}" = "macos_arm64" ] && [ -f dist/releases/install.sh ]; then
+              cp dist/releases/install.sh release-staging/
+            fi
+          done
           ls -la release-staging/
 
-      - name: Stage Windows release artifacts
-        if: matrix.target == 'windows_x64'
+      - name: Build and stage Windows release artifacts
+        if: matrix.platform == 'windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          nsgo build -release -target windows_x64 -release-notes release-notes.md ./cmd/gopaste
           New-Item -ItemType Directory -Force -Path release-staging | Out-Null
           $setup = Get-Item "dist/releases/*-setup.exe"
           $setupSha = Get-Item "dist/releases/*-setup.exe.sha256"
@@ -124,7 +134,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: release-assets-${{ matrix.target }}
+          name: release-assets-${{ matrix.platform }}
           path: release-staging/*
           if-no-files-found: error
 
@@ -142,17 +152,12 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: release-assets-macos_arm64
+          name: release-assets-macos
           path: release-assets
 
       - uses: actions/download-artifact@v8
         with:
-          name: release-assets-macos_x64
-          path: release-assets
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: release-assets-windows_x64
+          name: release-assets-windows
           path: release-assets
 
       - name: List collected artifacts
