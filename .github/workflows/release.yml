@@ -54,6 +54,9 @@ jobs:
     name: Build (${{ matrix.label }})
     needs: validate
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: test-${{ github.sha }}-${{ matrix.os }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
