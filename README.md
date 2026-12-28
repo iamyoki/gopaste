@@ -9,19 +9,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/iamyoki/gopaste/releases/latest">
-    <img src="https://img.shields.io/github/v/release/iamyoki/gopaste" alt="Latest release" />
-  </a>
+  <a href="https://github.com/iamyoki/gopaste/releases/latest"><img src="https://img.shields.io/github/v/release/iamyoki/gopaste?color=2da44e" alt="Latest release" /></a>
   <img src="https://img.shields.io/badge/Go-1.27.5-00ADD8?logo=go&logoColor=white" alt="Go 1.27.5" />
-  <a href="https://github.com/iamyoki/gopaste/releases/latest">
-    <img src="https://img.shields.io/badge/macOS-black?logo=apple" alt="macOS" />
-  </a>
-  <a href="https://github.com/iamyoki/gopaste/releases/latest">
-    <img src="https://img.shields.io/badge/Windows-black?logo=win" alt="Windows" />
-  </a>
+  <a href="https://github.com/iamyoki/gopaste/releases/latest"><img src="https://img.shields.io/badge/macOS-arm64%20%7C%20x64-6e7681?logo=apple&logoColor=white" alt="macOS arm64 | x64" /></a>
+  <a href="https://github.com/iamyoki/gopaste/releases/latest"><img src="https://img.shields.io/badge/Windows-x64-0078D4" alt="Windows x64" /></a>
 </p>
 
-GoPaste lives in the menu bar / system tray, captures what you copy into a fast local database, and stays out of your way until you summon it with a shortcut.
+Native desktop views with zero WebView — one global shortcut, local storage, nothing else in your way.
 
 ## Features
 

@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-28
+
+### Added
+- Keyboard parity inside the **Preview Panel** (`↑`/`↓` to navigate **Clip History**, `←`/`→` to switch **Clip Kind** filters, `Enter` to **Auto-Paste**, `Shift+Enter` to copy) without stealing focus from the preview window.
+- Smart **Preview Panel** placement beside the **Main Panel** sidebar (`mainFrame.X + sidebarWidth + 8pt`, clamped within the active display) so the history list remains visible while previewing.
+- `close: bool` parameter on the `open_settings` MCP automation tool (`internal/ui/automation.go`), matching `open_preview`.
+
+### Changed
+- Unified all **Preview Panel** **Clip Kinds** around a single top-toolbar + `radiusCard` inset-stage layout (`core.BorderCurveContinuous`, `1px` hairline border), removed the bottom metadata/action footer row, dropped redundant Copy/Apply buttons, kept `Open` / `Quick Look` / **Live Text** in the top-right toolbar, scaled `Color` hero swatches to `180pt`, expanded the preview OCR card scroll height (`200pt`), constrained `Text` reading measure (`760pt`), and showed link hostnames in the preview header with `EllipsizeTail`.
+- Made category toolbar icons and preview header icons neutral monochrome (removing `color-kind-rose` and `audio-kind-violet` tints from UI and `DESIGN.md`).
+- Switched **Clip** row pin buttons to floating absolute overlays, shifted the `ScanText` icon left of the pin button to prevent overlap, and widened horizontal right-edge fade masks (`55% → 100%` for OCR previews, `65% → 100%` for text rows).
+- Improved dark-mode **Preview Panel** link contrast with a semantic background sheet and brightened link tint, raised the initial Settings window height from `540pt` to `660pt`, and refined the `README.md` release/platform badges and tagline.
+- Clarified the `nsgotest` vs `nsgo mcp` verification split in `AGENTS.md` and `PRODUCT.md`.
+
+### Fixed
+- Restored live Windows 11 Acrylic on the **Main Panel** after closing the **Preview Panel** without flashing through `WindowMaterialNone`, using a temporary in-place `SetWindowPos` refresh matching `nsgo-dev/nsgo#6653` (#6504).
+- Fixed **Live Text** overlay readability and clipping by restoring legible foreground text inside clamped row bounds with `MinimumFontScale: 0.30`.
+- Fixed **Preview Panel** image zoom/pan sizing to measure the real viewport (`OnLayout`) and clamp pan offsets to `(0, 0)` when fitted at `<=100%` zoom.
+
 ## [0.3.1] - 2026-12-27
 
 ### Added
@@ -75,7 +94,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/iamyoki/gopaste/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/iamyoki/gopaste/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/iamyoki/gopaste/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/iamyoki/gopaste/compare/v0.1.0...v0.2.0
