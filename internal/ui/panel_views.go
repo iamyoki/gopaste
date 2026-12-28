@@ -39,6 +39,7 @@ func (a *App) kindIconToolbar(cx *core.Scope) core.Node {
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				kinds := a.visibleKinds()
+				clear(a.kindTabRefs)
 				nodes := make([]core.Node, 0, len(kinds))
 				for _, k := range kinds {
 					kv := k
@@ -46,18 +47,26 @@ func (a *App) kindIconToolbar(cx *core.Scope) core.Node {
 					if kv != "" {
 						ic = kindIcon(kv)
 					}
-					nodes = append(nodes, ui.IconButton{
-						TestID:    kindFilterTestID(kv),
-						Icon:      ic,
-						Size:      26,
-						IconSize:  14,
-						LabelFunc: func() string { return kindFilterLabel(cx, kv) },
-						Tooltip:   func() string { return kindFilterLabel(cx, kv) },
-						Selected:  func() bool { return a.kind.Get() == kv },
-						OnPress: func() {
-							a.kind.Set(kv)
-							a.refresh(false)
-							a.blurSearchToPanel()
+					var tabRef core.Ref
+					a.kindTabRefs[kv] = &tabRef
+					nodes = append(nodes, core.View{
+						Ref: &tabRef,
+						Children: []core.Node{
+							ui.IconButton{
+								TestID:    kindFilterTestID(kv),
+								Icon:      ic,
+								Size:      26,
+								IconSize:  14,
+								LabelFunc: func() string { return kindFilterLabel(cx, kv) },
+								Tooltip:   func() string { return kindFilterLabel(cx, kv) },
+								Selected:  func() bool { return a.kind.Get() == kv },
+								OnPress: func() {
+									a.kind.Set(kv)
+									a.refresh(true)
+									a.revealFirstClipRow()
+									a.blurSearchToPanel()
+								},
+							},
 						},
 					})
 				}
@@ -70,7 +79,7 @@ func (a *App) kindIconToolbar(cx *core.Scope) core.Node {
 						JustifyContent: core.JustifyEnd,
 						MinWidth:       core.Pct(100),
 						Gap:            spaceMicro,
-						Padding:        core.Symmetric(0, spaceMicro),
+						Padding:        core.Edges{Left: spaceMicro, Right: 0},
 					},
 					Children: nodes,
 				}
@@ -166,16 +175,6 @@ const (
 	detailMediaFallbackH = 280.0
 )
 
-var ocrPreviewMask = &core.Gradient{
-	Kind:  core.GradientLinear,
-	Angle: 90,
-	Stops: []core.ColorStop{
-		{Color: core.RGBA(0, 1), At: core.Pct(0)},
-		{Color: core.RGBA(0, 1), At: core.Pct(55)},
-		{Color: core.RGBA(0, 0), At: core.Pct(100)},
-	},
-}
-
 var rowTextFadeMask = &core.Gradient{
 	Kind:  core.GradientLinear,
 	Angle: 90,
@@ -240,6 +239,7 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 	})
 	return core.Scroll{
 		TestID: "clip-list",
+		Ref:    &a.clipListScrollRef,
 		Style:  ui.FillRest,
 		StyleFunc: func() core.Style {
 			mask := listScrollMask(fadeTop.Get(), fadeBottom.Get(), viewportH.Get())
@@ -258,6 +258,7 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				list := a.clips.Get()
+				clear(a.clipRowRefs)
 				children := make([]core.Node, 0, len(list))
 				if len(list) == 0 {
 					note := locales.EmptyHistory(cx)
@@ -279,10 +280,14 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 						id := c.ID
 						preview := rowPreviewText(c)
 
+						const (
+							kindIconSize core.Points = 14
+							rowPadRight  core.Points = 6 // matches (26 - 14) / 2 inside toolbar IconButton
+						)
 						pinWrap := core.View{
 							Style: core.Style{
 								Position:       core.Absolute,
-								Right:          core.Pt(spaceSM),
+								Right:          core.Pt(rowPadRight + kindIconSize + spaceXS),
 								Top:            core.Pt(0),
 								Bottom:         core.Pt(0),
 								JustifyContent: core.JustifyCenter,
@@ -339,39 +344,16 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 							}))
 						}
 						if c.Kind == clip.KindImage && preview != "" {
-							rowChildren = append(rowChildren, core.View{
-								TestID: fmt.Sprintf("clip-ocr-%d", i),
-								Style: core.Style{
-									Direction:  core.Row,
-									AlignItems: core.AlignCenter,
-									Gap:        spaceXS,
-									FlexGrow:   1,
-									MinWidth:   core.Pt(0),
-								},
-								Children: []core.Node{
-									core.Text{
-										TestID:   fmt.Sprintf("clip-ocr-text-%d", i),
-										Content:  preview,
-										MaxLines: 2,
-										Style: typeCaption.Merge(core.Style{
-											FlexGrow: 1,
-											MinWidth: core.Pt(0),
-											Mask:     ocrPreviewMask,
-										}),
-										StyleFunc: ui.Colored(colors.Muted),
-									},
-									core.Icon{
-										TestID: fmt.Sprintf("clip-ocr-icon-%d", i),
-										SVG:    lucide.ScanText(),
-										Style: core.Style{
-											Width:      core.Pt(12),
-											Height:     core.Pt(12),
-											Margin:     core.Edges{Right: 22 + spaceXS},
-											FlexShrink: core.NoShrink,
-										},
-										StyleFunc: ui.Colored(colors.Muted),
-									},
-								},
+							rowChildren = append(rowChildren, core.Text{
+								TestID:   fmt.Sprintf("clip-ocr-text-%d", i),
+								Content:  preview,
+								MaxLines: 2,
+								Style: typeCaption.Merge(core.Style{
+									FlexGrow: 1,
+									MinWidth: core.Pt(0),
+									Mask:     rowTextFadeMask,
+								}),
+								StyleFunc: ui.Colored(colors.Muted),
 							})
 						} else if preview != "" {
 							rowChildren = append(rowChildren, core.Text{
@@ -386,14 +368,29 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 						} else {
 							rowChildren = append(rowChildren, ui.Spacer{})
 						}
+						rowChildren = append(rowChildren, core.Icon{
+							TestID: fmt.Sprintf("clip-kind-icon-%d", i),
+							SVG:    kindIcon(c.Kind)(),
+							Style: core.Style{
+								Width:      core.Pt(kindIconSize),
+								Height:     core.Pt(kindIconSize),
+								FlexShrink: core.NoShrink,
+							},
+							StyleFunc: func() core.Style {
+								return core.Style{Color: ui.Alpha(colors.Muted(), 0.45)}
+							},
+						})
 						rowChildren = append(rowChildren, pinWrap)
 
 						rowDesktop := core.DesktopViewProps{WindowDrag: core.WindowDragOff}
 						if hasFileBackedPath(c.Kind) {
 							rowDesktop = mergeDragProps(rowDesktop, a.media.dragFilesProps(c))
 						}
+						var rowRef core.Ref
+						a.clipRowRefs[id] = &rowRef
 						row := core.View{
 							TestID:   fmt.Sprintf("clip-row-%d", i),
+							Ref:      &rowRef,
 							Role:     core.RoleButton,
 							Label:    preview,
 							Selected: func() bool { return a.selectedID.Get() == id },
@@ -411,9 +408,10 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 								Direction:    core.Row,
 								AlignItems:   core.AlignCenter,
 								Gap:          spaceSM,
-								Padding:      core.Symmetric(spaceSM, spaceSM),
+								Padding:      core.Edges{Top: spaceSM, Right: rowPadRight, Bottom: spaceSM, Left: spaceSM},
 								CornerRadius: radiusControl,
 								BorderCurve:  core.BorderCurveContinuous,
+								Overflow:     core.Hidden,
 							},
 							StyleFunc: func() core.Style {
 								bg := core.Transparent
@@ -434,8 +432,8 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 
 				return draggableScrollContent(
 					"clip-list-content",
-					spaceSM,
-					core.Edges{Right: 0, Bottom: spaceMD, Left: spaceSM},
+					spaceMD,
+					core.Edges{Right: 0, Bottom: spaceMD, Left: spaceMD},
 					spaceMicro,
 					children,
 				)

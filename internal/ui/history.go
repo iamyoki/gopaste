@@ -164,7 +164,18 @@ func (a *App) cycleKindKeepFocus(delta int) {
 	}
 	next := kinds[(idx+delta+len(kinds))%len(kinds)]
 	a.kind.Set(next)
-	a.refresh(false)
+	a.refresh(true)
+	a.revealFirstClipRow()
+	if ref := a.kindTabRefs[next]; ref != nil {
+		ref.Reveal(core.RevealOptions{
+			Horizontal: core.ScrollAlignNearest,
+			Margin:     core.Edges{Left: spaceMD, Right: spaceMD},
+		})
+	}
+}
+
+func (a *App) revealFirstClipRow() {
+	a.clipListScrollRef.ScrollTo(core.Point{Y: 0}, false)
 }
 
 func (a *App) cycleKind(delta int) {
@@ -186,7 +197,16 @@ func (a *App) moveSelectionKeepFocus(delta int) {
 		}
 	}
 	next := (idx + delta + len(list)) % len(list)
-	a.selectedID.Set(list[next].ID)
+	nextID := list[next].ID
+	a.selectedID.Set(nextID)
+	if ref := a.clipRowRefs[nextID]; ref != nil {
+		// Keep extra clearance beyond the 24pt top/bottom scroll fade masks so
+		// arrow-key navigation never stops with the selected row faded out.
+		ref.Reveal(core.RevealOptions{
+			Vertical: core.ScrollAlignNearest,
+			Margin:   core.Edges{Top: listFadePx + spaceMD, Bottom: listFadePx + spaceMD},
+		})
+	}
 }
 
 func (a *App) moveSelection(delta int) {

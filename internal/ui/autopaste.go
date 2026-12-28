@@ -15,7 +15,9 @@ import (
 
 const (
 	autoPasteDelay               = 50 * time.Millisecond
+	postApplyRefocusDelay        = 40 * time.Millisecond
 	alwaysOnTopFocusCaptureDelay = 80 * time.Millisecond
+	alwaysOnTopFocusPollInterval = 150 * time.Millisecond
 )
 
 func (a *App) cancelPendingFocusCapture() {
@@ -79,27 +81,86 @@ func (a *App) copySelected() {
 	}
 }
 
+func (a *App) promoteOnApplyEnabled() bool {
+	return a.settings != nil && a.settings.prefs.GetUntracked().PromoteOnApply
+}
+
+func (a *App) keepFocusOnApplyEnabled() bool {
+	return a.settings != nil && a.settings.prefs.GetUntracked().KeepFocusOnApply
+}
+
+func (a *App) clipIndex(id string) int {
+	if id == "" || a.clips == nil {
+		return -1
+	}
+	for i, it := range a.clips.GetUntracked() {
+		if it.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
 func (a *App) pasteClip(id string) {
 	if a.svc == nil || id == "" {
 		return
 	}
+	oldIdx := a.clipIndex(id)
 	a.selectedID.Set(id)
 	if _, err := a.svc.Select(context.Background(), id, clip.SelectCopyOnly); err != nil {
 		return
 	}
-	// Promote the applied Clip to the top and refresh its UpdatedAt timestamp.
-	if _, err := a.svc.Touch(context.Background(), id); err == nil {
-		a.refresh(false)
-		a.scheduleSync()
+	alwaysOnTop := a.alwaysOnTop != nil && a.alwaysOnTop.GetUntracked()
+	keepFocus := a.keepFocusOnApplyEnabled()
+	keepVisible := alwaysOnTop || keepFocus
+	if keepVisible && a.previewOpen != nil && a.previewOpen.GetUntracked() {
+		a.closePreviewPanelNoFocus()
 	}
-	keepVisible := a.alwaysOnTop != nil && a.alwaysOnTop.GetUntracked()
+	if a.promoteOnApplyEnabled() {
+		if _, err := a.svc.Touch(context.Background(), id); err == nil {
+			a.refresh(false)
+			a.scheduleSync()
+			// Option A: when Main Panel stays visible (Always on Top), keep the
+			// scroll offset untouched and keep selection at the old row index so
+			// arrow-key navigation and consecutive Apply keep working in place.
+			if keepVisible && oldIdx >= 0 {
+				items := a.clips.GetUntracked()
+				if len(items) > 0 {
+					idx := oldIdx
+					if idx >= len(items) {
+						idx = len(items) - 1
+					}
+					a.selectedID.Set(items[idx].ID)
+				}
+			}
+		}
+	}
+	elevated := false
+	if ec, ok := a.focusRestorer.(clip.ElevationChecker); ok {
+		elevated = ec.IsTargetElevated()
+	}
 	if keepVisible {
 		if a.paster == nil || a.root == nil {
 			return
 		}
+		if elevated {
+			if a.pasteError != nil {
+				a.pasteError.Set(locales.PasteErrorElevated(a.root))
+			}
+			return
+		}
+		if keepFocus && !alwaysOnTop {
+			// Suppress blur-hide while focus temporarily visits the target app
+			// to receive the synthesized Ctrl+V.
+			a.applyingPaste = true
+		}
 		// Only synthesize paste after restoring focus to the previous window so
 		// we never paste into GoPaste's own search input.
 		if a.focusRestorer == nil || !a.focusRestorer.Restore() {
+			a.applyingPaste = false
+			if a.focusRestorer != nil && a.pasteError != nil {
+				a.pasteError.Set(locales.PasteErrorFocusRestore(a.root))
+			}
 			return
 		}
 	} else {
@@ -108,22 +169,49 @@ func (a *App) pasteClip(id string) {
 		if a.paster == nil || a.root == nil {
 			return
 		}
+		if elevated {
+			if a.pasteError != nil {
+				a.pasteError.Set(locales.PasteErrorElevated(a.root))
+			}
+			return
+		}
 	}
 	paster := a.paster
+	focusRestorer := a.focusRestorer
 	root := a.root
 	// Schedule on the root scope so closing/rerunning Dynamic branches never cancels the timer.
 	root.Run(func() {
 		bgCtx := root.Context()
 		root.AfterFunc(autoPasteDelay, func() {
 			go func() {
+				// In unpinned mode, explicitly restore the previously captured
+				// window/control after hiding so Windows doesn't strand focus
+				// on the taskbar or another window.
+				if !keepVisible && focusRestorer != nil {
+					if focusRestorer.Restore() {
+						select {
+						case <-time.After(15 * time.Millisecond):
+						case <-bgCtx.Done():
+							return
+						}
+					}
+				}
 				err := paster.Paste(bgCtx)
 				if errors.Is(err, clip.ErrAccessibilityDenied) {
 					root.Post(func() {
+						a.applyingPaste = false
 						if a.accessibilityDenied != nil {
 							a.accessibilityDenied.Set(true)
 						}
 						if a.pasteError != nil {
 							a.pasteError.Set("")
+						}
+					})
+				} else if errors.Is(err, clip.ErrTargetElevated) {
+					root.Post(func() {
+						a.applyingPaste = false
+						if a.pasteError != nil {
+							a.pasteError.Set(locales.PasteErrorElevated(root))
 						}
 					})
 				} else if err != nil {
@@ -132,6 +220,7 @@ func (a *App) pasteClip(id string) {
 					}
 					msg := err.Error()
 					root.Post(func() {
+						a.applyingPaste = false
 						if a.pasteError != nil {
 							a.pasteError.Set(locales.PasteErrorPrefix(root, msg))
 						}
@@ -145,6 +234,46 @@ func (a *App) pasteClip(id string) {
 							a.pasteError.Set("")
 						}
 					})
+					if keepFocus {
+						// Give the target app a brief moment to process Ctrl+V,
+						// then return keyboard focus to Main Panel for rapid
+						// consecutive selection and Apply.
+						select {
+						case <-time.After(postApplyRefocusDelay):
+						case <-bgCtx.Done():
+							root.Post(func() { a.applyingPaste = false })
+							return
+						}
+						root.Post(func() {
+							defer func() { a.applyingPaste = false }()
+							if !a.keepFocusOnApplyEnabled() {
+								return
+							}
+							if a.mainPanel == nil || !core.Untracked(root, a.mainPanel.Visible) {
+								return
+							}
+							if a.settings != nil && a.settings.window != nil && !a.settings.window.Closed() {
+								return
+							}
+							if !focusMainPanelInPlace(a.mainPanel) {
+								a.mainPanel.Focus()
+							} else {
+								root.AfterFunc(0, func() {
+									if a.mainPanel == nil || a.root == nil || a.root.Disposed() {
+										return
+									}
+									if core.Untracked(root, a.mainPanel.Visible) {
+										refreshMainPanelBackdrop(a.mainPanel)
+									}
+								})
+							}
+							if a.query != nil && a.query.GetUntracked() == "" {
+								a.panelFocusRef.Focus()
+							}
+						})
+					} else {
+						root.Post(func() { a.applyingPaste = false })
+					}
 				}
 			}()
 		})

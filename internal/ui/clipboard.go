@@ -13,7 +13,10 @@ import (
 	"gopaste/internal/domain/clip"
 )
 
-const clipboardPollInterval = 250 * time.Millisecond
+const (
+	clipboardPollInterval   = 250 * time.Millisecond
+	clipboardMaxBusyRetries = 12
+)
 
 // ScopeClipboard adapts NSGo's System Clipboard API on the app root scope to
 // clip.Clipboard while notifying the background watcher of self-writes so they
@@ -121,9 +124,12 @@ func isSensitiveClipboardItems(items []core.ClipboardItem) bool {
 type clipboardWatcher struct {
 	cx               *core.Scope
 	interval         time.Duration
+	reader           clip.ClipboardReader
 	onCapture        func(clip.CaptureInput)
 	resolveSource    func(sourceID, fallback string) string
 	lastChangeCount  int64
+	busyCount        int64
+	busyRetries      int
 	selfWritePending int
 	polling          bool
 }
@@ -194,6 +200,10 @@ func (w *clipboardWatcher) poll() {
 			return
 		}
 		seenCount := count
+		if w.reader != nil {
+			w.readWithPlatformReader(seenCount, finish)
+			return
+		}
 		w.cx.ClipboardFormats(func(formats []string) {
 			if w.aborted() {
 				finish()
@@ -223,6 +233,95 @@ func (w *clipboardWatcher) poll() {
 			w.readAndEmitContent(seenCount, finish)
 		})
 	})
+}
+
+func (w *clipboardWatcher) readWithPlatformReader(seenCount int64, finish func()) {
+	reader := w.reader
+	source, sourceID := w.frontmostSource()
+	ctx := w.cx.Context()
+	go func() {
+		snap, err := reader.ReadSnapshot(ctx)
+		if w.cx == nil || w.cx.Disposed() {
+			return
+		}
+		w.cx.Post(func() {
+			if w.aborted() {
+				finish()
+				return
+			}
+			if err != nil || snap.Busy {
+				if w.busyCount != seenCount {
+					w.busyCount = seenCount
+					w.busyRetries = 0
+				}
+				w.busyRetries++
+				if w.busyRetries >= clipboardMaxBusyRetries {
+					// Stop retrying permanently unreadable payloads for this change.
+					w.lastChangeCount = seenCount
+					w.busyRetries = 0
+				}
+				finish()
+				return
+			}
+			w.busyRetries = 0
+			if snap.Sensitive {
+				w.lastChangeCount = seenCount
+				finish()
+				return
+			}
+			if len(snap.Files) > 0 {
+				inputs := make([]clip.CaptureInput, 0, len(snap.Files))
+				for _, path := range snap.Files {
+					info, statErr := os.Stat(path)
+					if statErr != nil || info.IsDir() {
+						continue
+					}
+					inputs = append(inputs, clip.CaptureInput{
+						Kind:     clip.ClassifyFilePath(path),
+						FilePath: path,
+						FileName: info.Name(),
+						FileSize: info.Size(),
+						Source:   source,
+						SourceID: sourceID,
+					})
+				}
+				if len(inputs) > 0 {
+					w.commitIfUnchanged(seenCount, finish, func() {
+						if w.onCapture != nil {
+							for _, in := range inputs {
+								w.onCapture(in)
+							}
+						}
+					})
+					return
+				}
+			}
+			if len(snap.ImageData) > 0 {
+				data := snap.ImageData
+				w.commitIfUnchanged(seenCount, finish, func() {
+					if w.onCapture != nil {
+						w.onCapture(clip.CaptureInput{
+							Kind:      clip.KindImage,
+							ImageData: data,
+							Source:    source,
+							SourceID:  sourceID,
+						})
+					}
+				})
+				return
+			}
+			w.commitIfUnchanged(seenCount, finish, func() {
+				if w.onCapture != nil && snap.Text != "" {
+					w.onCapture(clip.CaptureInput{
+						Kind:     clip.KindText,
+						Text:     snap.Text,
+						Source:   source,
+						SourceID: sourceID,
+					})
+				}
+			})
+		})
+	}()
 }
 
 func (w *clipboardWatcher) frontmostSource() (name, id string) {

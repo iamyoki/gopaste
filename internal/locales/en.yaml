@@ -62,6 +62,11 @@ settingsHotkeyCurrent: "Active: {shortcut}"
 settingsHotkeyInvalid: Press a shortcut with at least one modifier key.
 settingsHotkeyTaken: "{shortcut} is already in use. Keeping previous shortcut."
 settingsHotkeyUnsupported: "{shortcut} is not supported on this platform. Keeping previous shortcut."
+settingsSectionPreferences: Interaction
+settingsPromoteOnApplyLabel: Move to top on Apply
+settingsPromoteOnApplyDetail: Moves the applied clip to the top of history
+settingsKeepFocusOnApplyLabel: Keep panel focused after Apply
+settingsKeepFocusOnApplyDetail: Keeps the panel open and refocused after applying for consecutive pastes
 settingsSectionRetention: Retention
 settingsSectionRetentionFooter: ""
 settingsMaxItemsLabel: Max items
@@ -73,16 +78,18 @@ settingsRetentionInvalid: Invalid retention policy.
 settingsSectionSystem: System
 settingsLaunchAtLoginLabel: Launch at login
 settingsLaunchAtLoginDetail: ""
-settingsSectionDanger: Danger Zone
+settingsSectionDanger: Data
 settingsClearAllLabel: Clear history
 settingsClearAllButton: Clear All History
 settingsClearConfirmTitle: Clear all history?
 settingsClearConfirmDesc: Permanently deletes all Clips, including pinned ones. This cannot be undone.
 settingsVersionFooter: "GoPaste {version}"
-accessibilityDeniedBanner: Accessibility permission is required for Auto-Paste. Content was copied.
+accessibilityDeniedBanner: Accessibility permission is required to Apply. Content was copied.
 accessibilityOpenSettings: Open Settings
 accessibilityDismiss: Dismiss
-pasteErrorPrefix: "Auto-Paste failed: {error}"
+pasteErrorPrefix: "Apply failed: {error}"
+pasteErrorElevated: Target app is running as administrator. Content was copied — press Ctrl+V manually.
+pasteErrorFocusRestore: Could not restore focus to the previous app. Content was copied — press Ctrl+V manually.
 syncSectionTitle: GitHub Sync
 syncSectionFooter: ""
 syncStatusLabel: Status

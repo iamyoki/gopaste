@@ -30,6 +30,15 @@ func WithClipboard(cb *ScopeClipboard) AppOption {
 	}
 }
 
+// WithClipboardReader attaches an optional OS-specific synchronous System
+// Clipboard reader used by the background watcher to avoid OpenClipboard
+// contention and handle multi-format image payloads reliably.
+func WithClipboardReader(r clip.ClipboardReader) AppOption {
+	return func(a *App) {
+		a.clipReader = r
+	}
+}
+
 // WithOnSync registers the handler invoked when the user chooses Sync in the panel menu.
 func WithOnSync(fn func()) AppOption {
 	return func(a *App) {
@@ -63,8 +72,9 @@ func WithSourceNameResolver(fn func(sourceID, fallback string) string) AppOption
 type App struct {
 	svc              *clip.Service
 	appInfo          core.AppInfo
-	clipboard      *ScopeClipboard
-	paster         clip.Paster
+	clipboard        *ScopeClipboard
+	clipReader       clip.ClipboardReader
+	paster           clip.Paster
 	focusRestorer  clip.FocusRestorer
 	ocrAdapter     clip.OCR
 	appIconAdapter clip.AppIcon
@@ -105,6 +115,10 @@ type App struct {
 
 	searchRef          core.Ref
 	panelFocusRef      core.Ref
+	clipListScrollRef  core.Ref
+	clipRowRefs        map[string]*core.Ref
+	kindTabRefs        map[clip.Kind]*core.Ref
+	applyingPaste      bool
 	panelWidth         *core.Signal[float32]
 	panelHeight        *core.Signal[float32]
 	panelMoved         *core.Signal[bool]
@@ -153,6 +167,8 @@ func (a *App) Mount(cx *core.Scope) {
 	a.alwaysOnTop = core.NewSignal(cx, false)
 	a.accessibilityDenied = core.NewSignal(cx, false)
 	a.pasteError = core.NewSignal(cx, "")
+	a.clipRowRefs = make(map[string]*core.Ref)
+	a.kindTabRefs = make(map[clip.Kind]*core.Ref)
 	a.media = newMediaThumbs(cx)
 	a.appIcons = newAppIcons(cx, a.appIconAdapter)
 	a.ocr = newOCRState(a, cx)
@@ -218,6 +234,7 @@ func (a *App) Mount(cx *core.Scope) {
 	})
 
 	a.watcher = newClipboardWatcher(cx, clipboardPollInterval, a.handleCaptured)
+	a.watcher.reader = a.clipReader
 	a.watcher.resolveSource = a.resolveSourceName
 	if a.clipboard != nil {
 		a.clipboard.setOnSelfWrite(a.watcher.markSelfWrite)
@@ -282,6 +299,7 @@ func (a *App) showAndFocusSearch() {
 }
 
 func (a *App) hidePanels() {
+	a.applyingPaste = false
 	a.cancelPendingFocusCapture()
 	a.closePreviewPanelNoFocus()
 	a.composing.Set(false)
@@ -325,25 +343,25 @@ func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 			a.togglePreviewPanel()
 		})
 	})
-	cx.OnKeyWith("left", core.KeyOptions{When: core.KeyAlways}, func() {
+	cx.OnKeyWith("left", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
 		if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
 			return
 		}
 		a.cycleKind(-1)
 	})
-	cx.OnKeyWith("right", core.KeyOptions{When: core.KeyAlways}, func() {
+	cx.OnKeyWith("right", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
 		if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
 			return
 		}
 		a.cycleKind(1)
 	})
-	cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways}, func() {
+	cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
 		if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
 			return
 		}
 		a.moveSelection(-1)
 	})
-	cx.OnKeyWith("down", core.KeyOptions{When: core.KeyAlways}, func() {
+	cx.OnKeyWith("down", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
 		if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
 			return
 		}
@@ -402,6 +420,51 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 			a.cancelPendingFocusCapture()
 		}
 	})
+	// Track the latest external foreground window while pinned and visible.
+	// On Windows this uses event-driven SetWinEventHook (zero polling);
+	// other platforms fall back to a lightweight inactive-only poll.
+	cx.Effect(func() {
+		if a.focusRestorer == nil || !a.alwaysOnTop.Get() {
+			return
+		}
+		if a.mainPanel == nil || !a.mainPanel.Visible() {
+			return
+		}
+		if ft, ok := a.focusRestorer.(clip.FocusTracker); ok {
+			ft.StartTracking()
+			cx.Cleanup(ft.StopTracking)
+			return
+		}
+		if cx.Env().Lifecycle() == core.LifecycleActive {
+			return
+		}
+		stopped := false
+		var stop func() bool
+		var tick func()
+		tick = func() {
+			if stopped || cx.Disposed() {
+				return
+			}
+			if a.alwaysOnTop == nil || !a.alwaysOnTop.GetUntracked() {
+				return
+			}
+			if a.mainPanel == nil || !core.Untracked(cx, a.mainPanel.Visible) {
+				return
+			}
+			if a.focusRestorer != nil {
+				a.focusRestorer.Capture()
+			}
+			stop = cx.AfterFunc(alwaysOnTopFocusPollInterval, tick)
+		}
+		stop = cx.AfterFunc(alwaysOnTopFocusPollInterval, tick)
+		cx.Cleanup(func() {
+			stopped = true
+			if stop != nil {
+				stop()
+				stop = nil
+			}
+		})
+	})
 	// Edge-guard blur-hide: read Visible untracked and only hide on Active -> inactive transitions.
 	prevLC := core.Untracked(cx, cx.Env().Lifecycle)
 	cx.Effect(func() {
@@ -413,6 +476,9 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 			return
 		}
 		if !wasActive {
+			return
+		}
+		if a.applyingPaste {
 			return
 		}
 		mainVis := a.mainPanel != nil && core.Untracked(cx, a.mainPanel.Visible)
@@ -481,7 +547,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 							Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Gap: spaceSM},
 							Children: []core.Node{
 								core.View{
-									Style:    core.Style{Padding: core.Symmetric(0, spaceSM), FlexShrink: core.NoShrink},
+									Style:    core.Style{Padding: core.Symmetric(0, spaceMD), FlexShrink: core.NoShrink},
 									Children: []core.Node{a.searchBar(cx)},
 								},
 								core.View{

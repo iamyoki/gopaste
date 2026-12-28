@@ -13,8 +13,11 @@ var (
 	ErrFileTooLarge = errors.New("clip: file exceeds upload size limit")
 	// ErrNotConfigured indicates an optional adapter (such as GitHub sync) has not been configured yet.
 	ErrNotConfigured = errors.New("clip: adapter not configured")
-	// ErrAccessibilityDenied indicates OS permission has not been granted for synthesizing Auto-Paste keystrokes.
+	// ErrAccessibilityDenied indicates OS permission has not been granted for synthesizing Apply keystrokes.
 	ErrAccessibilityDenied = errors.New("clip: accessibility permission denied")
+	// ErrTargetElevated indicates the target window is running as administrator
+	// while GoPaste is not, so OS privilege isolation blocks synthesized Apply keystrokes.
+	ErrTargetElevated = errors.New("clip: target application is running as administrator")
 
 	// ErrSyncNotAuthenticated indicates no remote sync credentials are stored.
 	ErrSyncNotAuthenticated = errors.New("clip: sync not authenticated")
@@ -142,6 +145,24 @@ type Clipboard interface {
 	WriteFiles(ctx context.Context, paths []string) error
 }
 
+// ClipboardSnapshot holds raw content read directly from the System Clipboard.
+// When Busy is true, the clipboard could not be read due to transient
+// contention and callers should retry without advancing their seen counter.
+type ClipboardSnapshot struct {
+	Files     []string
+	ImageData []byte
+	Text      string
+	Busy      bool
+	Sensitive bool
+}
+
+// ClipboardReader is an optional platform adapter for synchronous,
+// contention-safe reads of the System Clipboard (handling multi-format images
+// such as CF_HDROP + image/png + CF_DIBV5/CF_DIB and OpenClipboard retries).
+type ClipboardReader interface {
+	ReadSnapshot(ctx context.Context) (ClipboardSnapshot, error)
+}
+
 // OCR extracts offline text from image bytes.
 type OCR interface {
 	Recognize(ctx context.Context, imageData []byte) (string, error)
@@ -160,10 +181,24 @@ type Paster interface {
 }
 
 // FocusRestorer captures the previously foreground window before GoPaste takes
-// focus and restores keyboard focus to it when Auto-Paste keeps Main Panel visible.
+// focus and restores keyboard focus to it when Apply runs.
 type FocusRestorer interface {
 	Capture()
 	Restore() bool
+}
+
+// FocusTracker is optionally implemented by FocusRestorer adapters that can
+// observe OS foreground-window transitions via system events without polling.
+type FocusTracker interface {
+	StartTracking()
+	StopTracking()
+}
+
+// ElevationChecker is optionally implemented by FocusRestorer adapters that can
+// detect whether the captured target window runs at a higher privilege level
+// than GoPaste (blocking synthesized Apply keystrokes via Windows UIPI).
+type ElevationChecker interface {
+	IsTargetElevated() bool
 }
 
 // AppIcon extracts a PNG icon for a source application identifier (executable

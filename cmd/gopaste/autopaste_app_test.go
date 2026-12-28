@@ -368,7 +368,7 @@ func TestApplyPromotesClipDoubleClickAndDetailSelectable(t *testing.T) {
 		t.Fatal("did not expect paste-btn label to contain 'Paste'")
 	}
 
-	// Pressing Apply promotes older-text to clip-row-0 and refreshes its timestamp.
+	// Default PromoteOnApply is false: pressing Apply leaves order and timestamp untouched.
 	panel.Press("id:paste-btn")
 	if app.Clipboard != "older-text" {
 		t.Fatalf("after Apply clipboard = %q, want older-text", app.Clipboard)
@@ -378,8 +378,31 @@ func TestApplyPromotesClipDoubleClickAndDetailSelectable(t *testing.T) {
 
 	app.HotKey("alt+v")
 	panel = app.Surface("id:main-panel")
+	if !panel.Exists("id:clip-row-2 >> text:older-text") {
+		t.Fatal("expected Apply with PromoteOnApply off to keep older-text at clip-row-2")
+	}
+
+	// Enable "Move to top on Apply" in Settings.
+	panel.Press("id:more-menu-btn")
+	panel.Press("id:menu-settings")
+	settingsWin := app.Surface("id:settings-window")
+	settingsWin.Press("id:settings-promote-on-apply")
+	settingsWin.Window()
+
+	app.HotKey("alt+v")
+	panel = app.Surface("id:main-panel")
+	panel.Press("id:clip-row-2")
+	panel.Press("id:paste-btn")
+	if app.Clipboard != "older-text" {
+		t.Fatalf("after Apply with PromoteOnApply on clipboard = %q, want older-text", app.Clipboard)
+	}
+	app.Advance(60 * time.Millisecond)
+	app.WaitUntil(time.Second, func() bool { return paster.calls.Load() == 2 })
+
+	app.HotKey("alt+v")
+	panel = app.Surface("id:main-panel")
 	if !panel.Exists("id:clip-row-0 >> text:older-text") {
-		t.Fatal("expected Apply to promote older-text to clip-row-0")
+		t.Fatal("expected Apply with PromoteOnApply on to promote older-text to clip-row-0")
 	}
 	if !panel.Exists("text:Just now") {
 		t.Fatal("expected promoted older-text timestamp refreshed to 'Just now'")
@@ -391,7 +414,7 @@ func TestApplyPromotesClipDoubleClickAndDetailSelectable(t *testing.T) {
 		t.Fatalf("after double-click clipboard = %q, want https://example.com/link", app.Clipboard)
 	}
 	app.Advance(60 * time.Millisecond)
-	app.WaitUntil(time.Second, func() bool { return paster.calls.Load() == 2 })
+	app.WaitUntil(time.Second, func() bool { return paster.calls.Load() == 3 })
 
 	app.HotKey("alt+v")
 	panel = app.Surface("id:main-panel")
@@ -443,14 +466,14 @@ func TestAutoPasteAlwaysOnTopRestoresFocusAndKeepsPanelsVisible(t *testing.T) {
 	if app.Clipboard != "older-aot" {
 		t.Fatalf("clipboard = %q, want older-aot", app.Clipboard)
 	}
-	if !panel.Exists("id:clip-row-0 >> text:older-aot") {
-		t.Fatal("expected older-aot promoted to clip-row-0")
+	if !panel.Exists("id:clip-row-1 >> text:older-aot") {
+		t.Fatal("expected older-aot to remain at clip-row-1 by default (PromoteOnApply off)")
 	}
 	if got := lastSurfaceWindowAction(panel); got == nsgotest.WindowHide {
 		t.Fatal("expected Main Panel to stay visible on Apply with alwaysOnTop")
 	}
-	if got := lastSurfaceWindowAction(preview); got == nsgotest.WindowHide {
-		t.Fatal("expected Preview Panel to stay visible on Apply with alwaysOnTop")
+	if got := lastSurfaceWindowAction(preview); got != nsgotest.WindowHide {
+		t.Fatalf("expected Preview Panel to close on Apply, got %q", got)
 	}
 	if got := focus.restoreCalls.Load(); got != 1 {
 		t.Fatalf("restoreCalls = %d, want 1", got)
@@ -501,8 +524,8 @@ func TestAutoPasteAlwaysOnTopSkipsPasteWhenFocusRestoreFails(t *testing.T) {
 	if app.Clipboard != "older-safe" {
 		t.Fatalf("clipboard = %q, want older-safe", app.Clipboard)
 	}
-	if !panel.Exists("id:clip-row-0 >> text:older-safe") {
-		t.Fatal("expected older-safe promoted to clip-row-0 even when restore fails")
+	if !panel.Exists("id:clip-row-1 >> text:older-safe") {
+		t.Fatal("expected older-safe to remain at clip-row-1 by default (PromoteOnApply off)")
 	}
 	if got := lastSurfaceWindowAction(panel); got == nsgotest.WindowHide {
 		t.Fatal("expected Main Panel to remain visible when focus restore fails")
@@ -585,13 +608,136 @@ func TestAutoPasteAlwaysOnTopRecapturesFocusOnDeactivateAndCancelsQuickReturn(t 
 		t.Fatalf("captureCalls after sustained deactivation = %d, want 2", got)
 	}
 
+	// Staying Inactive continues polling so switching App B -> App C updates target.
+	app.Advance(200 * time.Millisecond)
+	if got := focus.captureCalls.Load(); got < 3 {
+		t.Fatalf("captureCalls after continued inactive polling = %d, want >= 3", got)
+	}
+
 	// Hiding the panel while a capture timer is pending cancels it.
+	prevCalls := focus.captureCalls.Load()
 	app.SetEnvironment(env(core.LifecycleActive))
 	app.SetEnvironment(env(core.LifecycleInactive))
 	app.Advance(30 * time.Millisecond)
 	app.HotKey("alt+v") // hide
-	app.Advance(100 * time.Millisecond)
-	if got := focus.captureCalls.Load(); got != 2 {
-		t.Fatalf("captureCalls after hiding before delay = %d, want 2 (cancelled)", got)
+	app.Advance(250 * time.Millisecond)
+	if got := focus.captureCalls.Load(); got != prevCalls {
+		t.Fatalf("captureCalls after hiding before delay = %d, want %d (cancelled)", got, prevCalls)
 	}
+}
+
+type fakeElevatedFocusRestorer struct {
+	fakeFocusRestorer
+	elevated bool
+}
+
+func (f *fakeElevatedFocusRestorer) IsTargetElevated() bool { return f.elevated }
+
+func TestApplyElevatedTargetSkipsPasterAndShowsBanner(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	focus := &fakeElevatedFocusRestorer{
+		fakeFocusRestorer: fakeFocusRestorer{restoreOK: true},
+		elevated:          true,
+	}
+	paster := &fakePaster{}
+	app := nsgotest.StartApp(t, appWithPasterAndFocus(t.TempDir(), paster, focus), desktopEnv(core.OSWindows))
+
+	simulateCopy(app, "admin-target-text")
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+	panel.Press("id:always-on-top-btn")
+
+	app.Clipboard = "sentinel"
+	panel.Press("id:paste-btn")
+	if app.Clipboard != "admin-target-text" {
+		t.Fatalf("clipboard = %q, want admin-target-text", app.Clipboard)
+	}
+	if !panel.Exists("id:paste-error-banner") {
+		t.Fatal("expected paste-error-banner for elevated target window")
+	}
+	app.Advance(200 * time.Millisecond)
+	if got := paster.calls.Load(); got != 0 {
+		t.Fatalf("expected Paster NOT to be called for elevated target, got %d", got)
+	}
+}
+
+func TestApplyPromoteOnApplyAlwaysOnTopKeepsSelectionAtOldIndex(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	focus := &fakeFocusRestorer{restoreOK: true}
+	paster := &fakePaster{}
+	app := nsgotest.StartApp(t, appWithPasterAndFocus(t.TempDir(), paster, focus), desktopEnv(core.OSWindows))
+
+	simulateCopy(app, "item-a")
+	app.Advance(time.Second)
+	simulateCopy(app, "item-b")
+	app.Advance(time.Second)
+	simulateCopy(app, "item-c")
+
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+	panel.Press("id:more-menu-btn")
+	panel.Press("id:menu-settings")
+	settingsWin := app.Surface("id:settings-window")
+	settingsWin.Press("id:settings-promote-on-apply")
+
+	app.HotKey("alt+v")
+	panel = app.Surface("id:main-panel")
+	panel.Press("id:always-on-top-btn")
+	// List order is [item-c (0), item-b (1), item-a (2)]. Select and Apply item-a (idx 2).
+	panel.Press("id:clip-row-2")
+	panel.Press("id:paste-btn")
+	app.Advance(60 * time.Millisecond)
+	app.WaitUntil(time.Second, func() bool { return paster.calls.Load() == 1 })
+
+	// After promotion list is [item-a (0), item-c (1), item-b (2)].
+	// Option A keeps selection at idx 2 (item-b) instead of jumping to idx 0.
+	if !panel.Exists("id:clip-row-0 >> text:item-a") {
+		t.Fatal("expected item-a promoted to clip-row-0")
+	}
+	if !panel.Exists("id:clip-row-2 >> text:item-b") {
+		t.Fatal("expected item-b shifted into clip-row-2")
+	}
+	if got := panel.Find("id:detail-body-text").Text; got != "item-b" {
+		t.Fatalf("expected selection to stay at old index (item-b) when Always on Top, got %q", got)
+	}
+}
+
+func TestApplyKeepFocusOnApplyUnpinnedStaysOpenAndRefocuses(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	focus := &fakeFocusRestorer{restoreOK: true}
+	paster := &fakePaster{}
+	app := nsgotest.StartApp(t, appWithPasterAndFocus(t.TempDir(), paster, focus), desktopEnv(core.OSWindows))
+
+	simulateCopy(app, "keep-focus-clip")
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+	panel.Press("id:more-menu-btn")
+	panel.Press("id:menu-settings")
+	settingsWin := app.Surface("id:settings-window")
+	settingsWin.Press("id:settings-keep-focus-on-apply")
+	settingsWin.Close()
+
+	// Unpinned mode with KeepFocusOnApply on: Apply must keep Main Panel open,
+	// avoid blur-hide while focus briefly visits target app, paste, and refocus.
+	app.Clipboard = "sentinel"
+	beforeActions := len(panel.Window())
+	panel.Press("id:paste-btn")
+	if app.Clipboard != "keep-focus-clip" {
+		t.Fatalf("clipboard = %q, want keep-focus-clip", app.Clipboard)
+	}
+	for _, req := range panel.Window()[beforeActions:] {
+		if req.Action == nsgotest.WindowHide {
+			t.Fatalf("expected Main Panel NOT to hide on Apply when KeepFocusOnApply is enabled, got %+v", panel.Window()[beforeActions:])
+		}
+	}
+	if got := focus.restoreCalls.Load(); got != 1 {
+		t.Fatalf("restoreCalls = %d, want 1", got)
+	}
+	app.Advance(60 * time.Millisecond)
+	app.WaitUntil(time.Second, func() bool { return paster.calls.Load() == 1 })
+	app.Advance(60 * time.Millisecond)
+	app.WaitUntil(time.Second, func() bool { return lastSurfaceWindowAction(panel) == nsgotest.WindowOrderFront })
 }

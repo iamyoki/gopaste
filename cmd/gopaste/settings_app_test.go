@@ -412,7 +412,7 @@ func TestSettingsAlignmentResetButtonFeedbackAndSpacing(t *testing.T) {
 		}
 
 		// Verify vertical spacing (20pt) between consecutive FormSections including GitHub Sync.
-		sectionTitles := []string{"Global Shortcut", "Retention", "System", "GitHub Sync", "Danger Zone"}
+		sectionTitles := []string{"Global Shortcut", "Interaction", "Retention", "System", "GitHub Sync", "Data"}
 		for i := 0; i < len(sectionTitles)-1; i++ {
 			cur := win.Find("text:" + sectionTitles[i]).Parent
 			next := win.Find("text:" + sectionTitles[i+1]).Parent

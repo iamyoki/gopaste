@@ -53,6 +53,8 @@ type Settings struct {
 	PanelMoved          bool    `json:"panel_moved,omitempty"`
 	PreviewWidth        int     `json:"preview_width,omitempty"`
 	PreviewHeight       int     `json:"preview_height,omitempty"`
+	PromoteOnApply      bool    `json:"promote_on_apply,omitempty"`
+	KeepFocusOnApply    bool    `json:"keep_focus_on_apply,omitempty"`
 }
 
 // PreviewSize returns the remembered Preview Panel size clamped to minimum

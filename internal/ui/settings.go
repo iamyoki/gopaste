@@ -399,6 +399,34 @@ func (a *App) setLaunchAtLogin(cx *core.Scope, on bool) {
 	}
 }
 
+func (a *App) setPromoteOnApply(on bool) {
+	if a.settings == nil {
+		return
+	}
+	st := a.settings
+	cur := st.prefs.GetUntracked()
+	cur.PromoteOnApply = on
+	if err := a.persistSettings(cur); err != nil {
+		st.retError.Set(err.Error())
+		return
+	}
+	st.prefs.Set(cur)
+}
+
+func (a *App) setKeepFocusOnApply(on bool) {
+	if a.settings == nil {
+		return
+	}
+	st := a.settings
+	cur := st.prefs.GetUntracked()
+	cur.KeepFocusOnApply = on
+	if err := a.persistSettings(cur); err != nil {
+		st.retError.Set(err.Error())
+		return
+	}
+	st.prefs.Set(cur)
+}
+
 func (a *App) persistSettings(s clip.Settings) error {
 	if a.settingsStore == nil {
 		return nil
@@ -457,6 +485,13 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 	base.SetScrollbarTheme(cx, ui.ScrollbarTheme(cx))
 	colors := ui.ColorsOf(cx)
 	st := a.settings
+	cx.Effect(func() {
+		if cx.Env().OS() == core.OSMacOS || a.alwaysOnTop.Get() {
+			desktop.SetWindowLevel(cx, desktop.WindowLevelFloating)
+		} else {
+			desktop.SetWindowLevel(cx, desktop.WindowLevelNormal)
+		}
+	})
 
 	var recorderRef core.Ref
 	recorder := core.View{
@@ -599,6 +634,31 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 			},
 		},
 		settingsAlignedError(colors, "settings-hotkey-error", st.hotkeyError.Get),
+		ui.FormSection{
+			TitleFunc: func() string { return locales.SettingsSectionPreferences(cx) },
+			Children: []core.Node{
+				ui.FormRow{
+					TitleFunc:  func() string { return locales.SettingsPromoteOnApplyLabel(cx) },
+					DetailFunc: func() string { return locales.SettingsPromoteOnApplyDetail(cx) },
+					Control: ui.Switch{
+						TestID:    "settings-promote-on-apply",
+						LabelFunc: func() string { return locales.SettingsPromoteOnApplyLabel(cx) },
+						Checked:   func() bool { return st.prefs.Get().PromoteOnApply },
+						OnChange:  a.setPromoteOnApply,
+					},
+				},
+				ui.FormRow{
+					TitleFunc:  func() string { return locales.SettingsKeepFocusOnApplyLabel(cx) },
+					DetailFunc: func() string { return locales.SettingsKeepFocusOnApplyDetail(cx) },
+					Control: ui.Switch{
+						TestID:    "settings-keep-focus-on-apply",
+						LabelFunc: func() string { return locales.SettingsKeepFocusOnApplyLabel(cx) },
+						Checked:   func() bool { return st.prefs.Get().KeepFocusOnApply },
+						OnChange:  a.setKeepFocusOnApply,
+					},
+				},
+			},
+		},
 		ui.FormSection{
 			TitleFunc: func() string { return locales.SettingsSectionRetention(cx) },
 			Children: []core.Node{

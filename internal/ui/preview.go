@@ -262,9 +262,19 @@ func (a *App) openPreviewPanel() {
 	if !wasOpen {
 		a.placePreviewBesideSidebar()
 	}
+	nonActivating := configurePreviewPanelWindow(a.mainPanel, a.previewPanel)
 	a.previewOpen.Set(true)
 	a.previewPanel.Show()
-	a.previewPanel.Focus()
+	if configurePreviewPanelWindow(a.mainPanel, a.previewPanel) {
+		nonActivating = true
+	}
+	floating := (a.alwaysOnTop != nil && a.alwaysOnTop.GetUntracked()) ||
+		(a.root != nil && a.root.Env().OS() == core.OSMacOS)
+	if nonActivating {
+		afterPreviewPanelShow(a.mainPanel, a.previewPanel, floating)
+	} else {
+		a.previewPanel.Focus()
+	}
 }
 
 func (a *App) togglePreviewPanel() {
@@ -325,8 +335,10 @@ func (a *App) closePreviewPanelWithFocus(restoreFocus bool) {
 		a.previewPanel.Hide()
 	}
 	if restoreFocus && a.mainPanel != nil && a.root != nil && core.Untracked(a.root, a.mainPanel.Visible) {
-		a.syncPanelAnchorBeforeFocus()
-		a.mainPanel.Focus()
+		if !focusMainPanelInPlace(a.mainPanel) {
+			a.syncPanelAnchorBeforeFocus()
+			a.mainPanel.Focus()
+		}
 		a.root.Run(func() {
 			a.root.AfterFunc(0, func() {
 				if a.mainPanel == nil || a.root == nil || a.root.Disposed() {
@@ -346,12 +358,19 @@ func (a *App) closePreviewPanelWithFocus(restoreFocus bool) {
 func (a *App) previewPanelView(cx *core.Scope) core.Node {
 	base.SetScrollbarTheme(cx, ui.ScrollbarTheme(cx))
 	colors := ui.ColorsOf(cx)
+	cx.Effect(func() {
+		if cx.Env().OS() == core.OSMacOS || a.alwaysOnTop.Get() {
+			desktop.SetWindowLevel(cx, desktop.WindowLevelFloating)
+		} else {
+			desktop.SetWindowLevel(cx, desktop.WindowLevelNormal)
+		}
+	})
 	cx.OnKeyWith("space", core.KeyOptions{When: core.KeyAuto}, a.closePreviewPanel)
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, a.closePreviewPanel)
-	cx.OnKeyWith("up", core.KeyOptions{When: core.KeyNotEditing}, func() { a.moveSelectionKeepFocus(-1) })
-	cx.OnKeyWith("down", core.KeyOptions{When: core.KeyNotEditing}, func() { a.moveSelectionKeepFocus(1) })
-	cx.OnKeyWith("left", core.KeyOptions{When: core.KeyNotEditing}, func() { a.cycleKindKeepFocus(-1) })
-	cx.OnKeyWith("right", core.KeyOptions{When: core.KeyNotEditing}, func() { a.cycleKindKeepFocus(1) })
+	cx.OnKeyWith("up", core.KeyOptions{When: core.KeyNotEditing, Repeat: true}, func() { a.moveSelectionKeepFocus(-1) })
+	cx.OnKeyWith("down", core.KeyOptions{When: core.KeyNotEditing, Repeat: true}, func() { a.moveSelectionKeepFocus(1) })
+	cx.OnKeyWith("left", core.KeyOptions{When: core.KeyNotEditing, Repeat: true}, func() { a.cycleKindKeepFocus(-1) })
+	cx.OnKeyWith("right", core.KeyOptions{When: core.KeyNotEditing, Repeat: true}, func() { a.cycleKindKeepFocus(1) })
 	cx.OnKeyWith("enter", core.KeyOptions{When: core.KeyNotEditing}, a.pasteSelected)
 	cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyNotEditing}, a.copySelected)
 	hideWindowControlsEffect(cx)

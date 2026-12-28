@@ -313,18 +313,26 @@ func TestListOCRPresentationAndUnifiedScanTextIcon(t *testing.T) {
 		return panel.Exists("id:clip-ocr-text-0") && panel.Find("id:clip-ocr-text-0").Text == ocrSample
 	})
 
-	// Left list OCR icon sits to the right of the OCR text and uses ScanText.
-	if !panel.Exists("id:clip-ocr-icon-0") {
-		t.Fatal("expected clip-ocr-icon-0 beside OCR text in left list")
+	// Every row shows its Clip Kind icon at the far right edge (no ScanText in left list);
+	// pin button sits immediately to its left.
+	if !panel.Exists("id:clip-kind-icon-0") {
+		t.Fatal("expected clip-kind-icon-0 at right edge of row 0")
 	}
-	ocrIcon := panel.Find("id:clip-ocr-icon-0")
+	if panel.Exists("id:clip-ocr-icon-0") {
+		t.Fatal("did not expect clip-ocr-icon-0 in left list after switching to kind icons")
+	}
+	kindIcon0 := panel.Find("id:clip-kind-icon-0")
 	ocrText := panel.Find("id:clip-ocr-text-0")
-	if ocrIcon.Frame.Origin.X <= ocrText.Frame.Origin.X {
-		t.Fatalf("expected clip-ocr-icon-0 (x=%v) to the right of clip-ocr-text-0 (x=%v)", ocrIcon.Frame.Origin.X, ocrText.Frame.Origin.X)
+	pinBtn0 := panel.Find("id:pin-btn-0")
+	if kindIcon0.Frame.Origin.X <= ocrText.Frame.Origin.X {
+		t.Fatalf("expected clip-kind-icon-0 (x=%v) to the right of clip-ocr-text-0 (x=%v)", kindIcon0.Frame.Origin.X, ocrText.Frame.Origin.X)
 	}
-	assertIconMatchesSVG(t, ocrIcon, "clip-ocr-icon-0", lucide.ScanText(), lucide.Sparkles(), 12)
+	if pinBtn0.Frame.Origin.X >= kindIcon0.Frame.Origin.X {
+		t.Fatalf("expected pin-btn-0 (x=%v) to the left of clip-kind-icon-0 (x=%v)", pinBtn0.Frame.Origin.X, kindIcon0.Frame.Origin.X)
+	}
+	assertIconMatchesSVG(t, kindIcon0, "clip-kind-icon-0", lucide.Image(), lucide.ScanText(), 14)
 
-	// OCR text uses MaxLines: 2, muted color (without stacked opacity reduction), and horizontal fade-out mask.
+	// OCR text uses MaxLines: 2, muted color (without stacked opacity reduction), and unified horizontal fade-out mask.
 	if ocrText.MaxLines != 2 {
 		t.Fatalf("clip-ocr-text-0 MaxLines = %d, want 2", ocrText.MaxLines)
 	}
@@ -346,7 +354,7 @@ func TestListOCRPresentationAndUnifiedScanTextIcon(t *testing.T) {
 		t.Fatalf("expected left-to-right horizontal mask (Angle 90), got (%v,%v)->(%v,%v)", mask.X0, mask.Y0, mask.X1, mask.Y1)
 	}
 	if len(mask.Stops) < 3 {
-		t.Fatalf("expected at least 3 mask stops (0%%, 55%%, 100%%), got %d: %+v", len(mask.Stops), mask.Stops)
+		t.Fatalf("expected at least 3 mask stops (0%%, 65%%, 100%%), got %d: %+v", len(mask.Stops), mask.Stops)
 	}
 	firstStop := mask.Stops[0]
 	midStop := mask.Stops[1]
@@ -354,20 +362,20 @@ func TestListOCRPresentationAndUnifiedScanTextIcon(t *testing.T) {
 	if firstStop.Offset != 0 || (firstStop.Color&0xff) != 255 {
 		t.Fatalf("expected first mask stop opaque at 0, got %+v", firstStop)
 	}
-	if math.Abs(float64(midStop.Offset)-0.55) > 0.02 || (midStop.Color&0xff) != 255 {
-		t.Fatalf("expected mid mask stop opaque at ~0.55, got %+v", midStop)
+	if math.Abs(float64(midStop.Offset)-0.65) > 0.02 || (midStop.Color&0xff) != 255 {
+		t.Fatalf("expected mid mask stop opaque at ~0.65, got %+v", midStop)
 	}
 	if math.Abs(float64(lastStop.Offset)-1.0) > 0.01 || (lastStop.Color&0xff) != 0 {
 		t.Fatalf("expected last mask stop transparent at 1.0, got %+v", lastStop)
 	}
 
-	// Image clip without OCR text has no OCR icon/text.
-	if panel.Exists("id:clip-ocr-icon-1") || panel.Exists("id:clip-ocr-text-1") {
-		t.Fatal("did not expect OCR icon/text on image clip without OCR text")
+	// Image clip without OCR text still shows its kind icon, with no OCR text.
+	if !panel.Exists("id:clip-kind-icon-1") || panel.Exists("id:clip-ocr-text-1") {
+		t.Fatal("expected clip-kind-icon-1 and no OCR text on image clip without OCR text")
 	}
-	// Plain text clip has no OCR icon/text.
-	if panel.Exists("id:clip-ocr-icon-2") || panel.Exists("id:clip-ocr-text-2") {
-		t.Fatal("did not expect OCR icon/text on plain text clip")
+	// Plain text clip also shows its kind icon, with no OCR text.
+	if !panel.Exists("id:clip-kind-icon-2") || panel.Exists("id:clip-ocr-text-2") {
+		t.Fatal("expected clip-kind-icon-2 and no OCR text on plain text clip")
 	}
 
 	// Unified right-side OCR card header icon uses ScanText in both Main Panel and Preview Panel.

@@ -28,9 +28,9 @@ _Avoid_: 收藏、置顶项、锁定条目、favorite
 带有来源应用敏感或隐藏标记、不应进入 **Clip History** 的 **System Clipboard** 内容。
 _Avoid_: 隐私条目、密码记录、secret
 
-**Auto-Paste**:
+**Apply**:
 选中 **Clip** 后将其写回 **System Clipboard** 并立即粘贴回此前前台应用的交互动作。
-_Avoid_: 直接粘贴、一键粘贴、快速粘贴
+_Avoid_: 自动粘贴、Auto-Paste、直接粘贴、一键粘贴、快速粘贴
 
 **Preview Panel**:
 通过空格键或点击媒体内容唤出、用于查看 **Clip** 完整内容与 **OCR Text** 的独立预览浮窗。

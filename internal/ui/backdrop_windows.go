@@ -67,3 +67,20 @@ func refreshMainPanelBackdrop(win *desktop.Window) {
 		swpNoZOrder|swpNoActivate,
 	)
 }
+
+// focusMainPanelInPlace focuses Main Panel on Windows without routing through
+// NSGo's Window.Focus() -> placePanel() path, which in v0.7.0 re-applies
+// GetClientRect as outer height (shrinking the window each time) and drops
+// WS_POPUP Acrylic to its opaque fallback. Returns true when handled natively.
+func focusMainPanelInPlace(win *desktop.Window) bool {
+	if win == nil || win.Closed() {
+		return false
+	}
+	h, ok := win.NativeHandle()
+	if !ok || h.Kind != core.NativeHandleWin32 || h.Handle == 0 {
+		return false
+	}
+	previewSetForegroundWin.Call(h.Handle)
+	refreshMainPanelBackdrop(win)
+	return true
+}

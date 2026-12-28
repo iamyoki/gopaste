@@ -32,11 +32,13 @@ func resolvedGitHubClientID() string {
 }
 
 func main() {
-	nsgo.Run(App, nsgo.StartHidden(), nsgo.HideDock())
+	nsgo.Run(func(cx *core.Scope) {
+		appWithOptions(cx.DataDir(), platform.NewPaster(), platform.NewOCR(), platform.NewFocusRestorer(), platform.NewClipboardReader())(cx)
+	}, nsgo.StartHidden(), nsgo.HideDock())
 }
 
-// App is GoPaste's composition root: it wires local storage, platform adapters,
-// GitHub sync, and the domain service into the NSGo desktop UI shell.
+// App is GoPaste's composition root for headless integration tests (using
+// nsgotest's simulated clipboard instead of the host OS clipboard).
 func App(cx *core.Scope) {
 	appWithDataDir(cx.DataDir())(cx)
 }
@@ -58,6 +60,11 @@ func appWithOCR(dataDir string, ocr clip.OCR) func(*core.Scope) {
 }
 
 func appWithAdapters(dataDir string, paster clip.Paster, ocr clip.OCR, focus clip.FocusRestorer) func(*core.Scope) {
+	// Headless tests use nsgotest's simulated clipboard instead of the host OS clipboard.
+	return appWithOptions(dataDir, paster, ocr, focus, nil)
+}
+
+func appWithOptions(dataDir string, paster clip.Paster, ocr clip.OCR, focus clip.FocusRestorer, clipReader clip.ClipboardReader) func(*core.Scope) {
 	return func(cx *core.Scope) {
 		store, err := bbolt.Open(dataDir)
 		if err != nil {
@@ -93,6 +100,7 @@ func appWithAdapters(dataDir string, paster clip.Paster, ocr clip.OCR, focus cli
 
 		ui.NewApp(svc,
 			ui.WithClipboard(cb),
+			ui.WithClipboardReader(clipReader),
 			ui.WithPaster(paster),
 			ui.WithFocusRestorer(focus),
 			ui.WithOCR(ocr),
