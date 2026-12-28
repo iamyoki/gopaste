@@ -10,4 +10,7 @@ Verified behaviors not obvious from NSGo's public signatures:
 - **Drag-out limits.** `core.DesktopViewProps.DragFiles` carries local file paths and preserves short clicks (single-click select, double-click apply), evaluated reactively inside render effects. `desktop.StartDrag` rejects `text/plain` and `text/uri-list`.
 - **OS constant.** macOS is `core.OSMacOS` (not `core.OSDarwin`).
 - **macOS `LSUIElement`.** Keep `Main Panel` at `core.WindowLevelFloating` while shown on `core.OSMacOS`; `alwaysOnTop` controls blur-hide only.
-- **`core.Text` truncation.** Set `EllipsizeMode: core.EllipsizeTail` alongside `MaxLines: 1` explicitly.
+- **`core.Text` truncation.** Set `EllipsizeMode: core.EllipsizeTail` alongside `MaxLines: 1` explicitly (enforced by `internal/ui/text_truncation_test.go`).
+- **Windows `WS_POPUP` Acrylic & `PrintWindow` (`#6504`/`#6653`).** `SetWindowMaterial` only calls `DwmSetWindowAttribute` and cannot re-activate live Acrylic on a `WS_POPUP` panel; an in-place `SetWindowPos` with both position and size (no `SWP_NOMOVE`/`SWP_NOSIZE`) is required (see `internal/ui/backdrop_windows.go`). `nsgo mcp screenshot` uses `PrintWindow` on Windows and drops alpha, so it cannot verify DWM translucency.
+- **`nsgo dev` window frame cache.** `dev_window_frame.go` caches window frames by `WindowOptions.Key` across hot reloads, so changed `Width`/`Height` defaults may not appear in `nsgo dev` until the cached frame is reset or run from a standalone build.
+- **`nsgo mcp` protocol quirks.** Call `tools/list` once after `notifications/initialized` before invoking custom app tools; `press` takes `selector` (not `target`) and `scroll` takes `by` or numeric `to` (not `dy`).

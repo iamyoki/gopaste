@@ -567,11 +567,12 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 							}
 							headerChildren = append(headerChildren,
 								core.Text{
-									TestID:    "detail-header-meta",
-									Content:   metaText,
-									MaxLines:  1,
-									Style:     typeCaption,
-									StyleFunc: ui.Colored(colors.Muted),
+									TestID:        "detail-header-meta",
+									Content:       metaText,
+									MaxLines:      1,
+									EllipsizeMode: core.EllipsizeTail,
+									Style:         typeCaption,
+									StyleFunc:     ui.Colored(colors.Muted),
 								},
 							)
 							return hstack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: spaceSM}, headerChildren...)

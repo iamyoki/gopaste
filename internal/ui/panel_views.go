@@ -851,10 +851,11 @@ func detailMediaPlaceholder(cx *core.Scope, colors ui.Colors, c clip.Clip) core.
 				StyleFunc: ui.Colored(colors.Muted),
 			},
 			core.Text{
-				Content:   label,
-				MaxLines:  1,
-				Style:     typeBody,
-				StyleFunc: ui.Colored(colors.Text),
+				Content:       label,
+				MaxLines:      1,
+				EllipsizeMode: core.EllipsizeTail,
+				Style:         typeBody,
+				StyleFunc:     ui.Colored(colors.Text),
 			},
 		},
 	}
