@@ -31,7 +31,7 @@ permissions:
 
 jobs:
   check:
-    name: NSGo Check (macOS & Windows)
+    name: NSGo Check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -42,10 +42,7 @@ jobs:
           cache: true
 
       - name: Check targets and catalogs
-        run: |
-          go tool nsgo check -target macos,windows ./cmd/gopaste
-          go tool nsgo check -target macos,windows ./internal/...
-          go tool nsgo check -target macos,windows ./cmd/releasecheck
+        run: go tool nsgo check -target macos,windows
 
   test:
     name: Tests (${{ matrix.os }})

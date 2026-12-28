@@ -13,7 +13,7 @@
      task test
      task release-check -- -tag vX.Y.Z
      ```
-     （等价于直接运行 `go tool nsgo check -target macos,windows ./cmd/gopaste` / `./internal/...` / `./cmd/releasecheck`、`go test -count=1 ./...` 和 `go run ./cmd/releasecheck -tag vX.Y.Z -nsgo cmd/gopaste/nsgo.yaml -changelog CHANGELOG.md`。）
+     （等价于直接运行 `go tool nsgo check -target macos,windows`、`go test -count=1 ./...` 和 `go run ./cmd/releasecheck -tag vX.Y.Z -nsgo cmd/gopaste/nsgo.yaml -changelog CHANGELOG.md`。）
 2. **审阅并推送 `main`**：确认 `git diff` 无误后提交并推送：
    ```powershell
    git add cmd/gopaste/nsgo.yaml CHANGELOG.md
