@@ -26,11 +26,17 @@ const (
 	swpNoActivate = 0x0010
 )
 
-// refreshMainPanelBackdrop mirrors nsgo-dev/nsgo#6653 on v0.7.0: Windows 11
-// DWM leaves a WS_POPUP panel's Acrylic backdrop at its opaque fallback unless
-// SetWindowPos places the window with both position and size (no SWP_NOMOVE or
-// SWP_NOSIZE) without latching NSGo's panelFramed flag or flashing through
-// WindowMaterialNone. Remove once upgraded past the #6653 merge.
+// TODO(nsgo#6653): Temporary workaround for NSGo v0.7.0 (see
+// https://github.com/nsgo-dev/nsgo/issues/6504 and PR #6653).
+// Once GoPaste upgrades to an NSGo release containing PR #6653:
+//  1. Delete internal/ui/backdrop_windows.go
+//  2. Delete internal/ui/backdrop_other.go
+//  3. Remove the refreshMainPanelBackdrop(...) call in internal/ui/preview.go
+//
+// Windows 11 DWM leaves a WS_POPUP panel's Acrylic backdrop at its opaque
+// fallback unless SetWindowPos places the window with both position and size
+// (no SWP_NOMOVE or SWP_NOSIZE) without latching NSGo's panelFramed flag or
+// flashing through WindowMaterialNone.
 func refreshMainPanelBackdrop(win *desktop.Window) {
 	if win == nil || win.Closed() {
 		return

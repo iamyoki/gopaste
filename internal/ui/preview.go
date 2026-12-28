@@ -335,6 +335,8 @@ func (a *App) closePreviewPanelWithFocus(restoreFocus bool) {
 				if !core.Untracked(a.root, a.mainPanel.Visible) {
 					return
 				}
+				// TODO(nsgo#6653): Remove once upgraded to an NSGo release with PR #6653
+				// (along with backdrop_windows.go and backdrop_other.go).
 				refreshMainPanelBackdrop(a.mainPanel)
 			})
 		})
