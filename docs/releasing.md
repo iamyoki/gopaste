@@ -13,7 +13,7 @@
      task test
      task release-check -- -tag vX.Y.Z
      ```
-     （等价于直接运行 `go tool nsgo check -target macos_arm64,windows_x64 ./cmd/gopaste` / `./internal/...` / `./cmd/releasecheck`、`go test -count=1 ./...` 和 `go run ./cmd/releasecheck -tag vX.Y.Z -nsgo cmd/gopaste/nsgo.yaml -changelog CHANGELOG.md`。）
+     （等价于直接运行 `go tool nsgo check -target macos,windows ./cmd/gopaste` / `./internal/...` / `./cmd/releasecheck`、`go test -count=1 ./...` 和 `go run ./cmd/releasecheck -tag vX.Y.Z -nsgo cmd/gopaste/nsgo.yaml -changelog CHANGELOG.md`。）
 2. **审阅并推送 `main`**：确认 `git diff` 无误后提交并推送：
    ```powershell
    git add cmd/gopaste/nsgo.yaml CHANGELOG.md
@@ -35,6 +35,7 @@
 | macOS (`macos_arm64`) | `gopaste-<ver>-macos-arm64.dmg`、`.sha256`、`install.sh` |
 | macOS (`macos_x64`) | `gopaste-<ver>-macos-x64.dmg`、`.sha256` |
 | Windows (`windows_x64`) | `gopaste-<ver>-windows-x64-setup.exe`、`.sha256`、便携版 `gopaste-<ver>-windows-x64.exe`、`.sha256`、`install.ps1` |
+| Windows (`windows_arm64`) | `gopaste-<ver>-windows-arm64-setup.exe`、`.sha256`、便携版 `gopaste-<ver>-windows-arm64.exe`、`.sha256` |
 
 ## 可选后续：NSGo 签名应用内自动更新
 

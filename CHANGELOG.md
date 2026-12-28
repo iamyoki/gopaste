@@ -11,10 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 > Note: `v0.4.0` was not published to GitHub Releases due to a macOS runner queue timeout; `v0.4.1` is the latest release and includes everything from `v0.4.0` plus the fixes below.
 
+### Added
+- Windows ARM64 (`windows_arm64`) release builds (installer + portable executable) alongside `windows_x64`, `macos_arm64`, and `macos_x64` using NSGo's shorthand `targets: [macos, windows]`.
+
 ### Changed
 - Kept **Main Panel** size and position strictly in runtime memory instead of persisting them to `gopaste.db`, so every fresh launch starts cleanly at the canonical default geometry (`780×520`).
 - Clarified **Apply** (`Apply to paste` / `应用以粘贴`) terminology in `GLOSSARY.md` and `README.md`, and refreshed README copy.
-- Collapsed the macOS `macos_arm64` and `macos_x64` release builds into a single `macos-latest` runner job and skipped redundant `main` push CI for `cmd/gopaste/nsgo.yaml` version bumps to cut release-time macOS runner contention from 3 to 1.
+- Simplified release/CI targets to `[macos, windows]` (one `macos-latest` runner and one `windows-latest` runner per release) and skipped redundant `main` push CI for `cmd/gopaste/nsgo.yaml` version bumps to cut release-time macOS runner contention from 3 to 1.
 
 ### Fixed
 - Fixed Windows 11 **Main Panel** Acrylic dropping to its opaque `#545454` fallback across hide/show, drag, and restore flows by subclassing the `WS_POPUP` panel and bouncing height by `+1px` on `WM_WINDOWPOSCHANGED` (`SWP_SHOWWINDOW`, without `SWP_NOREDRAW`).

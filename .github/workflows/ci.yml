@@ -41,9 +41,9 @@ jobs:
 
       - name: Check targets and catalogs
         run: |
-          go tool nsgo check -target macos_arm64,windows_x64 ./cmd/gopaste
-          go tool nsgo check -target macos_arm64,windows_x64 ./internal/...
-          go tool nsgo check -target macos_arm64,windows_x64 ./cmd/releasecheck
+          go tool nsgo check -target macos,windows ./cmd/gopaste
+          go tool nsgo check -target macos,windows ./internal/...
+          go tool nsgo check -target macos,windows ./cmd/releasecheck
 
   test:
     name: Tests (${{ matrix.os }})

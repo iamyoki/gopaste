@@ -35,8 +35,8 @@ build:
   output: ../../dist
   # true opens the output directory after building.
   open: false
-  # GoPaste targets macOS and Windows desktops.
-  targets: [macos_arm64, windows_x64]
+  # GoPaste targets macOS (arm64, x64) and Windows (x64, arm64) desktops.
+  targets: [macos, windows]
 
 windows:
   # Also release the standalone portable executable alongside the setup installer.
