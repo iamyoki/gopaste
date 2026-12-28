@@ -95,6 +95,7 @@ type App struct {
 	kind                *core.Signal[clip.Kind]
 	selectedID          *core.Signal[string]
 	sidebarOpen         *core.Signal[bool]
+	sidebarWidth        *core.Signal[core.Points]
 	alwaysOnTop         *core.Signal[bool]
 	menuOpen            *core.Signal[bool]
 	clearConfirmOpen    *core.Signal[bool]
@@ -145,6 +146,7 @@ func (a *App) Mount(cx *core.Scope) {
 	a.kind = core.NewSignal[clip.Kind](cx, "")
 	a.selectedID = core.NewSignal(cx, "")
 	a.sidebarOpen = core.NewSignal(cx, true)
+	a.sidebarWidth = core.NewSignal[core.Points](cx, 310)
 	a.menuOpen = core.NewSignal(cx, false)
 	a.clearConfirmOpen = core.NewSignal(cx, false)
 	a.previewOpen = core.NewSignal(cx, false)
@@ -466,6 +468,8 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 					DefaultWidth:   310,
 					MinWidth:       260,
 					MaxWidth:       420,
+					Width:          a.sidebarWidth.Get,
+					OnWidthChange:  a.sidebarWidth.Set,
 					Open:           a.sidebarOpen.Get,
 					OnOpenChange:   func(open bool) { a.sidebarOpen.Set(open) },
 					ToggleLabel:    locales.ToggleSidebar(cx),

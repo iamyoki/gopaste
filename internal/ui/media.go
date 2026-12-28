@@ -457,7 +457,6 @@ func previewOpenActionNode(cx *core.Scope, c clip.Clip) core.Node {
 		TextFunc: func() string { return locales.ActionOpenFile(cx) },
 		Icon:     lucide.ExternalLink,
 		Variant:  ui.ButtonOutline,
-		Size:     ui.SizeSmall,
 		OnPress: func() {
 			cx.OpenFile(core.SharedFile{Path: path, Name: name}, func(bool, error) {})
 		},

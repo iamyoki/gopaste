@@ -21,8 +21,6 @@ colors:
   emerald-up: "#059669"
   amber-warn: "#b45309"
   crimson-down: "#b4444c"
-  color-kind-rose: "#db2777"
-  audio-kind-violet: "#9333ea"
 typography:
   heading:
     fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif"
@@ -158,17 +156,15 @@ A disciplined neutral palette derived from NSGo's `core.DefaultTheme()` paired w
 - **Hairline Mist** (`rgba(51, 51, 51, 0.12)` light / `rgba(234, 234, 234, 0.10)` dark): 1px top dividers between metadata rows, color format rows, and the Main Panel footer (`colors.Line`).
 - **Border Edge** (`rgba(51, 51, 51, 0.16)` light / `rgba(234, 234, 234, 0.16)` dark): 1px outer frame for inputs, secondary buttons, popups, and swatches (`colors.Border` / `colors.FieldBorder`).
 
-### Semantic & Categorical Clip Kind Tints
+### Semantic Tints
 - **Cyan Info** (`#0891b2` light / `#64d2ff` dark): 2px keyboard `FocusRing` outline (`ui.FocusRing`) and informational tone.
-- **Emerald Up** (`#059669` light / `#79bea1` dark): `Image` Clip Kind icon tint and success state (`colors.Up`).
-- **Amber Warn** (`#b45309` light / `#e6b567` dark): `Video` Clip Kind icon tint and OCR/audio error/warning message (`colors.Warn`).
+- **Emerald Up** (`#059669` light / `#79bea1` dark): Success and synced status (`colors.Up`).
+- **Amber Warn** (`#b45309` light / `#e6b567` dark): OCR/audio error and warning messages (`colors.Warn`).
 - **Crimson Down** (`#b4444c` light / `#e58f95` dark): Destructive delete button hover/active tint (`14%`/`22%` fill) and Settings validation errors (`colors.Down`).
-- **Color Kind Rose** (`#db2777` light / `#f472b6` dark): `Color` Clip Kind icon tint, keeping it distinct from `Link` (Electric Utility Blue).
-- **Audio Kind Violet** (`#9333ea` light / `#c084fc` dark): `Audio` Clip Kind icon tint, keeping it distinct from `Video` (Amber Warn) and `Image` (Emerald Up).
 
-**The One Accent Rule.** Electric Utility Blue is reserved exclusively for interactive intent (primary action, links, active focus border, OCR glyph); never apply it to passive backgrounds or decorative borders.
+**The One Accent Rule.** Electric Utility Blue is reserved exclusively for interactive intent (primary action, links, active focus border, OCR glyph); never apply it to passive backgrounds, decorative borders, or category toolbar icons.
 
-**The Semantic Token Rule.** Views bind semantic `ui.ColorsOf(cx)` roles rather than raw hex literals, with only `Color Kind Rose` and `Audio Kind Violet` explicitly branched on `cx.Dark()` for categorical distinction.
+**The Semantic Token Rule.** Views bind semantic `ui.ColorsOf(cx)` roles rather than raw hex literals.
 
 ## Typography
 
@@ -261,7 +257,7 @@ Dense, scannable history row pairing source identity, preview, and hover-reveale
 ### Kind Icon Toolbar
 Compact horizontal filter rail in the sidebar header showing only Clip Kinds present in history (plus `All`).
 - Shape: `26×26px` icon buttons (`14px` Lucide icons), `2px` gap, soft edge fades when scrolling.
-- Colors: Categorical tint on `Audio` (`Audio Kind Violet`); selected state handled by NSGo `ui.IconButton` active styling.
+- Colors: Neutral monochrome (`colors.Muted` / `colors.Text`) to keep the header restrained; selected state handled by NSGo `ui.IconButton` active styling.
 
 ### Collapsible OCR Card
 Recessed inspection card beneath media items in both Detail Pane and Preview Panel.
@@ -286,7 +282,7 @@ Interactive key-capture pill matching input well styling.
 - **Do** use semantic `ui.ColorsOf(cx)` roles (`Background`, `Surface`, `Inset`, `Field`, `Text`, `Muted`, `Line`, `Border`, `Accent`, `Up`, `Warn`, `Down`, `Info`) so light and dark modes stay synchronized automatically.
 - **Do** apply `core.BorderCurveContinuous` with the three established radii (`4px`, `8px`, `12px`) and `1px` borders.
 - **Do** express depth inside panels with `Recessed Well` (`#f1f1f1` / `#282828`) and `1px` `Hairline Mist` dividers rather than card shadows.
-- **Do** reserve `Electric Utility Blue` (`#007aff` / `#0a84ff`) for interactive intent (`Auto-Paste`, links, active focus border, OCR icon) and keep `Color Kind Rose` / `Audio Kind Violet` scoped strictly to categorical Clip Kind marks.
+- **Do** reserve `Electric Utility Blue` (`#007aff` / `#0a84ff`) for interactive intent (`Auto-Paste`, links, active focus border, OCR icon) and keep category toolbar icons neutral monochrome.
 - **Do** keep `>= 8pt` (`spaceSM`) right-edge scrollbar clearance in `clip-list-content` and `>= 10pt` (`spaceMD = 12pt`) in `detail-scroll-content` so overlay scrollbars remain draggable on Windows.
 
 ### Don't:

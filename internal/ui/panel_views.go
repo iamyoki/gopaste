@@ -30,7 +30,6 @@ func draggableScrollContent(testID string, rightMargin core.Points, padding core
 }
 
 func (a *App) kindIconToolbar(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	return core.Scroll{
 		TestID:        "kind-toolbar-scroll",
 		Horizontal:    true,
@@ -47,16 +46,11 @@ func (a *App) kindIconToolbar(cx *core.Scope) core.Node {
 					if kv != "" {
 						ic = kindIcon(kv)
 					}
-					var tint func() core.Color
-					if kv == clip.KindAudio {
-						tint = func() core.Color { return kindTint(cx, colors, kv) }
-					}
 					nodes = append(nodes, ui.IconButton{
 						TestID:    kindFilterTestID(kv),
 						Icon:      ic,
 						Size:      26,
 						IconSize:  14,
-						Tint:      tint,
 						LabelFunc: func() string { return kindFilterLabel(cx, kv) },
 						Tooltip:   func() string { return kindFilterLabel(cx, kv) },
 						Selected:  func() bool { return a.kind.Get() == kv },
@@ -177,7 +171,17 @@ var ocrPreviewMask = &core.Gradient{
 	Angle: 90,
 	Stops: []core.ColorStop{
 		{Color: core.RGBA(0, 1), At: core.Pct(0)},
-		{Color: core.RGBA(0, 1), At: core.Pct(75)},
+		{Color: core.RGBA(0, 1), At: core.Pct(55)},
+		{Color: core.RGBA(0, 0), At: core.Pct(100)},
+	},
+}
+
+var rowTextFadeMask = &core.Gradient{
+	Kind:  core.GradientLinear,
+	Angle: 90,
+	Stops: []core.ColorStop{
+		{Color: core.RGBA(0, 1), At: core.Pct(0)},
+		{Color: core.RGBA(0, 1), At: core.Pct(65)},
 		{Color: core.RGBA(0, 0), At: core.Pct(100)},
 	},
 }
@@ -276,7 +280,14 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 						preview := rowPreviewText(c)
 
 						pinWrap := core.View{
-							Style: core.Style{FlexShrink: core.NoShrink},
+							Style: core.Style{
+								Position:       core.Absolute,
+								Right:          core.Pt(spaceSM),
+								Top:            core.Pt(0),
+								Bottom:         core.Pt(0),
+								JustifyContent: core.JustifyCenter,
+								ZIndex:         2,
+							},
 							StyleFunc: func() core.Style {
 								if a.isPinned(id) {
 									return core.Style{Opacity: core.Alpha(1)}
@@ -355,6 +366,7 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 										Style: core.Style{
 											Width:      core.Pt(12),
 											Height:     core.Pt(12),
+											Margin:     core.Edges{Right: 22 + spaceXS},
 											FlexShrink: core.NoShrink,
 										},
 										StyleFunc: ui.Colored(colors.Muted),
@@ -368,6 +380,7 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 								Style: typeBody.Merge(core.Style{
 									FlexGrow: 1,
 									MinWidth: core.Pt(0),
+									Mask:     rowTextFadeMask,
 								}),
 							})
 						} else {
@@ -393,6 +406,7 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 								}
 							},
 							Style: core.Style{
+								Position:     core.Relative,
 								Group:        "clip-row",
 								Direction:    core.Row,
 								AlignItems:   core.AlignCenter,
@@ -834,7 +848,7 @@ func detailMediaPlaceholder(cx *core.Scope, colors ui.Colors, c clip.Clip) core.
 			core.Icon{
 				SVG:       kindIcon(c.Kind)(),
 				Style:     core.Style{Width: core.Pt(24), Height: core.Pt(24), FlexShrink: core.NoShrink},
-				StyleFunc: func() core.Style { return core.Style{Color: kindTint(cx, colors, c.Kind)} },
+				StyleFunc: ui.Colored(colors.Muted),
 			},
 			core.Text{
 				Content:   label,

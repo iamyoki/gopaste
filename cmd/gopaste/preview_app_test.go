@@ -135,20 +135,20 @@ func TestPreviewPanelTextAndLinkActions(t *testing.T) {
 		if got := preview.Find("id:preview-text").Text; got != longText {
 			t.Fatalf("preview-text = %q, want %q", got, longText)
 		}
-		if !preview.Exists("id:preview-copy-text") {
-			t.Fatal("expected preview-copy-text button")
+		if preview.Exists("id:preview-copy-text") {
+			t.Fatal("expected no redundant preview-copy-text button; use Shift+Enter shortcut")
 		}
 
-		// Overwrite clipboard with sensitive text so copy button write-back is observable.
+		// Overwrite clipboard with sensitive text so Shift+Enter copy-back is observable.
 		simulateCopy(app, "secret-overwrite", core.ClipboardItem{
 			Representations: []core.ClipboardRepresentation{
 				{Type: "text/plain", Data: []byte("secret-overwrite")},
 				{Type: "ExcludeClipboardContentFromMonitorProcessing"},
 			},
 		})
-		preview.Press("id:preview-copy-text")
+		preview.Key("shift+enter")
 		if app.Clipboard != longText {
-			t.Fatalf("after preview-copy-text clipboard = %q, want %q", app.Clipboard, longText)
+			t.Fatalf("after shift+enter in preview clipboard = %q, want %q", app.Clipboard, longText)
 		}
 	})
 
@@ -177,9 +177,12 @@ func TestPreviewPanelTextAndLinkActions(t *testing.T) {
 				{Type: "ExcludeClipboardContentFromMonitorProcessing"},
 			},
 		})
-		preview.Press("id:preview-copy-link")
+		if preview.Exists("id:preview-copy-link") {
+			t.Fatal("expected no redundant preview-copy-link button; use Shift+Enter shortcut")
+		}
+		preview.Key("shift+enter")
 		if app.Clipboard != targetURL {
-			t.Fatalf("after preview-copy-link clipboard = %q, want %q", app.Clipboard, targetURL)
+			t.Fatalf("after shift+enter on link preview clipboard = %q, want %q", app.Clipboard, targetURL)
 		}
 	})
 }
@@ -802,19 +805,30 @@ func TestPreviewImageWheelZoomPanAndReset(t *testing.T) {
 		t.Fatalf("expected zoom clamped at 50%%, got %q", got)
 	}
 
-	// Zoom in and pan image; transform translates accordingly and clamps past the zoomed edge.
+	// At 100% fitted zoom, panning stays clamped to (0, 0) instead of drifting into empty space.
 	preview.Press("id:preview-zoom-reset")
-	preview.Press("id:preview-zoom-in")
 	preview.Pan("id:preview-image-viewport", core.Point{X: 25, Y: 15}, core.Point{X: 60, Y: 40})
 	imgView := preview.Find("id:preview-image")
-	if imgView.Style.Transform.TranslateX != 60 || imgView.Style.Transform.TranslateY != 40 {
-		t.Fatalf("expected preview-image translated to (60, 40), got (%v, %v)",
+	if imgView.Style.Transform.TranslateX != 0 || imgView.Style.Transform.TranslateY != 0 {
+		t.Fatalf("expected 100%% fitted preview-image pan clamped to (0, 0), got (%v, %v)",
 			imgView.Style.Transform.TranslateX, imgView.Style.Transform.TranslateY)
 	}
+
+	// Zoom in and pan image; only overflowing axes translate and clamp cleanly past the zoomed edge.
+	preview.Press("id:preview-zoom-in") // 150%
+	preview.Pan("id:preview-image-viewport", core.Point{X: 25, Y: 15}, core.Point{X: 60, Y: 40})
+	imgView = preview.Find("id:preview-image")
+	if imgView.Style.Transform.TranslateY != 40 {
+		t.Fatalf("expected preview-image TranslateY=40 at 150%% zoom, got (%v, %v)",
+			imgView.Style.Transform.TranslateX, imgView.Style.Transform.TranslateY)
+	}
+	preview.Press("id:preview-zoom-in") // 200%
+	preview.Press("id:preview-zoom-in") // 300%
 	preview.Pan("id:preview-image-viewport", core.Point{X: 0, Y: 0}, core.Point{X: 5000, Y: 5000})
 	imgView = preview.Find("id:preview-image")
-	if imgView.Style.Transform.TranslateX > 200 || imgView.Style.Transform.TranslateY > 200 {
-		t.Fatalf("expected pan clamped within zoomed bounds (<=200, <=200), got (%v, %v)",
+	if imgView.Style.Transform.TranslateX <= 0 || imgView.Style.Transform.TranslateX >= 5000 ||
+		imgView.Style.Transform.TranslateY <= 0 || imgView.Style.Transform.TranslateY >= 5000 {
+		t.Fatalf("expected pan clamped strictly within zoomed bounds on both axes, got (%v, %v)",
 			imgView.Style.Transform.TranslateX, imgView.Style.Transform.TranslateY)
 	}
 

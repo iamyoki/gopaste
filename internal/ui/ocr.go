@@ -265,12 +265,13 @@ func (o *ocrState) executeJob(clipID string) (clip.Clip, error) {
 }
 
 type ocrCardIDs struct {
-	card        string
-	text        string
-	status      string
-	copyBtn     string
-	rerecognize string
-	maxHeight   core.Length
+	card            string
+	text            string
+	status          string
+	copyBtn         string
+	rerecognize     string
+	maxHeight       core.Length
+	scrollMaxHeight core.Length
 }
 
 func (a *App) clipOCRText(id string, fallback string) string {
@@ -407,8 +408,12 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 
 	var body core.Node = bodyNode
 	if hasMaxHeight {
+		scrollMax := ids.scrollMaxHeight
+		if scrollMax == (core.Length{}) {
+			scrollMax = core.Pt(124)
+		}
 		body = core.Scroll{
-			Style:    core.Style{MaxHeight: core.Pt(124), FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
+			Style:    core.Style{MaxHeight: scrollMax, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
 			Children: []core.Node{bodyNode},
 		}
 	}

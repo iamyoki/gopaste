@@ -62,20 +62,13 @@ func colorSwatch(cx *core.Scope, cv clip.ColorValue, size core.Points, testID st
 	return colorSwatchTile(cx, cv, core.Pt(size), core.Pt(size), radius, testID)
 }
 
-func (a *App) colorDetailNode(cx *core.Scope, c clip.Clip) core.Node {
+func (a *App) colorFormatsCard(cx *core.Scope, cv clip.ColorValue) core.Node {
 	colors := ui.ColorsOf(cx)
-	cv, ok := clip.ParseCSSColor(c.Text)
-	if !ok {
-		return core.Text{Content: c.Text, Selectable: core.SelectableOn, Style: typeCode}
-	}
-
-	swatchInner := colorSwatchTile(cx, cv, core.Pct(100), core.Pt(88), radiusCard, "color-swatch-preview")
-
 	type formatEntry struct {
-		label   string
-		value   string
-		valID   string
-		copyID  string
+		label  string
+		value  string
+		valID  string
+		copyID string
 	}
 	hexLabel, rgbLabel, hslLabel := "HEX", "RGB", "HSL"
 	if cv.HasAlpha() {
@@ -133,7 +126,7 @@ func (a *App) colorDetailNode(cx *core.Scope, c clip.Clip) core.Node {
 		})
 	}
 
-	formatsCard := core.View{
+	return core.View{
 		Style: core.Style{
 			CornerRadius: radiusCard,
 			BorderCurve:  core.BorderCurveContinuous,
@@ -148,6 +141,22 @@ func (a *App) colorDetailNode(cx *core.Scope, c clip.Clip) core.Node {
 		},
 		Children: rows,
 	}
+}
 
-	return vstack(core.Style{Gap: spaceMD}, swatchInner, formatsCard)
+func (a *App) colorDetailNode(cx *core.Scope, c clip.Clip) core.Node {
+	cv, ok := clip.ParseCSSColor(c.Text)
+	if !ok {
+		return core.Text{Content: c.Text, Selectable: core.SelectableOn, Style: typeCode}
+	}
+	swatchInner := colorSwatchTile(cx, cv, core.Pct(100), core.Pt(88), radiusCard, "color-swatch-preview")
+	return vstack(core.Style{Gap: spaceMD}, swatchInner, a.colorFormatsCard(cx, cv))
+}
+
+func (a *App) colorPreviewNode(cx *core.Scope, c clip.Clip) core.Node {
+	cv, ok := clip.ParseCSSColor(c.Text)
+	if !ok {
+		return core.Text{Content: c.Text, Selectable: core.SelectableOn, Style: typeCode}
+	}
+	swatchHero := colorSwatchTile(cx, cv, core.Pct(100), core.Pt(180), radiusCard, "color-swatch-preview")
+	return vstack(core.Style{Gap: spaceMD}, swatchHero, a.colorFormatsCard(cx, cv))
 }

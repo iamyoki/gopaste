@@ -56,10 +56,24 @@ func (a *App) registerAutomationTools(cx *core.Scope) {
 
 	_ = automation.Register(cx, automation.Tool{
 		Name:        "open_settings",
-		Description: "Open or focus the single-instance Settings window.",
-		InputSchema: json.RawMessage(`{"type":"object"}`),
-		Handler: func(_ context.Context, _ json.RawMessage) (any, error) {
-			a.OpenSettings()
+		Description: "Open or focus the single-instance Settings window, or close it when close is true.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"close":{"type":"boolean","description":"close the Settings window instead of opening it"}}}`),
+		Handler: func(_ context.Context, raw json.RawMessage) (any, error) {
+			var in struct {
+				Close bool `json:"close"`
+			}
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return nil, err
+				}
+			}
+			if in.Close {
+				if a.settings != nil && a.settings.window != nil && !a.settings.window.Closed() {
+					a.settings.window.Close()
+				}
+			} else {
+				a.OpenSettings()
+			}
 			return map[string]any{"open": a.settingsWindowOpen()}, nil
 		},
 	})

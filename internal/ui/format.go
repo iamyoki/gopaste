@@ -7,7 +7,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 
 	"gopaste/internal/domain/clip"
 	"gopaste/internal/locales"
@@ -148,31 +147,6 @@ func kindIcon(k clip.Kind) func() *core.SVG {
 		return lucide.File
 	default:
 		return lucide.FileText
-	}
-}
-
-func kindTint(cx *core.Scope, colors ui.Colors, k clip.Kind) core.Color {
-	switch k {
-	case clip.KindLink:
-		return colors.Accent()
-	case clip.KindColor:
-		// Distinct rose/magenta categorical hue differentiates Color clips from Link (Accent).
-		if cx.Dark() {
-			return core.RGB(0xf472b6)
-		}
-		return core.RGB(0xdb2777)
-	case clip.KindImage:
-		return colors.Up()
-	case clip.KindVideo:
-		return colors.Warn()
-	case clip.KindAudio:
-		// Distinct purple categorical hue differentiates Audio clips from Video (Warn) and Image (Up).
-		if cx.Dark() {
-			return core.RGB(0xc084fc)
-		}
-		return core.RGB(0x9333ea)
-	default:
-		return colors.Muted()
 	}
 }
 

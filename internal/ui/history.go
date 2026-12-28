@@ -149,7 +149,7 @@ func (a *App) clearAllClips() {
 	a.scheduleSync()
 }
 
-func (a *App) cycleKind(delta int) {
+func (a *App) cycleKindKeepFocus(delta int) {
 	kinds := a.visibleKindsUntracked()
 	if len(kinds) <= 1 {
 		return
@@ -165,10 +165,14 @@ func (a *App) cycleKind(delta int) {
 	next := kinds[(idx+delta+len(kinds))%len(kinds)]
 	a.kind.Set(next)
 	a.refresh(false)
+}
+
+func (a *App) cycleKind(delta int) {
+	a.cycleKindKeepFocus(delta)
 	a.blurSearchToPanel()
 }
 
-func (a *App) moveSelection(delta int) {
+func (a *App) moveSelectionKeepFocus(delta int) {
 	list := a.clips.GetUntracked()
 	if len(list) == 0 {
 		return
@@ -183,6 +187,10 @@ func (a *App) moveSelection(delta int) {
 	}
 	next := (idx + delta + len(list)) % len(list)
 	a.selectedID.Set(list[next].ID)
+}
+
+func (a *App) moveSelection(delta int) {
+	a.moveSelectionKeepFocus(delta)
 	a.blurSearchToPanel()
 }
 

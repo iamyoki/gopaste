@@ -294,7 +294,7 @@ func (a *App) OpenSettings() {
 	win := desktop.OpenWindow(a.root, desktop.WindowOptions{
 		Title:  locales.SettingsTitle(a.root),
 		Width:  460,
-		Height: 540,
+		Height: 660,
 		Key:    "gopaste-settings",
 	}, a.settingsWindowView)
 	st.window = win

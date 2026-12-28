@@ -32,21 +32,29 @@ func clampZoom(pct int) int {
 	return pct
 }
 
-func clampPanOffset(x, y core.Points, zoomPct int) (core.Points, core.Points) {
-	if zoomPct <= imageZoomDefault {
-		const basePan core.Points = 200
-		return clampPt(x, -basePan, basePan), clampPt(y, -basePan, basePan)
+func clampPanOffsetFor(x, y core.Points, zoomPct int, fitW, fitH, viewW, viewH float64) (core.Points, core.Points) {
+	if zoomPct <= imageZoomDefault && (fitW <= 0 || viewW <= 0 || (fitW <= viewW && fitH <= viewH)) {
+		return 0, 0
+	}
+	if fitW > 0 && fitH > 0 && viewW > 0 && viewH > 0 {
+		maxX := core.Points(math.Max(0, (fitW-viewW)/2.0))
+		maxY := core.Points(math.Max(0, (fitH-viewH)/2.0))
+		return clampPt(x, -maxX, maxX), clampPt(y, -maxY, maxY)
 	}
 	scale := float64(zoomPct) / 100.0
 	maxX := core.Points(previewImageBaseW * (scale - 1.0) / 2.0)
 	maxY := core.Points(previewImageBaseH * (scale - 1.0) / 2.0)
-	if maxX < 200 {
-		maxX = 200
+	if maxX < 0 {
+		maxX = 0
 	}
-	if maxY < 200 {
-		maxY = 200
+	if maxY < 0 {
+		maxY = 0
 	}
 	return clampPt(x, -maxX, maxX), clampPt(y, -maxY, maxY)
+}
+
+func clampPanOffset(x, y core.Points, zoomPct int) (core.Points, core.Points) {
+	return clampPanOffsetFor(x, y, zoomPct, 0, 0, 0, 0)
 }
 
 func fittedPreviewImageSize(imgW, imgH int, boxW, boxH float64) (float64, float64) {

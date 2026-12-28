@@ -19,14 +19,19 @@ func TestClampZoomAndPanOffset(t *testing.T) {
 	}
 
 	x, y := clampPanOffset(500, -500, 100)
-	if x != 200 || y != -200 {
-		t.Fatalf("clampPanOffset(500,-500,100) = (%v,%v), want (200,-200)", x, y)
+	if x != 0 || y != 0 {
+		t.Fatalf("clampPanOffset(500,-500,100) = (%v,%v), want (0,0)", x, y)
 	}
 
 	x, y = clampPanOffset(1000, -1000, 200)
 	if x != core.Points(previewImageBaseW/2) || y != core.Points(-previewImageBaseH/2) {
 		t.Fatalf("clampPanOffset(1000,-1000,200) = (%v,%v), want (%v,%v)",
 			x, y, previewImageBaseW/2, -previewImageBaseH/2)
+	}
+
+	x, y = clampPanOffsetFor(300, -300, 150, 900, 500, 600, 400)
+	if x != 150 || y != -50 {
+		t.Fatalf("clampPanOffsetFor overflow = (%v,%v), want (150,-50)", x, y)
 	}
 }
 
