@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo"
@@ -60,11 +61,12 @@ func appWithOCR(dataDir string, ocr clip.OCR) func(*core.Scope) {
 }
 
 func appWithAdapters(dataDir string, paster clip.Paster, ocr clip.OCR, focus clip.FocusRestorer) func(*core.Scope) {
-	// Headless tests use nsgotest's simulated clipboard instead of the host OS clipboard.
-	return appWithOptions(dataDir, paster, ocr, focus, nil)
+	// Headless tests use nsgotest's simulated clipboard instead of the host OS clipboard,
+	// and keep drag-export temp files isolated per test dataDir.
+	return appWithOptions(dataDir, paster, ocr, focus, nil, ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")))
 }
 
-func appWithOptions(dataDir string, paster clip.Paster, ocr clip.OCR, focus clip.FocusRestorer, clipReader clip.ClipboardReader) func(*core.Scope) {
+func appWithOptions(dataDir string, paster clip.Paster, ocr clip.OCR, focus clip.FocusRestorer, clipReader clip.ClipboardReader, extraOpts ...ui.AppOption) func(*core.Scope) {
 	return func(cx *core.Scope) {
 		store, err := bbolt.Open(dataDir)
 		if err != nil {
@@ -98,7 +100,7 @@ func appWithOptions(dataDir string, paster clip.Paster, ocr clip.OCR, focus clip
 			Now:       cx.WallTime,
 		})
 
-		ui.NewApp(svc,
+		opts := append([]ui.AppOption{
 			ui.WithClipboard(cb),
 			ui.WithClipboardReader(clipReader),
 			ui.WithPaster(paster),
@@ -109,6 +111,7 @@ func appWithOptions(dataDir string, paster clip.Paster, ocr clip.OCR, focus clip
 			ui.WithSettingsStore(store),
 			ui.WithSecrets(secrets),
 			ui.WithSyncer(syncer),
-		).Mount(cx)
+		}, extraOpts...)
+		ui.NewApp(svc, opts...).Mount(cx)
 	}
 }

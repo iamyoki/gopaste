@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Window geometry (Main Panel position/size, Preview Panel size, sidebar width) is remembered in memory only for the current session and resets to defaults on restart; the footer restore button works within the session and hides after restart. Removed `Settings.SidebarWidth`, `Settings.PreviewWidth`/`PreviewHeight`, and the legacy `Settings.Panel*` geometry fields and persistence code.
 - Removed the dead `secs` local variable in `RateLimitError.Error()` (`internal/domain/clip/ports.go`), which `go fix`'s `minmax` rewrite exposed as an unused-variable compile error (#30).
+- Moved Text/Link/Color drag-export temp files from `CacheDir()/drag-export` into a dedicated `os.TempDir()/gopaste-drag-export` directory (`0o700` dir, `0o600` file where supported), added `os.Stat` existence verification with clean re-materialization if deleted externally mid-session, added explicit lifecycle cleanup on Clip deletion, retention pruning, Clear All History, and app startup, and switched `clipRowNode`'s `Desktop.DragFiles` callback to the reactive `clipRowClip(r)` accessor so recycled `core.List` rows update immediately when search filtering or kind switching replaces row 0 in place (#31).
 
 ## [0.5.0] - 2026-12-29
 
