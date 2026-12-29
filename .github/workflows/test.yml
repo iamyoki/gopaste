@@ -39,8 +39,12 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - uses: nsgo-dev/setup-nsgo@v1
+        with:
+          version: go.mod
+
       - name: Check targets and catalogs
-        run: go tool nsgo check -target macos,windows
+        run: nsgo check -target macos,windows
 
       - name: Check formatting
         run: |
