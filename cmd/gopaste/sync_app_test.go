@@ -310,6 +310,7 @@ func makeSyncTestApp(dataDir string, gh *testGitHubServer, outApp **ui.App, extr
 		})
 		opts := []ui.AppOption{
 			ui.WithClipboard(cb),
+			ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")),
 			ui.WithSettingsStore(store),
 			ui.WithSecrets(sec),
 			ui.WithSyncer(syncer),
@@ -993,7 +994,7 @@ func TestSyncOfflineStartupStaysConnectedAndPassphraseIndicator(t *testing.T) {
 			RepoName:     "gopaste-sync",
 		})
 		svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Syncer: syncer, Now: cx.WallTime})
-		ui.NewApp(svc, ui.WithClipboard(cb), ui.WithSettingsStore(store), ui.WithSecrets(sec), ui.WithSyncer(syncer)).Mount(cx)
+		ui.NewApp(svc, ui.WithClipboard(cb), ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")), ui.WithSettingsStore(store), ui.WithSecrets(sec), ui.WithSyncer(syncer)).Mount(cx)
 	}
 
 	app := nsgotest.StartApp(t, makeOfflineApp, desktopEnv(core.OSWindows), nsgotest.Secrets(map[string]string{
@@ -1021,7 +1022,7 @@ func TestSyncUnconfiguredClientIDShowsClearError(t *testing.T) {
 		sec := ui.NewScopeSecrets(cx)
 		syncer := github.NewSyncerWithConfig(sec, store, github.Config{}) // empty ClientID
 		svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Syncer: syncer, Now: cx.WallTime})
-		ui.NewApp(svc, ui.WithClipboard(cb), ui.WithSettingsStore(store), ui.WithSecrets(sec), ui.WithSyncer(syncer)).Mount(cx)
+		ui.NewApp(svc, ui.WithClipboard(cb), ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")), ui.WithSettingsStore(store), ui.WithSecrets(sec), ui.WithSyncer(syncer)).Mount(cx)
 	}
 
 	app := nsgotest.StartApp(t, makeUnconfigured, desktopEnv(core.OSWindows))

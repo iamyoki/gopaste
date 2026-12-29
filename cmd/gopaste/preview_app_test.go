@@ -459,6 +459,7 @@ func TestPreviewPanelFileMetadataOpenRevealAndQuickLook(t *testing.T) {
 			ui.NewApp(
 				svc,
 				ui.WithClipboard(cb),
+				ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")),
 				ui.WithSettingsStore(store),
 				ui.WithQuickLookFunc(func(_ *core.Scope, path string) bool {
 					quickLookPaths = append(quickLookPaths, path)
@@ -1055,7 +1056,7 @@ func TestPreviewLiveTextOverlayAlignsZoomPanPersistsAndCopiesSelection(t *testin
 				OCR:       adapter,
 				Now:       cx.WallTime,
 			})
-			ui.NewApp(svc, ui.WithClipboard(cb), ui.WithSettingsStore(store), ui.WithOCR(adapter)).Mount(cx)
+			ui.NewApp(svc, ui.WithClipboard(cb), ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")), ui.WithSettingsStore(store), ui.WithOCR(adapter)).Mount(cx)
 		}
 	}
 
@@ -1222,7 +1223,7 @@ func TestPreviewLiveTextOverlayAlignsZoomPanPersistsAndCopiesSelection(t *testin
 				OCR:       ocr,
 				Now:       cx.WallTime,
 			})
-			ui.NewApp(svc, ui.WithClipboard(cb), ui.WithSettingsStore(s), ui.WithOCR(ocr)).Mount(cx)
+			ui.NewApp(svc, ui.WithClipboard(cb), ui.WithDragExportDir(filepath.Join(legacyDir, "drag-export")), ui.WithSettingsStore(s), ui.WithOCR(ocr)).Mount(cx)
 		}, desktopEnv(core.OSWindows))
 
 		_, preview3 := openPreviewForLatestClip(t, app3)

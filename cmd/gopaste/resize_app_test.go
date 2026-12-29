@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"math"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -593,6 +594,7 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 			})
 			ui.NewApp(svc,
 				ui.WithClipboard(cb),
+				ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")),
 				ui.WithPaster(platform.NewPaster()),
 				ui.WithOCR(platform.NewOCR()),
 				ui.WithSettingsStore(store),

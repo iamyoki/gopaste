@@ -138,7 +138,7 @@ Confirmed visual rejections exclude ornate decoration, broad gradients, marketin
 
 ## Colors
 
-A disciplined neutral palette derived from NSGo's `core.DefaultTheme()` paired with one system accent blue and strictly scoped categorical tints; dark mode mirrors every semantic role automatically via `ui.ColorsOf(cx)`.
+A disciplined neutral palette derived from NSGo's `core.DefaultTheme()` paired with one system accent blue and strictly scoped categorical tints; dark mode mirrors every semantic role automatically via NSGo's semantic `core.Color*` / `ui.Color*` tokens.
 
 ### Primary
 - **Electric Utility Blue** (`#007aff` light; hover `#006be0`, pressed `#005cbf`; dark `#0a84ff`, hover `#2793ff`, pressed `#0974e0`): Primary action button (`Apply`), Link Clip text and Link / file-like Clip row previews, active search bar / hotkey recorder border, and OCR header icon. Paired with pure white **On Accent** (`#ffffff`).
@@ -164,7 +164,7 @@ A disciplined neutral palette derived from NSGo's `core.DefaultTheme()` paired w
 
 **The One Accent Rule.** Electric Utility Blue is reserved for interactive intent (primary action, links, active focus border, OCR glyph) and the Link / file-like row previews that replace the removed Clip Kind glyphs; never apply it to passive backgrounds, decorative borders, or category toolbar icons.
 
-**The Semantic Token Rule.** Views bind semantic `ui.ColorsOf(cx)` roles rather than raw hex literals.
+**The Semantic Token Rule.** Views bind semantic `core.Color*` / `ui.Color*` tokens rather than raw hex literals.
 
 ## Typography
 
@@ -285,7 +285,7 @@ Interactive key-capture pill matching input well styling.
 
 ### Do:
 - **Do** import and use the shared aliases in `internal/ui/tokens.go` (`spaceMicro`–`spaceXL`, `radiusChip`/`radiusControl`/`radiusCard`, `typeHeading`–`typeCode`) instead of writing raw layout, radius, or font-size literals.
-- **Do** use semantic `ui.ColorsOf(cx)` roles (`Background`, `Surface`, `Inset`, `Field`, `Text`, `Muted`, `Line`, `Border`, `Accent`, `Up`, `Warn`, `Down`, `Info`) so light and dark modes stay synchronized automatically.
+- **Do** use semantic `core.Color*` / `ui.Color*` tokens (`core.ColorBackground`, `core.ColorSurface`, `ui.ColorInset`, `ui.ColorField`, `core.ColorText`, `core.ColorTextMuted`, `ui.ColorLine`, `ui.ColorFieldBorder`, `core.ColorAccent`, `core.ColorSuccess`, `core.ColorWarning`, `ui.ColorDown`) so light and dark modes stay synchronized automatically.
 - **Do** apply `core.BorderCurveContinuous` with the three established radii (`4px`, `8px`, `12px`) and `1px` borders.
 - **Do** express depth inside panels with `Recessed Well` (`#f1f1f1` / `#282828`) and `1px` `Hairline Mist` dividers rather than card shadows.
 - **Do** reserve `Electric Utility Blue` (`#007aff` / `#0a84ff`) for interactive intent (`Auto-Paste`, links, active focus border, OCR icon) and keep category toolbar icons neutral monochrome.

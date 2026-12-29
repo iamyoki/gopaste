@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -312,6 +313,7 @@ func TestSettingsLaunchAtLoginSwitchPersistsAndInvokesPlatform(t *testing.T) {
 		svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Now: cx.WallTime})
 		ui.NewApp(svc,
 			ui.WithClipboard(cb),
+			ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")),
 			ui.WithSettingsStore(store),
 			ui.WithLaunchAtLoginFunc(func(_ *core.Scope, on bool) {
 				calls = append(calls, on)
@@ -399,6 +401,7 @@ func TestSettingsFooterDisplaysAppVersion(t *testing.T) {
 				svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Now: cx.WallTime})
 				ui.NewApp(svc,
 					ui.WithClipboard(cb),
+					ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")),
 					ui.WithSettingsStore(store),
 					ui.WithAppInfo(tc.info),
 				).Mount(cx)
@@ -529,7 +532,7 @@ func TestSettingsAlignmentResetButtonFeedbackAndSpacing(t *testing.T) {
 			wrapped = &failingSettingsStore{Store: store, failSave: true}
 			cb := ui.NewClipboard(cx)
 			svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Now: cx.WallTime})
-			ui.NewApp(svc, ui.WithClipboard(cb), ui.WithSettingsStore(wrapped)).Mount(cx)
+			ui.NewApp(svc, ui.WithClipboard(cb), ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")), ui.WithSettingsStore(wrapped)).Mount(cx)
 		}
 
 		app := nsgotest.StartApp(t, makeApp, desktopEnv(core.OSWindows))

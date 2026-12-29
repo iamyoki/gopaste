@@ -426,12 +426,12 @@ func (a *App) clipRowNode(cx *core.Scope, r core.ListRow) core.Node {
 		StyleFunc: func() core.Style {
 			bg := core.Transparent
 			if cur, ok := a.clipRowClip(r); ok && a.selectedID.Get() == cur.ID {
-				bg = ui.Alpha(core.ColorText, 0.1)
+				bg = core.ColorText.Faded(0.1)
 			}
 			return core.Style{
 				Background: bg,
-				Hover:      &core.Style{Background: ui.Alpha(core.ColorText, 0.06)},
-				Selected:   &core.Style{Background: ui.Alpha(core.ColorText, 0.1)},
+				Hover:      &core.Style{Background: core.ColorText.Faded(0.06)},
+				Selected:   &core.Style{Background: core.ColorText.Faded(0.1)},
 			}
 		},
 		Children: children,

@@ -119,7 +119,8 @@ func (m *mediaThumbs) exportDragFile(c clip.Clip) string {
 	if !dragExportSupportedKind(c.Kind) {
 		return ""
 	}
-	key := string(c.Kind) + ":" + c.ID + ":" + clipExportHash(c)
+	hash := clipExportHash(c)
+	key := string(c.Kind) + ":" + c.ID + ":" + hash
 	if m != nil {
 		if m.dragExports == nil {
 			m.dragExports = make(map[string]dragExportEntry)
@@ -171,7 +172,7 @@ func (m *mediaThumbs) exportDragFile(c clip.Clip) string {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return ""
 	}
-	name := fmt.Sprintf("%s-%s%s", stem, clipExportHash(c), ext)
+	name := fmt.Sprintf("%s-%s%s", stem, hash, ext)
 	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, content, 0o600); err != nil {
 		return ""
@@ -185,17 +186,12 @@ func (m *mediaThumbs) exportDragFile(c clip.Clip) string {
 // removeDragExportsForClip evicts cached drag-export entries for id and
 // removes their files from disk unless another live entry references them.
 func (m *mediaThumbs) removeDragExportsForClip(id string) {
-	if m == nil || id == "" || len(m.dragExports) == 0 {
+	if id == "" {
 		return
 	}
-	var dropped []string
-	for key, entry := range m.dragExports {
-		if entry.clipID == id {
-			dropped = append(dropped, entry.path)
-			delete(m.dragExports, key)
-		}
-	}
-	m.removeUnreferencedDragFiles(dropped)
+	m.evictDragExports(func(entry dragExportEntry) bool {
+		return entry.clipID == id
+	})
 }
 
 // pruneDragExports evicts cached drag-export entries whose Clips are no longer
@@ -208,9 +204,19 @@ func (m *mediaThumbs) pruneDragExports(live []clip.Clip) {
 	for _, c := range live {
 		liveIDs[c.ID] = struct{}{}
 	}
+	m.evictDragExports(func(entry dragExportEntry) bool {
+		_, ok := liveIDs[entry.clipID]
+		return !ok
+	})
+}
+
+func (m *mediaThumbs) evictDragExports(drop func(dragExportEntry) bool) {
+	if m == nil || len(m.dragExports) == 0 {
+		return
+	}
 	var dropped []string
 	for key, entry := range m.dragExports {
-		if _, ok := liveIDs[entry.clipID]; !ok {
+		if drop(entry) {
 			dropped = append(dropped, entry.path)
 			delete(m.dragExports, key)
 		}

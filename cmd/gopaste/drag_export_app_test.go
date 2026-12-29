@@ -249,8 +249,7 @@ func TestRecycledClipRowDragFilesTracksSearchAndKindSwitch(t *testing.T) {
 	app.Settle()
 	assertRow0Contains("search alpha only", "alpha-first-text")
 
-	// Capture a brand-new Text clip while only txt-alpha is shown at row 0, or
-	// replace the search query in place via select-all + paste so [txt-alpha]
+	// Replace the search query in place via select-all + paste so [txt-alpha]
 	// transitions directly to [txt-beta] at index 0 in the same recycled cell.
 	panel.Press("id:search-input")
 	panel.Select("id:search-input", 0, len("alpha-first-text"))
