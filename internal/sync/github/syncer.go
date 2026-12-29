@@ -449,10 +449,13 @@ func (s *Syncer) fetchUser(ctx context.Context, tok string) (string, error) {
 // ValidateAuthorization verifies that token grants Contents write access to
 // exactly one repository (the user-selected Sync Repository) and returns its
 // metadata. GitHub's /user/repos lists every repository the user can see, so
-// each candidate is probed by creating an unreferenced Git blob; only the
-// repository selected when creating the fine-grained token accepts the write.
-// An empty repository answers 409 to Git Data writes; that counts as
-// accessible and is bootstrapped through the Contents API once selected.
+// each candidate that allows pushing is dry-run probed via POST /git/blobs
+// with an empty JSON body ({}): GitHub enforces Contents: write (403) and repo
+// visibility (404) before payload validation, so writable repositories return
+// 422 (missing required content) without creating any Git objects. An empty
+// repository may return 409 on the probe (or 422 followed by a read-only
+// GET /contents emptiness check); once selected as the single repository, its
+// first commit is bootstrapped through the Contents API.
 func (s *Syncer) ValidateAuthorization(ctx context.Context, token string) (RepoInfo, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
@@ -542,7 +545,15 @@ func (s *Syncer) ValidateAuthorization(ctx context.Context, token string) (RepoI
 	case 0:
 		return RepoInfo{}, clip.ErrSyncNoRepo
 	case 1:
-		if accessibleEmpty {
+		empty := accessibleEmpty
+		if !empty {
+			var checkErr error
+			empty, checkErr = s.isRepoEmpty(ctx, token, accessible[0])
+			if checkErr != nil {
+				return RepoInfo{}, checkErr
+			}
+		}
+		if empty {
 			if err := s.initializeEmptyRepo(ctx, token, accessible[0]); err != nil {
 				return RepoInfo{}, err
 			}
@@ -553,10 +564,21 @@ func (s *Syncer) ValidateAuthorization(ctx context.Context, token string) (RepoI
 	}
 }
 
+const (
+	visibleRepoPageSize = 100
+	maxVisibleRepoPages = 100
+)
+
 func (s *Syncer) listVisibleRepos(ctx context.Context, token string) ([]RepoInfo, error) {
+	type repoWithPerms struct {
+		RepoInfo
+		Permissions *struct {
+			Push bool `json:"push"`
+		} `json:"permissions"`
+	}
 	var all []RepoInfo
-	for page := 1; page <= 100; page++ {
-		path := fmt.Sprintf("/user/repos?per_page=100&affiliation=owner,collaborator,organization_member&page=%d", page)
+	for page := 1; page <= maxVisibleRepoPages; page++ {
+		path := fmt.Sprintf("/user/repos?per_page=%d&affiliation=owner,collaborator,organization_member&page=%d", visibleRepoPageSize, page)
 		status, raw, err := s.apiRequest(ctx, http.MethodGet, path, token, nil)
 		if err != nil {
 			return nil, fmt.Errorf("github sync: list visible repos: %w", err)
@@ -564,16 +586,23 @@ func (s *Syncer) listVisibleRepos(ctx context.Context, token string) ([]RepoInfo
 		if status != http.StatusOK {
 			return nil, fmt.Errorf("github sync: list visible repos HTTP %d: %s", status, strings.TrimSpace(string(raw)))
 		}
-		var repos []RepoInfo
+		var repos []repoWithPerms
 		if err := json.Unmarshal(raw, &repos); err != nil {
 			return nil, fmt.Errorf("github sync: parse visible repos: %w", err)
 		}
-		all = append(all, repos...)
-		if len(repos) < 100 {
-			break
+		for _, r := range repos {
+			// Skip repos where the user lacks push role entirely; when permissions
+			// is omitted we still probe so we never miss a valid repository.
+			if r.Permissions != nil && !r.Permissions.Push {
+				continue
+			}
+			all = append(all, r.RepoInfo)
+		}
+		if len(repos) < visibleRepoPageSize {
+			return all, nil
 		}
 	}
-	return all, nil
+	return nil, fmt.Errorf("github sync: repository list exceeds %d repositories", maxVisibleRepoPages*visibleRepoPageSize)
 }
 
 func (s *Syncer) probeRepoWriteAccess(ctx context.Context, token string, repo RepoInfo) (accessible, empty bool, err error) {
@@ -581,15 +610,16 @@ func (s *Syncer) probeRepoWriteAccess(ctx context.Context, token string, repo Re
 	if !ok || repo.Name == "" {
 		return false, false, nil
 	}
-	status, raw, err := s.apiRequest(ctx, http.MethodPost, s.repoBasePath(owner, name)+"/git/blobs", token, map[string]any{
-		"content":  base64.StdEncoding.EncodeToString([]byte("gopaste-sync-permission-check")),
-		"encoding": "base64",
-	})
+	// Send an empty JSON object ({}) so GitHub checks auth/visibility
+	// (401/403/404) before validating required content (422) without creating
+	// any blob. (Note: GitHub treats unknown encoding values as utf-8 and
+	// still returns 201 if content is supplied.)
+	status, raw, err := s.apiRequest(ctx, http.MethodPost, s.repoBasePath(owner, name)+"/git/blobs", token, map[string]any{})
 	if err != nil {
 		return false, false, err
 	}
 	switch status {
-	case http.StatusCreated, http.StatusOK:
+	case http.StatusUnprocessableEntity:
 		return true, false, nil
 	case http.StatusConflict:
 		if strings.Contains(strings.ToLower(string(raw)), "empty") {
@@ -599,6 +629,21 @@ func (s *Syncer) probeRepoWriteAccess(ctx context.Context, token string, repo Re
 	default:
 		return false, false, nil
 	}
+}
+
+func (s *Syncer) isRepoEmpty(ctx context.Context, token string, repo RepoInfo) (bool, error) {
+	owner, name, ok := clip.SplitSyncRepoFullName(repo.FullName)
+	if !ok {
+		return false, fmt.Errorf("github sync: invalid repository %q", repo.FullName)
+	}
+	status, raw, err := s.apiRequest(ctx, http.MethodGet, s.repoBasePath(owner, name)+"/contents", token, nil)
+	if err != nil {
+		return false, fmt.Errorf("github sync: check empty repository: %w", err)
+	}
+	if status == http.StatusNotFound && strings.Contains(strings.ToLower(string(raw)), "empty") {
+		return true, nil
+	}
+	return false, nil
 }
 
 func (s *Syncer) initializeEmptyRepo(ctx context.Context, token string, repo RepoInfo) error {

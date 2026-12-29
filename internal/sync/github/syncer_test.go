@@ -223,20 +223,25 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 
 	case r.Method == http.MethodPost && r.URL.Path == repoPrefix+"/git/blobs":
 		var req struct {
-			Content  string `json:"content"`
-			Encoding string `json:"encoding"`
+			Content  *string `json:"content"`
+			Encoding string  `json:"encoding"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Content == nil {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_ = json.NewEncoder(w).Encode(map[string]any{"message": "Validation Failed"})
+			return
+		}
 		var raw []byte
 		if req.Encoding == "base64" {
 			var err error
-			raw, err = base64.StdEncoding.DecodeString(req.Content)
+			raw, err = base64.StdEncoding.DecodeString(*req.Content)
 			if err != nil {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 		} else {
-			raw = []byte(req.Content)
+			raw = []byte(*req.Content)
 		}
 		sha := shaOf(raw)
 		f.blobs[sha] = raw
@@ -438,21 +443,40 @@ func TestSyncerValidateAuthorizationWriteProbe(t *testing.T) {
 	if repo.FullName != "alice/gopaste-sync" || !repo.Private {
 		t.Fatalf("unexpected repo info: %+v", repo)
 	}
+	if fg.blobCreateCalls != 0 {
+		t.Fatalf("ValidateAuthorization created %d blobs, want 0", fg.blobCreateCalls)
+	}
 
-	// /user/repos lists many metadata-visible repos; only the single writable
-	// repository counts.
+	// /user/repos lists many metadata-visible repos; read-only repos
+	// (permissions.push=false) are skipped without probing, and only the single
+	// writable repository passes the side-effect-free 422 dry-run probe.
+	var probedReadOnly bool
 	regression := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/user/repos":
 			_ = json.NewEncoder(w).Encode([]map[string]any{
-				{"name": "a", "full_name": "alice/a", "private": true},
-				{"name": "b", "full_name": "alice/b", "private": true},
+				{"name": "a", "full_name": "alice/a", "private": true, "permissions": map[string]any{"push": false}},
+				{"name": "b", "full_name": "alice/b", "private": true, "permissions": map[string]any{"push": true}},
 				{"name": "c", "full_name": "alice/c", "private": true},
 			})
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/alice/a/git/blobs":
+			probedReadOnly = true
+			w.WriteHeader(http.StatusForbidden)
 		case r.Method == http.MethodPost && r.URL.Path == "/repos/alice/b/git/blobs":
-			w.WriteHeader(http.StatusCreated)
-			_ = json.NewEncoder(w).Encode(map[string]any{"sha": "blob-check"})
+			var req struct {
+				Content *string `json:"content"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			if req.Content != nil {
+				t.Errorf("expected dry-run empty JSON body without content, got %q", *req.Content)
+				w.WriteHeader(http.StatusCreated)
+				return
+			}
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_ = json.NewEncoder(w).Encode(map[string]any{"message": "Validation Failed"})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/alice/b/contents":
+			_ = json.NewEncoder(w).Encode([]map[string]any{{"name": "README.md"}})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -466,6 +490,9 @@ func TestSyncerValidateAuthorizationWriteProbe(t *testing.T) {
 	if got.FullName != "alice/b" {
 		t.Fatalf("ValidateAuthorization picked %q, want alice/b", got.FullName)
 	}
+	if probedReadOnly {
+		t.Fatal("expected permissions.push=false repo to be skipped without probing")
+	}
 
 	// Two writable repositories are rejected.
 	multiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -477,8 +504,8 @@ func TestSyncerValidateAuthorizationWriteProbe(t *testing.T) {
 				{"name": "b", "full_name": "alice/b", "private": true},
 			})
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/git/blobs"):
-			w.WriteHeader(http.StatusCreated)
-			_ = json.NewEncoder(w).Encode(map[string]any{"sha": "blob-check"})
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_ = json.NewEncoder(w).Encode(map[string]any{"message": "Invalid encoding"})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -498,6 +525,27 @@ func TestSyncerValidateAuthorizationWriteProbe(t *testing.T) {
 	es := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: emptySrv.URL})
 	if _, err := es.ValidateAuthorization(context.Background(), "gho_tok"); !errors.Is(err, clip.ErrSyncNoRepo) {
 		t.Fatalf("no-repo err = %v, want ErrSyncNoRepo", err)
+	}
+
+	// Non-empty HTTP 409 conflicts must not be misclassified as empty repos.
+	conflictSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/user/repos":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"name": "busy", "full_name": "alice/busy", "private": true},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/alice/busy/git/blobs":
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{"message": "Resource conflict."})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer conflictSrv.Close()
+	cs := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: conflictSrv.URL})
+	if _, err := cs.ValidateAuthorization(context.Background(), "gho_tok"); !errors.Is(err, clip.ErrSyncNoRepo) {
+		t.Fatalf("non-empty 409 err = %v, want ErrSyncNoRepo", err)
 	}
 
 	// An empty repository answers 409 on Git Data blob creation; the first
@@ -529,6 +577,56 @@ func TestSyncerValidateAuthorizationWriteProbe(t *testing.T) {
 	}
 	if !initialized || repo.FullName != "alice/gopaste-sync" {
 		t.Fatalf("initialized=%v repo=%+v", initialized, repo)
+	}
+
+	// An empty repository returning 422 on the dry-run probe is detected via
+	// read-only GET /contents and bootstrapped through the Contents API.
+	var initialized422 bool
+	emptyRepo422 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/user/repos":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"name": "gopaste-sync", "full_name": "alice/gopaste-sync", "private": true, "default_branch": "main"},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/alice/gopaste-sync/git/blobs":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_ = json.NewEncoder(w).Encode(map[string]any{"message": "Invalid encoding"})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/alice/gopaste-sync/contents":
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]any{"message": "This repository is empty."})
+		case r.Method == http.MethodPut && r.URL.Path == "/repos/alice/gopaste-sync/contents/README.md":
+			initialized422 = true
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"content": map[string]any{"path": "README.md"}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer emptyRepo422.Close()
+	er422 := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: emptyRepo422.URL})
+	repo, err = er422.ValidateAuthorization(context.Background(), "gho_tok")
+	if err != nil {
+		t.Fatalf("ValidateAuthorization 422 empty repo: %v", err)
+	}
+	if !initialized422 || repo.FullName != "alice/gopaste-sync" {
+		t.Fatalf("initialized422=%v repo=%+v", initialized422, repo)
+	}
+
+	// Exceeding the 100-page repository listing cap fails explicitly instead of
+	// silently truncating and risking a false single-repo pass.
+	pageBatch := make([]map[string]any, visibleRepoPageSize)
+	for i := range pageBatch {
+		pageBatch[i] = map[string]any{"name": fmt.Sprintf("r-%d", i), "full_name": fmt.Sprintf("alice/r-%d", i), "private": true}
+	}
+	truncSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(pageBatch)
+	}))
+	defer truncSrv.Close()
+	ts := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: truncSrv.URL})
+	if _, err := ts.ValidateAuthorization(context.Background(), "gho_tok"); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("truncated repo list err = %v, want explicit exceeds error", err)
 	}
 }
 func TestSyncerEncryptedAndPlaintextRoundTrip(t *testing.T) {

@@ -198,11 +198,16 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			Content  string `json:"content"`
-			Encoding string `json:"encoding"`
+			Content  *string `json:"content"`
+			Encoding string  `json:"encoding"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		raw, _ := base64.StdEncoding.DecodeString(req.Content)
+		if req.Content == nil {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_ = json.NewEncoder(w).Encode(map[string]any{"message": "Validation Failed"})
+			return
+		}
+		raw, _ := base64.StdEncoding.DecodeString(*req.Content)
 		sha := "blob-" + time.Now().Format("150405.000000000") + "-" + string(rune('a'+(g.blobSeq.Add(1)%26)))
 		g.mu.Lock()
 		g.blobs[sha] = raw
