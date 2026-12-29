@@ -502,7 +502,7 @@ func (s *Syncer) ValidateAuthorization(ctx context.Context, token string) (RepoI
 				if probeCtx.Err() != nil {
 					return
 				}
-				ok, probeErr := s.hasContentsAccess(probeCtx, token, repo)
+				ok, probeErr := s.probeRepoWriteAccess(probeCtx, token, repo)
 				select {
 				case results <- probeResult{repo: repo, accessible: ok, err: probeErr}:
 				case <-probeCtx.Done():
@@ -584,13 +584,15 @@ func (s *Syncer) listVisibleRepos(ctx context.Context, token string) ([]RepoInfo
 	return all, nil
 }
 
-func (s *Syncer) hasContentsAccess(ctx context.Context, token string, repo RepoInfo) (bool, error) {
+func (s *Syncer) probeRepoWriteAccess(ctx context.Context, token string, repo RepoInfo) (bool, error) {
 	owner, name, ok := splitRepoFullName(repo.FullName)
 	if !ok || repo.Name == "" {
 		return false, nil
 	}
-	path := fmt.Sprintf("/repos/%s/%s/branches?per_page=1", url.PathEscape(owner), url.PathEscape(name))
-	status, _, err := s.apiRequest(ctx, http.MethodGet, path, token, nil)
+	status, _, err := s.apiRequest(ctx, http.MethodPost, s.repoBasePath(owner, name)+"/git/blobs", token, map[string]any{
+		"content":  base64.StdEncoding.EncodeToString([]byte("gopaste-sync-permission-check")),
+		"encoding": "base64",
+	})
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return false, err
@@ -602,21 +604,12 @@ func (s *Syncer) hasContentsAccess(ctx context.Context, token string, repo RepoI
 		if errors.As(err, &rlErr) {
 			return false, err
 		}
-		// Transport errors are reported; other HTTP errors are decided by status.
 		var urlErr *url.Error
 		if errors.As(err, &urlErr) {
 			return false, err
 		}
 	}
-	switch status {
-	case http.StatusOK, http.StatusConflict:
-		// 200: accessible; 409: accessible but the repository is empty.
-		return true, nil
-	case http.StatusUnauthorized:
-		return false, fmt.Errorf("%w: HTTP %d", ErrUnauthorized, status)
-	default:
-		return false, nil
-	}
+	return status == http.StatusCreated || status == http.StatusOK, nil
 }
 
 type gitTreeEntry struct {

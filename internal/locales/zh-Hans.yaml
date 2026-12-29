@@ -169,7 +169,6 @@ settingsNotificationsLabel: 通知
 settingsNotificationsDetail: 重要提醒会通过系统通知发送
 settingsNotificationsSystemOff: 系统已关闭通知
 settingsNotificationsOpenSystem: 打开系统通知设置
-settingsSectionPermissions: 授权
 settingsAccessibilityLabel: 辅助功能
 settingsAccessibilityDetail: 用于自动粘贴
 settingsAccessibilityDeniedDetail: 未授权，自动粘贴不可用
@@ -188,7 +187,7 @@ notificationSyncFailedTitle: GitHub 连接失败
 notificationSyncFailedBody: 无法连接到 GitHub，请检查网络后重试。
 notificationSyncFailedMultiRepo: 这个授权可以访问多个仓库，请重新创建一个仅限单个仓库的授权后重试。
 notificationSyncFailedInvalidAuth: 授权无效或已过期，请重新创建授权后重试。
-notificationSyncFailedNoRepo: 这个授权没有可访问的仓库，请确认创建时已选择仓库。
+notificationSyncFailedNoRepo: 这个授权无法读写任何仓库，请确认创建时已选择仓库并允许读写权限。
 notificationSyncFailedAccess: 无法访问该仓库，请确认授权时已选中它并允许读写。
 notificationSyncAuthExpiredTitle: GitHub 授权已失效
 notificationSyncAuthExpiredBody: 请重新连接 GitHub 同步。
@@ -196,11 +195,11 @@ syncDisconnectedTitle: 同步剪贴板
 syncDisconnectedDetail: 连接 GitHub 后可在多台设备间同步
 syncStepCreateRepo: 创建仓库
 syncStepAuthorizeRepo: 授权仓库
-syncStepPasteAuth: 粘贴授权
+syncStepPasteAuth: 粘贴令牌
 syncAuthorizeGuideDetail: 在打开的页面中选择「Only select repositories」，勾选要同步的仓库，权限保持 Contents 为 Read and write，生成并复制授权。请勿选择 All repositories。
 syncCreateRepoButton: 在 GitHub 创建私有仓库
 syncAuthorizeButton: 在 GitHub 选择仓库并授权
-syncTokenPlaceholder: 粘贴 GitHub 授权
+syncTokenPlaceholder: 粘贴令牌
 syncConnecting: 正在连接…
 syncRepoPrivateChip: 私有
 syncRepoPublicChip: 公开

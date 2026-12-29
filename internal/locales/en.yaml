@@ -169,7 +169,6 @@ settingsNotificationsLabel: Notifications
 settingsNotificationsDetail: Important reminders are sent as system notifications
 settingsNotificationsSystemOff: Notifications are off in system settings
 settingsNotificationsOpenSystem: Open Notification Settings
-settingsSectionPermissions: Permissions
 settingsAccessibilityLabel: Accessibility
 settingsAccessibilityDetail: Used for automatic pasting
 settingsAccessibilityDeniedDetail: Not granted; automatic pasting is unavailable
@@ -188,7 +187,7 @@ notificationSyncFailedTitle: GitHub connection failed
 notificationSyncFailedBody: Couldn't connect to GitHub. Check your network and try again.
 notificationSyncFailedMultiRepo: That authorization can access multiple repositories. Create a new authorization limited to one repository and try again.
 notificationSyncFailedInvalidAuth: The authorization is invalid or expired. Create a new one and try again.
-notificationSyncFailedNoRepo: That authorization can't access any repository. Check that a repository was selected when creating it.
+notificationSyncFailedNoRepo: That authorization can't read or write any repository. Check that a repository was selected and granted Read and write access.
 notificationSyncFailedAccess: Couldn't access that repository. Make sure it was selected and allowed read/write access.
 notificationSyncAuthExpiredTitle: GitHub authorization expired
 notificationSyncAuthExpiredBody: Reconnect GitHub Sync in Settings.
@@ -196,11 +195,11 @@ syncDisconnectedTitle: Sync clipboard
 syncDisconnectedDetail: Connect GitHub to sync across devices
 syncStepCreateRepo: Create repository
 syncStepAuthorizeRepo: Authorize repository
-syncStepPasteAuth: Paste authorization
+syncStepPasteAuth: Paste token
 syncAuthorizeGuideDetail: "On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the authorization. Do not choose All repositories."
 syncCreateRepoButton: Create private repository on GitHub
 syncAuthorizeButton: Choose repository & authorize
-syncTokenPlaceholder: Paste GitHub authorization
+syncTokenPlaceholder: Paste token
 syncConnecting: Connecting…
 syncRepoPrivateChip: Private
 syncRepoPublicChip: Public

@@ -1,7 +1,6 @@
 package ui
 
 import (
-	_ "embed"
 	"errors"
 	"strconv"
 	"strings"
@@ -15,9 +14,6 @@ import (
 	"gopaste/internal/domain/clip"
 	"gopaste/internal/locales"
 )
-
-//go:embed sync_repo_access_guide.png
-var syncRepoAccessGuidePNG []byte
 
 func syncAnimateLayout(cx *core.Scope) {
 	if cx == nil || cx.Env().ReduceMotion() {
@@ -343,19 +339,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 						Variant:  ui.ButtonOutline,
 						OnPress:  st.openAuthorizationPage,
 					},
-					core.Image{
-						TestID:     "settings-sync-authorize-guide",
-						Source:     core.ImageSource{Data: syncRepoAccessGuidePNG},
-						ResizeMode: core.Contain,
-						Style: core.Style{
-							Width:        core.Pct(100),
-							Height:       core.Pt(210),
-							CornerRadius: radiusControl,
-							BorderWidth:  1,
-							BorderColor:  ui.ColorLine,
-							FlexShrink:   core.NoShrink,
-						},
-					},
+
 					core.Text{
 						ContentFunc: func() string { return locales.SyncAuthorizeGuideDetail(cx) },
 						Style:       typeCaption.Merge(core.Style{Color: core.ColorTextMuted}),

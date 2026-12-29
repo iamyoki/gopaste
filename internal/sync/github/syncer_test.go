@@ -209,14 +209,6 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(repos)
 
-	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/branches"):
-		want := "/repos/" + f.owner + "/" + f.repoName + "/branches"
-		if r.URL.Path != want || !f.repoExists {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		_ = json.NewEncoder(w).Encode([]map[string]any{})
-
 	case r.Method == http.MethodGet && r.URL.Path == repoPrefix:
 		if !f.repoExists {
 			w.WriteHeader(http.StatusNotFound)
@@ -459,8 +451,9 @@ func TestSyncerValidateAuthorizationSingleMultiAndNoRepo(t *testing.T) {
 				{"name": "b", "full_name": "alice/b", "private": true},
 				{"name": "c", "full_name": "alice/c", "private": true},
 			})
-		case r.URL.Path == "/repos/alice/b/branches":
-			_ = json.NewEncoder(w).Encode([]map[string]any{})
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/alice/b/git/blobs":
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"sha": "blob-check"})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -484,8 +477,11 @@ func TestSyncerValidateAuthorizationSingleMultiAndNoRepo(t *testing.T) {
 				{"name": "a", "full_name": "alice/a", "private": true},
 				{"name": "b", "full_name": "alice/b", "private": true},
 			})
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/git/blobs"):
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"sha": "blob-check"})
 		default:
-			_ = json.NewEncoder(w).Encode([]map[string]any{})
+			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
 	defer multiSrv.Close()

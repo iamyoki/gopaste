@@ -262,7 +262,6 @@ const (
 	textSettingsNotificationsDetail
 	textSettingsNotificationsSystemOff
 	textSettingsNotificationsOpenSystem
-	textSettingsSectionPermissions
 	textSettingsAccessibilityLabel
 	textSettingsAccessibilityDetail
 	textSettingsAccessibilityDeniedDetail
@@ -457,7 +456,6 @@ var keyOfText = [numTexts]string{
 	"settingsNotificationsDetail",
 	"settingsNotificationsSystemOff",
 	"settingsNotificationsOpenSystem",
-	"settingsSectionPermissions",
 	"settingsAccessibilityLabel",
 	"settingsAccessibilityDetail",
 	"settingsAccessibilityDeniedDetail",
@@ -650,7 +648,6 @@ Notifications
 Important reminders are sent as system notifications
 Notifications are off in system settings
 Open Notification Settings
-Permissions
 Accessibility
 Used for automatic pasting
 Not granted; automatic pasting is unavailable
@@ -668,7 +665,7 @@ GitHub connection failed
 Couldn't connect to GitHub. Check your network and try again.
 That authorization can access multiple repositories. Create a new authorization limited to one repository and try again.
 The authorization is invalid or expired. Create a new one and try again.
-That authorization can't access any repository. Check that a repository was selected when creating it.
+That authorization can't read or write any repository. Check that a repository was selected and granted Read and write access.
 Couldn't access that repository. Make sure it was selected and allowed read/write access.
 GitHub authorization expired
 Reconnect GitHub Sync in Settings.
@@ -676,11 +673,11 @@ Sync clipboard
 Connect GitHub to sync across devices
 Create repository
 Authorize repository
-Paste authorization
+Paste token
 On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the authorization. Do not choose All repositories.
 Create private repository on GitHub
 Choose repository & authorize
-Paste GitHub authorization
+Paste token
 Connecting…
 Private
 Public
@@ -843,7 +840,6 @@ GitHub 同步
 重要提醒会通过系统通知发送
 系统已关闭通知
 打开系统通知设置
-授权
 辅助功能
 用于自动粘贴
 未授权，自动粘贴不可用
@@ -861,7 +857,7 @@ GitHub 连接失败
 无法连接到 GitHub，请检查网络后重试。
 这个授权可以访问多个仓库，请重新创建一个仅限单个仓库的授权后重试。
 授权无效或已过期，请重新创建授权后重试。
-这个授权没有可访问的仓库，请确认创建时已选择仓库。
+这个授权无法读写任何仓库，请确认创建时已选择仓库并允许读写权限。
 无法访问该仓库，请确认授权时已选中它并允许读写。
 GitHub 授权已失效
 请重新连接 GitHub 同步。
@@ -869,11 +865,11 @@ GitHub 授权已失效
 连接 GitHub 后可在多台设备间同步
 创建仓库
 授权仓库
-粘贴授权
+粘贴令牌
 在打开的页面中选择「Only select repositories」，勾选要同步的仓库，权限保持 Contents 为 Read and write，生成并复制授权。请勿选择 All repositories。
 在 GitHub 创建私有仓库
 在 GitHub 选择仓库并授权
-粘贴 GitHub 授权
+粘贴令牌
 正在连接…
 私有
 公开
@@ -2914,17 +2910,6 @@ func (msgs Messages) SettingsNotificationsOpenSystem() string {
 	return msgs.text(textSettingsNotificationsOpenSystem)
 }
 
-// SettingsSectionPermissions says "Permissions"
-// in the language the app shows under cx.
-func SettingsSectionPermissions(cx *core.Scope) string {
-	return textFor(cx, textSettingsSectionPermissions)
-}
-
-// SettingsSectionPermissions is the package's SettingsSectionPermissions in the language of msgs.
-func (msgs Messages) SettingsSectionPermissions() string {
-	return msgs.text(textSettingsSectionPermissions)
-}
-
 // SettingsAccessibilityLabel says "Accessibility"
 // in the language the app shows under cx.
 func SettingsAccessibilityLabel(cx *core.Scope) string {
@@ -3157,7 +3142,7 @@ func (msgs Messages) NotificationSyncFailedInvalidAuth() string {
 	return msgs.text(textNotificationSyncFailedInvalidAuth)
 }
 
-// NotificationSyncFailedNoRepo says "That authorization can't access any repository. Check that a repository was selected when creating it."
+// NotificationSyncFailedNoRepo says "That authorization can't read or write any repository. Check that a repository was selected and granted Read and write access."
 // in the language the app shows under cx.
 func NotificationSyncFailedNoRepo(cx *core.Scope) string {
 	return textFor(cx, textNotificationSyncFailedNoRepo)
@@ -3229,7 +3214,7 @@ func SyncStepAuthorizeRepo(cx *core.Scope) string { return textFor(cx, textSyncS
 // SyncStepAuthorizeRepo is the package's SyncStepAuthorizeRepo in the language of msgs.
 func (msgs Messages) SyncStepAuthorizeRepo() string { return msgs.text(textSyncStepAuthorizeRepo) }
 
-// SyncStepPasteAuth says "Paste authorization"
+// SyncStepPasteAuth says "Paste token"
 // in the language the app shows under cx.
 func SyncStepPasteAuth(cx *core.Scope) string { return textFor(cx, textSyncStepPasteAuth) }
 
@@ -3261,7 +3246,7 @@ func SyncAuthorizeButton(cx *core.Scope) string { return textFor(cx, textSyncAut
 // SyncAuthorizeButton is the package's SyncAuthorizeButton in the language of msgs.
 func (msgs Messages) SyncAuthorizeButton() string { return msgs.text(textSyncAuthorizeButton) }
 
-// SyncTokenPlaceholder says "Paste GitHub authorization"
+// SyncTokenPlaceholder says "Paste token"
 // in the language the app shows under cx.
 func SyncTokenPlaceholder(cx *core.Scope) string { return textFor(cx, textSyncTokenPlaceholder) }
 

@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Updated GitHub Sync copy and status for non-technical users, added friendly connection/auth-expiry notifications, and removed obsolete Device Flow/OAuth Client ID documentation and configuration.
 
 ### Fixed
-- Fixed single-repository GitHub Authorization validation being rejected when the user owns other repositories: GitHub metadata listing is no longer treated as the token scope, and each candidate repository is probed for Contents access instead.
-- Refined the GitHub connect flow into a three-step setup screen with an embedded repository-access guide, a button-disabled-until-token state, in-button connecting spinner, private-repository default on creation, animated screen/layout transitions, and removal of the old first-screen title/guide while configuring.
+- Fixed single-repository GitHub Authorization validation being rejected when the user owns other repositories: GitHub metadata listing is no longer treated as the token scope, and each candidate repository is probed for Contents write access by creating an unreferenced Git blob instead.
+- Refined the GitHub connect flow into a three-step setup screen with inline repository-access instructions, an empty-token-disabled Connect button, in-button connecting spinner, private-repository default on creation, animated screen/layout transitions, and removal of the old first-screen title/guide while configuring.
 
 ## [0.5.1] - 2026-12-29
 

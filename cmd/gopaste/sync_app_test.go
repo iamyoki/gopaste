@@ -115,7 +115,7 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	gate := g.connectGate
 	g.mu.Unlock()
-	if gate != nil && (r.URL.Path == "/user/repos" || strings.HasSuffix(r.URL.Path, "/branches")) {
+	if gate != nil && (r.URL.Path == "/user/repos" || strings.HasSuffix(r.URL.Path, "/git/blobs")) {
 		<-gate
 	}
 	if unauthorized {
@@ -172,18 +172,6 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 		_ = json.NewEncoder(w).Encode(repos)
-	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/repos/") && strings.HasSuffix(r.URL.Path, "/branches"):
-		g.mu.Lock()
-		exists := g.repoExists
-		multi := g.multiRepo
-		g.mu.Unlock()
-		mainPath := "/repos/" + g.user + "/" + repo + "/branches"
-		otherPath := "/repos/" + g.user + "/other-repo/branches"
-		if (exists && r.URL.Path == mainPath) || (multi && r.URL.Path == otherPath) {
-			_ = json.NewEncoder(w).Encode([]map[string]any{})
-			return
-		}
-		w.WriteHeader(http.StatusNotFound)
 	case r.Method == http.MethodGet && r.URL.Path == repoPrefix:
 		g.mu.Lock()
 		exists := g.repoExists
@@ -198,7 +186,17 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			"private":        g.repoPrivate,
 			"default_branch": "main",
 		})
-	case r.Method == http.MethodPost && r.URL.Path == repoPrefix+"/git/blobs":
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/repos/") && strings.HasSuffix(r.URL.Path, "/git/blobs"):
+		g.mu.Lock()
+		exists := g.repoExists
+		multi := g.multiRepo
+		g.mu.Unlock()
+		mainPath := repoPrefix + "/git/blobs"
+		otherPath := "/repos/" + g.user + "/other-repo/git/blobs"
+		if !((exists && r.URL.Path == mainPath) || (multi && r.URL.Path == otherPath)) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		var req struct {
 			Content  string `json:"content"`
 			Encoding string `json:"encoding"`
@@ -385,7 +383,7 @@ func TestSyncPATConnectSuccessDisconnectAndExpandedUI(t *testing.T) {
 	if win.Exists("id:settings-sync-row") {
 		t.Fatal("expected first screen row replaced by the setup screen")
 	}
-	for _, id := range []string{"settings-sync-step-1", "settings-sync-step-2", "settings-sync-step-3", "settings-sync-authorize-guide"} {
+	for _, id := range []string{"settings-sync-step-1", "settings-sync-step-2", "settings-sync-step-3"} {
 		if !win.Exists("id:" + id) {
 			t.Fatalf("expected %s in setup screen", id)
 		}

@@ -1,6 +1,6 @@
 # Single-Repository GitHub Authorization and System Notification Alerts
 
-GoPaste's GitHub Sync is authorized with a user-created fine-grained personal access token limited to exactly one user-selected **Sync Repository** (Contents read/write; public repositories allowed), verified on connect by probing each metadata-visible repository for Contents access via the branches endpoint and requiring exactly one reachable repository, and every transient or important reminder (Apply fallbacks, connection outcomes, expired authorization) is delivered as an OS **System Notification** instead of an in-panel banner. We replaced the previous OAuth App Device Flow (`repo` scope, which grants read/write access to all repositories) because GitHub OAuth Apps cannot scope permissions to a single repository and the broad consent screen deters users; we rejected GitHub Apps because new registrations after 2027-01-05 require expiring user tokens whose refresh needs a `client_secret` that a backend-free desktop app cannot safely hold.
+GoPaste's GitHub Sync is authorized with a user-created fine-grained personal access token limited to exactly one user-selected **Sync Repository** (Contents read/write; public repositories allowed), verified on connect by probing each metadata-visible repository for Contents write access (an unreferenced Git blob creation) and requiring exactly one writable repository, and every transient or important reminder (Apply fallbacks, connection outcomes, expired authorization) is delivered as an OS **System Notification** instead of an in-panel banner. We replaced the previous OAuth App Device Flow (`repo` scope, which grants read/write access to all repositories) because GitHub OAuth Apps cannot scope permissions to a single repository and the broad consent screen deters users; we rejected GitHub Apps because new registrations after 2027-01-05 require expiring user tokens whose refresh needs a `client_secret` that a backend-free desktop app cannot safely hold.
 
 ## Considered Options
 
@@ -11,7 +11,7 @@ GoPaste's GitHub Sync is authorized with a user-created fine-grained personal ac
 
 ## Consequences
 
-- The GitHub connection UI shows a single row while disconnected; pressing Connect expands an inline flow offering new-repository creation, a prefilled fine-grained authorization page, a masked paste field, a connecting spinner, and Cancel.
+- The GitHub connection UI shows a single row while disconnected; pressing Connect swaps to a numbered setup screen offering new-repository creation, a prefilled fine-grained authorization page with inline instructions, a masked paste field, an in-button connecting state, and Cancel.
 - Connecting rejects multi-repository authorizations with a friendly notification and never stores rejected credentials; public repositories are allowed and labeled with a `Public` chip beside the clickable repository link, while private ones show `Private`.
 - GoPaste no longer creates repositories automatically; sync always uses the persisted `owner/repo` full name of the single **Sync Repository**.
 - Authorization expiry/revocation clears the connection, removes the stored authorization, and sends a notification; clicking it opens Settings.
