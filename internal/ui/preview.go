@@ -347,8 +347,8 @@ func (a *App) closePreviewPanelWithFocus(restoreFocus bool) {
 				if !core.Untracked(a.root, a.mainPanel.Visible) {
 					return
 				}
-				// TODO(nsgo#6653): Remove once upgraded to an NSGo release with PR #6653
-				// (along with backdrop_windows.go and backdrop_other.go).
+				// TODO(nsgo#6653): Remove once an NSGo release includes PR #6653
+				// (v0.8.0 verified still required; see docs/agents/nsgo-gotchas.md).
 				refreshMainPanelBackdrop(a.mainPanel)
 			})
 		})
@@ -512,7 +512,7 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 					core.Icon{
 						SVG:       kindIcon(key.kind)(),
 						Style:     core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: core.NoShrink},
-						StyleFunc: ui.Colored(colors.Muted),
+						StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 					},
 					core.Text{
 						TestID:      "preview-header-title",
@@ -601,7 +601,7 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 									core.Text{
 										ContentFunc: func() string { return locales.EmptyHistory(cx) },
 										Style:       typeBody,
-										StyleFunc:   ui.Colored(colors.Muted),
+										StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 									},
 								},
 							}
@@ -614,7 +614,7 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 									core.Text{
 										ContentFunc: func() string { return locales.EmptyHistory(cx) },
 										Style:       typeBody,
-										StyleFunc:   ui.Colored(colors.Muted),
+										StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 									},
 								},
 							}
@@ -1253,10 +1253,11 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 			}
 		},
 		PanActivation: core.PanActivation{ActiveOffsetX: 1, ActiveOffsetY: 1},
-		OnWheel: func(ev core.WheelEvent) {
+		OnWheel: func(ev core.WheelEvent) bool {
 			a.preview.zoomByWheel(float64(ev.Delta.Y))
 			fw, fh, vw, vh := stageSizeUntracked()
 			a.preview.clampCurrentPanFor(fw, fh, vw, vh)
+			return true
 		},
 		OnPan: func(ev core.PanEvent) {
 			switch ev.Phase {
@@ -1415,7 +1416,7 @@ func (a *App) previewFileNode(cx *core.Scope, c clip.Clip) core.Node {
 		core.Icon{
 			SVG:       lucide.File(),
 			Style:     core.Style{Width: core.Pt(40), Height: core.Pt(40)},
-			StyleFunc: ui.Colored(colors.Muted),
+			StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 		},
 		core.Text{
 			TestID:     "preview-file-name",

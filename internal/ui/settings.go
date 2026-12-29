@@ -554,7 +554,7 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 			return core.Style{
 				Background:   colors.Field(),
 				BorderColor:  border,
-				FocusVisible: ui.FocusRing(cx, 0),
+				FocusVisible: ui.FocusRing(0),
 			}
 		},
 		Children: []core.Node{

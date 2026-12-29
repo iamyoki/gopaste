@@ -78,6 +78,8 @@ func win32HandleOf(win *desktop.Window) uintptr {
 // (WS_EX_NOACTIVATE + MA_NOACTIVATE), attaches it as an owned popup of Main
 // Panel (GWLP_HWNDPARENT) so it always stays above Main Panel even when pinned
 // topmost, and handles caption dragging manually to avoid activating move loops.
+// Still required on NSGo v0.8.0: PanelOptions.NoActivate/Floating only cover
+// borderless OpenPanel windows, not the resizable OpenWindow Preview Panel.
 func configurePreviewPanelWindow(mainWin, previewWin *desktop.Window) bool {
 	previewHWND := win32HandleOf(previewWin)
 	if previewHWND == 0 {

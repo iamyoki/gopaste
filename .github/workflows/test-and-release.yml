@@ -116,9 +116,13 @@ jobs:
           - os: macos-latest
             label: macOS
             platform: macos
+            # NSGo 0.8 leaves non-store macOS packages unsigned without -sign;
+            # keep the v0.7 ad-hoc signature until Developer ID notarization lands.
+            sign_args: '-sign -'
           - os: windows-latest
             label: Windows
             platform: windows
+            sign_args: ''
     steps:
       - uses: actions/checkout@v7
 
@@ -141,7 +145,7 @@ jobs:
         run: go test -count=1 ./...
 
       - name: Build release packages (${{ matrix.label }})
-        run: nsgo build -release -target ${{ matrix.platform }} -release-notes release-notes.md ./cmd/gopaste
+        run: nsgo build -release -target ${{ matrix.platform }} ${{ matrix.sign_args }} -release-notes release-notes.md ./cmd/gopaste
 
       - name: Stage macOS release artifacts
         if: matrix.platform == 'macos'

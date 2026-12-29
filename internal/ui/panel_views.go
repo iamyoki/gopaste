@@ -118,7 +118,7 @@ func (a *App) searchBar(cx *core.Scope) core.Node {
 			core.Icon{
 				SVG:       lucide.Search(),
 				Style:     core.Style{Width: core.Pt(15), Height: core.Pt(15), FlexShrink: core.NoShrink},
-				StyleFunc: ui.Colored(colors.Muted),
+				StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 			},
 			ui.Field{
 				TestID:              "search-input",
@@ -366,7 +366,7 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 							},
 						})
 					} else {
-						rowChildren = append(rowChildren, ui.Spacer{})
+						rowChildren = append(rowChildren, core.Spacer())
 					}
 					rowChildren = append(rowChildren, pinWrap)
 
@@ -441,7 +441,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 				Style:   core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 				Children: []core.Node{
-					core.Text{Content: emptyText, Style: typeBody, StyleFunc: ui.Colored(colors.Muted)},
+					core.Text{Content: emptyText, Style: typeBody, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
 				},
 			}
 		}
@@ -461,7 +461,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 						TestID: "detail-link",
 						Text:   href,
 						Label:  href,
-						OnPress: func() {
+						OnPress: func(core.PressEvent) {
 							cx.OpenURL(href, nil)
 						},
 					},
@@ -570,7 +570,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 						TestID: "action-open-file",
 						Text:   label,
 						Label:  label,
-						OnPress: func() {
+						OnPress: func(core.PressEvent) {
 							cx.OpenFile(core.SharedFile{Path: path, Name: name}, func(bool, error) {})
 						},
 					}
@@ -651,7 +651,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 									Background: colors.Down().Faded(0.22),
 									Color:      colors.Down(),
 								},
-								FocusVisible: ui.FocusRing(cx, -2),
+								FocusVisible: ui.FocusRing(-2),
 							}
 						},
 						Children: []core.Node{
@@ -752,7 +752,7 @@ func shortcutActionButton(
 					Color:        colors.OnAccent(),
 					Hover:        &core.Style{Background: colors.Accent().Faded(0.88)},
 					Active:       &core.Style{Background: colors.Accent().Faded(0.78)},
-					FocusVisible: ui.FocusRing(cx, 0),
+					FocusVisible: ui.FocusRing(0),
 				}
 			}
 			return core.Style{
@@ -761,7 +761,7 @@ func shortcutActionButton(
 				Color:        colors.Text(),
 				Hover:        &core.Style{Background: colors.Text().Faded(0.06)},
 				Active:       &core.Style{Background: colors.Text().Faded(0.1)},
-				FocusVisible: ui.FocusRing(cx, 0),
+				FocusVisible: ui.FocusRing(0),
 			}
 		},
 		Children: []core.Node{
@@ -797,7 +797,7 @@ func metaRow(cx *core.Scope, key, val string, first bool) core.Node {
 		},
 		StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
 		Children: []core.Node{
-			core.Text{Content: key, Style: typeCaption, StyleFunc: ui.Colored(colors.Muted)},
+			core.Text{Content: key, Style: typeCaption, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
 			metaValueText(colors, core.Text{Content: val}),
 		},
 	}
@@ -821,19 +821,19 @@ func detailMediaPlaceholder(cx *core.Scope, colors ui.Colors, c clip.Clip) core.
 			BorderCurve:    core.BorderCurveContinuous,
 			Padding:        core.All(spaceLG),
 		},
-		StyleFunc: ui.Filled(colors.Inset),
+		StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} },
 		Children: []core.Node{
 			core.Icon{
 				SVG:       kindIcon(c.Kind)(),
 				Style:     core.Style{Width: core.Pt(24), Height: core.Pt(24), FlexShrink: core.NoShrink},
-				StyleFunc: ui.Colored(colors.Muted),
+				StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 			},
 			core.Text{
 				Content:       label,
 				MaxLines:      1,
 				EllipsizeMode: core.EllipsizeTail,
 				Style:         typeBody,
-				StyleFunc:     ui.Colored(colors.Text),
+				StyleFunc:     func() core.Style { return core.Style{Color: colors.Text()} },
 			},
 		},
 	}

@@ -65,8 +65,10 @@ func isWin32Window(win *desktop.Window) bool {
 	return win32HandleOf(win) != 0
 }
 
-// TODO(nsgo#6653): Temporary workaround for NSGo v0.7.0 (see
+// TODO(nsgo#6653): Temporary workaround for NSGo v0.7.0/v0.8.0 (see
 // https://github.com/nsgo-dev/nsgo/issues/6504 and PR #6653).
+// Verified still required on v0.8.0: panelPixels() and ncCalcSize() are
+// unchanged and both upstream items remain open.
 // Once GoPaste upgrades to an NSGo release containing PR #6653 (and fixes
 // panelPixels() reading GetClientRect instead of GetWindowRect on WS_POPUP
 // panels with TitleBarHidden):

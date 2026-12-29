@@ -102,7 +102,7 @@ func (a *App) colorFormatsCard(cx *core.Scope, cv clip.ColorValue) core.Node {
 				core.Text{
 					Content:   e.label,
 					Style:     typeCaption.Merge(core.Style{Width: core.Pt(44), FlexShrink: core.NoShrink}),
-					StyleFunc: ui.Colored(colors.Muted),
+					StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 				},
 				core.Text{
 					TestID:     e.valID,

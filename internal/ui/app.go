@@ -592,10 +592,10 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 											return locales.ClipCount(cx, strconv.Itoa(n))
 										},
 										Style:     typeCaption,
-										StyleFunc: ui.Colored(colors.Muted),
+										StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 									},
 									a.footerSyncStatusNode(cx),
-									ui.Spacer{},
+									core.Spacer(),
 									hstack(core.Style{Gap: spaceSM},
 										a.footerSyncButtonNode(cx),
 										a.restoreSizeButton(cx),
@@ -663,7 +663,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 										MaxLines:      1,
 										EllipsizeMode: core.EllipsizeTail,
 										Style:         typeCaption,
-										StyleFunc:     ui.Colored(colors.Muted),
+										StyleFunc:     func() core.Style { return core.Style{Color: colors.Muted()} },
 									},
 								)
 								return hstack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: spaceSM}, headerChildren...)

@@ -203,7 +203,7 @@ GoPaste uses **flat tonal layering** inside native popover windows rather than h
 
 - **Window Shell**: Native OS translucency via `core.WindowMaterialPopover` on both Main Panel and Preview Panel (`ui.Fins` renders macOS menu glass with `blur(24px)` when available, falling back to opaque `Surface` elsewhere).
 - **In-Panel Layers**: Content groups sit flat on **Paper Canvas** or step gently down into **Recessed Well** (`#f1f1f1` / `#282828`) and **Input Well** (`#fdfdfd` / `#242424`), separated by `1px` **Hairline Mist** or **Border Edge** lines.
-- **Shadow Vocabulary** (inherited from `nsgo@v0.7.0/ui/theme.go` for floating/control surfaces only):
+- **Shadow Vocabulary** (inherited from `nsgo@v0.8.0/ui/theme.go` for floating/control surfaces only):
   - `raised`: `0 1px 2px rgba(0, 0, 0, 0.07)` light / `0.20` dark — raised buttons and controls.
   - `knob`: `0 1px 2px rgba(0, 0, 0, 0.20)` light / `0.35` dark — switch thumbs.
   - `pill`: `0 1px 2px rgba(0, 0, 0, 0.14)` light / `0.40` dark — selected segmented pills.

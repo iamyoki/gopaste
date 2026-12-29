@@ -615,7 +615,7 @@ func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node 
 							core.Text{
 								ContentFunc: func() string { return locales.MetaSync(cx) },
 								Style:       typeCaption.Merge(core.Style{FlexShrink: core.NoShrink}),
-								StyleFunc:   ui.Colored(colors.Muted),
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 							},
 							core.View{
 								Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: spaceXS},
@@ -630,7 +630,7 @@ func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node 
 								TestID:      "upload-error",
 								ContentFunc: st.uploadError.Get,
 								Style:       typeCaption.Merge(core.Style{TextAlign: core.TextAlignRight}),
-								StyleFunc:   ui.Colored(colors.Down),
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
 							}
 						},
 					},
@@ -643,7 +643,7 @@ func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node 
 								TestID:      "upload-status",
 								ContentFunc: st.uploadStatus.Get,
 								Style:       typeCaption.Merge(core.Style{TextAlign: core.TextAlignRight}),
-								StyleFunc:   ui.Colored(colors.Up),
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Up()} },
 							}
 						},
 					},

@@ -334,7 +334,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 							TestID:    ids.status,
 							Content:   locales.OcrRecognizing(cx),
 							Style:     typeCaption,
-							StyleFunc: ui.Colored(colors.Muted),
+							StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 						},
 						core.View{
 							Selectable: true,
@@ -355,7 +355,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 				TestID:    ids.status,
 				Content:   locales.OcrRecognizing(cx),
 				Style:     typeCaption,
-				StyleFunc: ui.Colored(colors.Muted),
+				StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 			}
 		case ocrError:
 			errMsg := a.ocr.errorOf(id)
@@ -364,7 +364,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 					TestID:    ids.status,
 					Content:   locales.OcrErrorPrefix(cx, errMsg),
 					Style:     typeCaption,
-					StyleFunc: ui.Colored(colors.Warn),
+					StyleFunc: func() core.Style { return core.Style{Color: colors.Warn()} },
 				},
 			}
 			if ocrText != "" {
@@ -401,7 +401,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 				TestID:    ids.status,
 				Content:   locales.OcrEmpty(cx),
 				Style:     typeCaption,
-				StyleFunc: ui.Colored(colors.Muted),
+				StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 			}
 		}
 	})
@@ -422,7 +422,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 		TestID:    ids.card,
 		Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 		Style:     cardStyle,
-		StyleFunc: ui.Filled(colors.Inset),
+		StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} },
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{
@@ -449,7 +449,7 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 						StyleFunc: func() core.Style {
 							return core.Style{
 								Hover:        &core.Style{Background: colors.Text().Faded(0.06)},
-								FocusVisible: ui.FocusRing(cx, 0),
+								FocusVisible: ui.FocusRing(0),
 							}
 						},
 						Children: []core.Node{
@@ -461,19 +461,19 @@ func (a *App) ocrCardNode(cx *core.Scope, c clip.Clip, ids ocrCardIDs) core.Node
 								return core.Icon{
 									SVG:       chev,
 									Style:     core.Style{Width: core.Pt(13), Height: core.Pt(13)},
-									StyleFunc: ui.Colored(colors.Muted),
+									StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 								}
 							}),
 							core.Icon{
 								TestID:    ids.card + "-icon",
 								SVG:       lucide.ScanText(),
 								Style:     core.Style{Width: core.Pt(13), Height: core.Pt(13)},
-								StyleFunc: ui.Colored(colors.Accent),
+								StyleFunc: func() core.Style { return core.Style{Color: colors.Accent()} },
 							},
 							core.Text{
 								ContentFunc: func() string { return locales.PreviewOCRLabel(cx) },
 								Style:       typeCaption.Merge(core.Style{FontWeight: ui.Semibold}),
-								StyleFunc:   ui.Colored(colors.Muted),
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 							},
 						},
 					},

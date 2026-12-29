@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Upgraded NSGo from `v0.7.0` to `v0.8.0` and migrated `internal/ui` to the new color and style APIs: `ui.Colored` / `ui.Filled` became `core.Style` closures, `ui.FocusRing` dropped its scope argument, `ui.Spacer{}` became `core.Spacer()`, `ui.Link.OnPress` takes `core.PressEvent`, and `OnWheel` returns `bool`; regenerated `internal/locales/catalog_gen.go` with the v0.8.0 toolchain.
+- macOS release builds pass `-sign -` so they keep v0.7's ad-hoc signature under NSGo 0.8's unsigned-by-default packaging.
+- Verified the Windows `WS_POPUP` Acrylic and `TitleBarHidden` shrink workarounds (`internal/ui/backdrop_windows.go`) and the Preview Panel non-activating subclass (`internal/ui/preview_window_windows.go`) are still required in v0.8.0: `nsgo-dev/nsgo#6504` and PR `#6653` remain open, the affected NSGo code is unchanged, and `WindowOptions` has no `NoActivate`.
+
 ## [0.4.4] - 2026-12-29
 
 ### Changed

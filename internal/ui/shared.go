@@ -48,7 +48,7 @@ func metaValueText(colors ui.Colors, txt core.Text) core.Node {
 		TextAlign:  core.TextAlignRight,
 	}).Merge(txt.Style)
 	if txt.StyleFunc == nil {
-		txt.StyleFunc = ui.Colored(colors.Text)
+		txt.StyleFunc = func() core.Style { return core.Style{Color: colors.Text()} }
 	}
 	return core.View{
 		Selectable: true,
@@ -111,7 +111,7 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 							core.Text{
 								ContentFunc: func() string { return labelFn(cx) },
 								Style:       typeCaption.Merge(core.Style{FlexShrink: core.NoShrink}),
-								StyleFunc:   ui.Colored(colors.Muted),
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 							},
 							core.View{
 								Style: core.Style{
