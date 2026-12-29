@@ -8,13 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- Replaced GitHub Sync OAuth Device Flow (`repo` scope, all repositories) with a guided GitHub Authorization flow: collapsed connect row, numbered setup screen with an explicit `owner/repo` repository field, prefilled new-repo and authorization pages, single-target read/write validation, clickable repository link with `Private`/`Public` chip, public repository support, and no automatic repository creation.
+- Replaced GitHub Sync OAuth Device Flow (`repo` scope, all repositories) with a guided GitHub Authorization flow: collapsed connect row, numbered setup screen, prefilled new-repo and authorization pages, single-repository write-probe validation, clickable repository link with `Private`/`Public` chip, public repository support, and no automatic repository creation.
 - Replaced transient in-panel notices (Apply failures and connectivity/alerts) with OS System Notifications, requested on first launch and controlled by a new Settings → System → Notifications switch; macOS Accessibility guidance moved to a red dot badge on More and a Settings → System → Permissions row (hidden on Windows).
 - Updated GitHub Sync copy and status for non-technical users, added friendly connection/auth-expiry notifications, and removed obsolete Device Flow/OAuth Client ID documentation and configuration.
 
 ### Fixed
-- Fixed GitHub Authorization connection being rejected when the user owns or the token can access other repositories: the connect flow now takes the explicit `owner/repo` repository address and verifies only that repository instead of listing and probing every visible repository.
-- Fixed connecting to a newly created empty GitHub repository: an empty repository rejects Git Data blob writes with HTTP 409, so the connection check now bootstraps its first commit through the Contents API (README) before syncing.
+- Fixed GitHub Authorization validation mistaking metadata-visible repositories for token scope: each candidate is probed for Contents write access with a temporary unreferenced blob, treating an empty repository's HTTP 409 as accessible and bootstrapping its first commit through the Contents API.
+- Fixed connected sync reporting success without pushing data: connecting now triggers an initial pull/merge/push, and connected Settings shows the last-synced caption under Status while the destructive "关闭同步 / Turn off sync" action moved to the final row as "关闭 / Turn Off".
 - Refined the GitHub connect flow into a three-step setup screen with inline repository-access instructions, an empty-token-disabled Connect button, in-button connecting spinner, private-repository default on creation, animated screen/layout transitions, and removal of the old first-screen title/guide while configuring.
 
 ## [0.5.1] - 2026-12-29

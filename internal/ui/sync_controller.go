@@ -127,7 +127,6 @@ type syncController struct {
 	connectOpen            *core.Signal[bool]
 	connecting             *core.Signal[bool]
 	authDraft              *core.Signal[string]
-	authRepoDraft          *core.Signal[string]
 	syncing                *core.Signal[bool]
 	statusMsg              *core.Signal[string]
 	errorMsg               *core.Signal[string]
@@ -186,7 +185,6 @@ func newSyncController(opts syncControllerOptions) *syncController {
 		connectOpen:            core.NewSignal(cx, false),
 		connecting:             core.NewSignal(cx, false),
 		authDraft:              core.NewSignal(cx, ""),
-		authRepoDraft:          core.NewSignal(cx, ""),
 		syncing:                core.NewSignal(cx, false),
 		statusMsg:              core.NewSignal(cx, ""),
 		errorMsg:               core.NewSignal(cx, ""),
@@ -553,26 +551,7 @@ func (c *syncController) openAuthorizationPage() {
 	q.Set("description", "GoPaste clipboard sync (single repository)")
 	q.Set("expires_in", "none")
 	q.Set("contents", "write")
-	if owner, _, ok := parseSyncRepoInput(c.authRepoDraft.GetUntracked()); ok {
-		q.Set("target_name", owner)
-	}
 	c.openURL("https://github.com/settings/personal-access-tokens/new?" + q.Encode())
-}
-
-func parseSyncRepoInput(raw string) (owner, name string, ok bool) {
-	full := strings.TrimSpace(raw)
-	owner, name, found := strings.Cut(full, "/")
-	owner = strings.TrimSpace(owner)
-	name = strings.TrimSpace(name)
-	if !found || owner == "" || name == "" || strings.Contains(name, "/") {
-		return "", "", false
-	}
-	return owner, name, true
-}
-
-func (c *syncController) repoDraftValid() bool {
-	_, _, ok := parseSyncRepoInput(c.authRepoDraft.Get())
-	return ok
 }
 
 func (c *syncController) openRepoPage(fullName string) {
@@ -588,10 +567,6 @@ func (c *syncController) connect() {
 	}
 	tok := strings.TrimSpace(c.authDraft.GetUntracked())
 	if tok == "" {
-		return
-	}
-	repoInput := strings.TrimSpace(c.authRepoDraft.GetUntracked())
-	if _, _, ok := parseSyncRepoInput(repoInput); !ok {
 		return
 	}
 	root := c.root
@@ -650,7 +625,7 @@ func (c *syncController) connect() {
 			})
 		}
 
-		repoInfo, err := syncer.ValidateAuthorization(ctx, tok, repoInput)
+		repoInfo, err := syncer.ValidateAuthorization(ctx, tok)
 		if err != nil {
 			fail(err)
 			return
@@ -711,7 +686,7 @@ func (c *syncController) connect() {
 			if c.notify != nil {
 				c.notify(syncConnectedNotification(root, repoInfo.FullName))
 			}
-			c.runSync(false, true)
+			c.runSync(true, false)
 		})
 	}()
 }

@@ -425,56 +425,90 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func TestSyncerValidateAuthorizationSelectedRepo(t *testing.T) {
+func TestSyncerValidateAuthorizationWriteProbe(t *testing.T) {
 	fg := newFakeGitHub(t, "alice", "gopaste-sync")
 	fg.repoExists = true
 	fg.repoPrivate = true
 	s := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: fg.server.URL})
 
-	repo, err := s.ValidateAuthorization(context.Background(), "gho_tok", "alice/gopaste-sync")
+	repo, err := s.ValidateAuthorization(context.Background(), "gho_tok")
 	if err != nil {
-		t.Fatalf("ValidateAuthorization selected repo: %v", err)
+		t.Fatalf("ValidateAuthorization single repo: %v", err)
 	}
 	if repo.FullName != "alice/gopaste-sync" || !repo.Private {
 		t.Fatalf("unexpected repo info: %+v", repo)
 	}
 
-	if _, err := s.ValidateAuthorization(context.Background(), "gho_tok", "alice/missing"); err == nil {
-		t.Fatal("expected error for inaccessible repository")
+	// /user/repos lists many metadata-visible repos; only the single writable
+	// repository counts.
+	regression := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/user/repos":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"name": "a", "full_name": "alice/a", "private": true},
+				{"name": "b", "full_name": "alice/b", "private": true},
+				{"name": "c", "full_name": "alice/c", "private": true},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/alice/b/git/blobs":
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"sha": "blob-check"})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer regression.Close()
+	rs := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: regression.URL})
+	got, err := rs.ValidateAuthorization(context.Background(), "github_pat_single")
+	if err != nil {
+		t.Fatalf("ValidateAuthorization metadata-visible repos: %v", err)
 	}
-	if _, err := s.ValidateAuthorization(context.Background(), "gho_tok", "bad-repo"); err == nil {
-		t.Fatal("expected error for malformed repository")
+	if got.FullName != "alice/b" {
+		t.Fatalf("ValidateAuthorization picked %q, want alice/b", got.FullName)
 	}
 
-	// A token without Contents: write fails validation even if the repo is readable.
-	readOnlySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// Two writable repositories are rejected.
+	multiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if r.Method == http.MethodPost {
-			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(map[string]any{"message": "Resource not accessible by personal access token"})
-			return
+		switch {
+		case r.URL.Path == "/user/repos":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"name": "a", "full_name": "alice/a", "private": true},
+				{"name": "b", "full_name": "alice/b", "private": true},
+			})
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/git/blobs"):
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"sha": "blob-check"})
+		default:
+			w.WriteHeader(http.StatusNotFound)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"name":      "gopaste-sync",
-			"full_name": "alice/gopaste-sync",
-			"private":   true,
-		})
 	}))
-	defer readOnlySrv.Close()
-	ro := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: readOnlySrv.URL})
-	if _, err := ro.ValidateAuthorization(context.Background(), "gho_tok", "alice/gopaste-sync"); err == nil {
-		t.Fatal("expected write check failure for read-only authorization")
+	defer multiSrv.Close()
+	ms := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: multiSrv.URL})
+	if _, err := ms.ValidateAuthorization(context.Background(), "gho_tok"); !errors.Is(err, clip.ErrSyncMultiRepo) {
+		t.Fatalf("multi-repo err = %v, want ErrSyncMultiRepo", err)
+	}
+
+	// No writable repository (or an empty repo list) is rejected.
+	emptySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode([]map[string]any{})
+	}))
+	defer emptySrv.Close()
+	es := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: emptySrv.URL})
+	if _, err := es.ValidateAuthorization(context.Background(), "gho_tok"); !errors.Is(err, clip.ErrSyncNoRepo) {
+		t.Fatalf("no-repo err = %v, want ErrSyncNoRepo", err)
 	}
 
 	// An empty repository answers 409 on Git Data blob creation; the first
-	// commit is created through the Contents API instead.
+	// commit is bootstrapped through the Contents API instead.
 	var initialized bool
 	emptyRepo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/repos/alice/gopaste-sync":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"name": "gopaste-sync", "full_name": "alice/gopaste-sync", "private": true, "default_branch": "main",
+		case r.Method == http.MethodGet && r.URL.Path == "/user/repos":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"name": "gopaste-sync", "full_name": "alice/gopaste-sync", "private": true, "default_branch": "main"},
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/repos/alice/gopaste-sync/git/blobs":
 			w.WriteHeader(http.StatusConflict)
@@ -489,11 +523,12 @@ func TestSyncerValidateAuthorizationSelectedRepo(t *testing.T) {
 	}))
 	defer emptyRepo.Close()
 	er := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: emptyRepo.URL})
-	if _, err := er.ValidateAuthorization(context.Background(), "gho_tok", "alice/gopaste-sync"); err != nil {
+	repo, err = er.ValidateAuthorization(context.Background(), "gho_tok")
+	if err != nil {
 		t.Fatalf("ValidateAuthorization empty repo: %v", err)
 	}
-	if !initialized {
-		t.Fatal("expected empty repository to be initialized through Contents API")
+	if !initialized || repo.FullName != "alice/gopaste-sync" {
+		t.Fatalf("initialized=%v repo=%+v", initialized, repo)
 	}
 }
 func TestSyncerEncryptedAndPlaintextRoundTrip(t *testing.T) {

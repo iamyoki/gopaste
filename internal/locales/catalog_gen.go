@@ -192,7 +192,8 @@ const (
 	textSyncStatusSyncing
 	textSyncRepoLabel
 	textSyncConnectButton
-	textSyncDisconnectButton
+	textSyncDisableTitle
+	textSyncDisableButton
 	textSyncNowButton
 	textSyncFooterDisconnectedTooltip
 	textSyncFooterSyncTooltip
@@ -277,6 +278,8 @@ const (
 	textNotificationSyncConnectedTitle
 	textNotificationSyncFailedTitle
 	textNotificationSyncFailedBody
+	textNotificationSyncFailedMultiRepo
+	textNotificationSyncFailedNoRepo
 	textNotificationSyncFailedInvalidAuth
 	textNotificationSyncFailedAccess
 	textNotificationSyncAuthExpiredTitle
@@ -290,7 +293,6 @@ const (
 	textSyncCreateRepoButton
 	textSyncAuthorizeButton
 	textSyncTokenPlaceholder
-	textSyncRepoInputPlaceholder
 	textSyncConnecting
 	textSyncRepoPrivateChip
 	textSyncRepoPublicChip
@@ -385,7 +387,8 @@ var keyOfText = [numTexts]string{
 	"syncStatusSyncing",
 	"syncRepoLabel",
 	"syncConnectButton",
-	"syncDisconnectButton",
+	"syncDisableTitle",
+	"syncDisableButton",
 	"syncNowButton",
 	"syncFooterDisconnectedTooltip",
 	"syncFooterSyncTooltip",
@@ -470,6 +473,8 @@ var keyOfText = [numTexts]string{
 	"notificationSyncConnectedTitle",
 	"notificationSyncFailedTitle",
 	"notificationSyncFailedBody",
+	"notificationSyncFailedMultiRepo",
+	"notificationSyncFailedNoRepo",
 	"notificationSyncFailedInvalidAuth",
 	"notificationSyncFailedAccess",
 	"notificationSyncAuthExpiredTitle",
@@ -483,7 +488,6 @@ var keyOfText = [numTexts]string{
 	"syncCreateRepoButton",
 	"syncAuthorizeButton",
 	"syncTokenPlaceholder",
-	"syncRepoInputPlaceholder",
 	"syncConnecting",
 	"syncRepoPrivateChip",
 	"syncRepoPublicChip",
@@ -576,7 +580,8 @@ Status
 Syncing…
 Repository
 Connect GitHub
-Disconnect
+Turn off sync
+Turn Off
 Sync Now
 Connect GitHub in Settings to enable sync
 Sync now
@@ -661,6 +666,8 @@ Open Settings
 GitHub connected
 GitHub connection failed
 Couldn't connect to GitHub. Check your network and try again.
+That authorization can access multiple repositories. Create a new authorization limited to one repository and try again.
+That authorization can't read or write any repository. Check that a repository was selected and granted Read and write access.
 The authorization is invalid or expired. Create a new one and try again.
 Couldn't access that repository. Make sure it was selected and allowed read/write access.
 GitHub authorization expired
@@ -670,11 +677,10 @@ Connect GitHub to sync across devices
 Create repository
 Authorize repository
 Paste token
-Enter the repository above (owner/repo). On the GitHub page, choose “Only select repositories”, select that repository, keep Contents at Read and write, then generate and copy the token.
+On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the token. Do not choose All repositories.
 Create private repository on GitHub
 Choose repository & authorize
 Paste token
-Repository, e.g. owner/repo
 Connecting…
 Private
 Public
@@ -767,7 +773,8 @@ GitHub 同步
 正在同步…
 仓库
 连接 GitHub
-断开连接
+关闭同步
+关闭
 立即同步
 请先在设置中连接 GitHub 以启用同步
 立即同步
@@ -852,6 +859,8 @@ GitHub 同步
 GitHub 已连接
 GitHub 连接失败
 无法连接到 GitHub，请检查网络后重试。
+这个授权可以访问多个仓库，请重新创建一个仅限单个仓库的授权后重试。
+这个授权无法读写任何仓库，请确认创建时已选择仓库并允许读写权限。
 授权无效或已过期，请重新创建授权后重试。
 无法访问该仓库，请确认授权时已选中它并允许读写。
 GitHub 授权已失效
@@ -861,11 +870,10 @@ GitHub 授权已失效
 创建仓库
 授权仓库
 粘贴令牌
-先在上方填写要同步的仓库地址（owner/repo）。在打开的页面中选择「Only select repositories」，勾选该仓库，权限保持 Contents 为 Read and write，生成并复制令牌。
+在打开的页面中选择「Only select repositories」，勾选要同步的仓库，权限保持 Contents 为 Read and write，生成并复制令牌。请勿选择 All repositories。
 在 GitHub 创建私有仓库
 在 GitHub 选择仓库并授权
 粘贴令牌
-仓库地址，如 owner/repo
 正在连接…
 私有
 公开
@@ -2057,12 +2065,19 @@ func SyncConnectButton(cx *core.Scope) string { return textFor(cx, textSyncConne
 // SyncConnectButton is the package's SyncConnectButton in the language of msgs.
 func (msgs Messages) SyncConnectButton() string { return msgs.text(textSyncConnectButton) }
 
-// SyncDisconnectButton says "Disconnect"
+// SyncDisableTitle says "Turn off sync"
 // in the language the app shows under cx.
-func SyncDisconnectButton(cx *core.Scope) string { return textFor(cx, textSyncDisconnectButton) }
+func SyncDisableTitle(cx *core.Scope) string { return textFor(cx, textSyncDisableTitle) }
 
-// SyncDisconnectButton is the package's SyncDisconnectButton in the language of msgs.
-func (msgs Messages) SyncDisconnectButton() string { return msgs.text(textSyncDisconnectButton) }
+// SyncDisableTitle is the package's SyncDisableTitle in the language of msgs.
+func (msgs Messages) SyncDisableTitle() string { return msgs.text(textSyncDisableTitle) }
+
+// SyncDisableButton says "Turn Off"
+// in the language the app shows under cx.
+func SyncDisableButton(cx *core.Scope) string { return textFor(cx, textSyncDisableButton) }
+
+// SyncDisableButton is the package's SyncDisableButton in the language of msgs.
+func (msgs Messages) SyncDisableButton() string { return msgs.text(textSyncDisableButton) }
 
 // SyncNowButton says "Sync Now"
 // in the language the app shows under cx.
@@ -3116,6 +3131,28 @@ func (msgs Messages) NotificationSyncFailedBody() string {
 	return msgs.text(textNotificationSyncFailedBody)
 }
 
+// NotificationSyncFailedMultiRepo says "That authorization can access multiple repositories. Create a new authorization limited to one repository and try again."
+// in the language the app shows under cx.
+func NotificationSyncFailedMultiRepo(cx *core.Scope) string {
+	return textFor(cx, textNotificationSyncFailedMultiRepo)
+}
+
+// NotificationSyncFailedMultiRepo is the package's NotificationSyncFailedMultiRepo in the language of msgs.
+func (msgs Messages) NotificationSyncFailedMultiRepo() string {
+	return msgs.text(textNotificationSyncFailedMultiRepo)
+}
+
+// NotificationSyncFailedNoRepo says "That authorization can't read or write any repository. Check that a repository was selected and granted Read and write access."
+// in the language the app shows under cx.
+func NotificationSyncFailedNoRepo(cx *core.Scope) string {
+	return textFor(cx, textNotificationSyncFailedNoRepo)
+}
+
+// NotificationSyncFailedNoRepo is the package's NotificationSyncFailedNoRepo in the language of msgs.
+func (msgs Messages) NotificationSyncFailedNoRepo() string {
+	return msgs.text(textNotificationSyncFailedNoRepo)
+}
+
 // NotificationSyncFailedInvalidAuth says "The authorization is invalid or expired. Create a new one and try again."
 // in the language the app shows under cx.
 func NotificationSyncFailedInvalidAuth(cx *core.Scope) string {
@@ -3195,7 +3232,7 @@ func SyncStepPasteAuth(cx *core.Scope) string { return textFor(cx, textSyncStepP
 // SyncStepPasteAuth is the package's SyncStepPasteAuth in the language of msgs.
 func (msgs Messages) SyncStepPasteAuth() string { return msgs.text(textSyncStepPasteAuth) }
 
-// SyncAuthorizeGuideDetail says "Enter the repository above (owner/repo). On the GitHub page, choose “Only select repositories”, select that repository, keep Contents at Read and write, then generate and copy the token."
+// SyncAuthorizeGuideDetail says "On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the token. Do not choose All repositories."
 // in the language the app shows under cx.
 func SyncAuthorizeGuideDetail(cx *core.Scope) string {
 	return textFor(cx, textSyncAuthorizeGuideDetail)
@@ -3226,17 +3263,6 @@ func SyncTokenPlaceholder(cx *core.Scope) string { return textFor(cx, textSyncTo
 
 // SyncTokenPlaceholder is the package's SyncTokenPlaceholder in the language of msgs.
 func (msgs Messages) SyncTokenPlaceholder() string { return msgs.text(textSyncTokenPlaceholder) }
-
-// SyncRepoInputPlaceholder says "Repository, e.g. owner/repo"
-// in the language the app shows under cx.
-func SyncRepoInputPlaceholder(cx *core.Scope) string {
-	return textFor(cx, textSyncRepoInputPlaceholder)
-}
-
-// SyncRepoInputPlaceholder is the package's SyncRepoInputPlaceholder in the language of msgs.
-func (msgs Messages) SyncRepoInputPlaceholder() string {
-	return msgs.text(textSyncRepoInputPlaceholder)
-}
 
 // SyncConnecting says "Connecting…"
 // in the language the app shows under cx.

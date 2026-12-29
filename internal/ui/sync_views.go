@@ -306,11 +306,11 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 		return nil
 	}
 
-	statusText := func() string {
+	statusDetail := func() string {
 		if st.syncing.Get() {
 			return locales.SyncStatusSyncing(cx)
 		}
-		return locales.SyncStatusConnected(cx, st.user.Get())
+		return st.statusMsg.Get()
 	}
 
 	connectExpanded := core.View{
@@ -326,14 +326,6 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 						TextFunc: func() string { return locales.SyncCreateRepoButton(cx) },
 						Variant:  ui.ButtonOutline,
 						OnPress:  st.openNewRepoPage,
-					},
-					ui.Field{
-						TestID:          "settings-sync-repo-input",
-						Value:           st.authRepoDraft.Get,
-						Disabled:        st.connecting.Get,
-						PlaceholderFunc: func() string { return locales.SyncRepoInputPlaceholder(cx) },
-						Style:           core.Style{Padding: core.Symmetric(spaceXS, spaceSM)},
-						OnChange:        st.authRepoDraft.Set,
 					},
 				},
 			},
@@ -383,7 +375,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 								TestID:        "settings-sync-submit",
 								TextFunc:      func() string { return locales.SyncConnectButton(cx) },
 								Variant:       ui.ButtonPrimary,
-								Disabled:      func() bool { return strings.TrimSpace(st.authDraft.Get()) == "" || !st.repoDraftValid() },
+								Disabled:      func() bool { return strings.TrimSpace(st.authDraft.Get()) == "" },
 								Busy:          st.connecting.Get,
 								BusyLabelFunc: func() string { return locales.SyncConnecting(cx) },
 								OnPress:       st.connect,
@@ -399,25 +391,14 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 		Children: []core.Node{
 			ui.FormRow{
 				TitleFunc:  func() string { return locales.SyncStatusLabel(cx) },
-				DetailFunc: statusText,
+				DetailFunc: statusDetail,
 				TestID:     "settings-sync-status-row",
-				Control: core.View{
-					Style: core.Style{Direction: core.Row, Gap: spaceXS},
-					Children: []core.Node{
-						ui.Button{
-							TestID:   "settings-sync-now",
-							TextFunc: func() string { return locales.SyncNowButton(cx) },
-							Variant:  ui.ButtonOutline,
-							Disabled: st.syncing.Get,
-							OnPress:  st.syncNow,
-						},
-						ui.Button{
-							TestID:   "settings-sync-disconnect",
-							TextFunc: func() string { return locales.SyncDisconnectButton(cx) },
-							Variant:  ui.ButtonGhost,
-							OnPress:  st.disconnect,
-						},
-					},
+				Control: ui.Button{
+					TestID:   "settings-sync-now",
+					TextFunc: func() string { return locales.SyncNowButton(cx) },
+					Variant:  ui.ButtonOutline,
+					Disabled: st.syncing.Get,
+					OnPress:  st.syncNow,
 				},
 			},
 			ui.FormRow{
@@ -571,19 +552,15 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 					}
 				},
 			},
-			core.Show{
-				When: func() bool { return st.errorMsg.Get() == "" && st.statusMsg.Get() != "" },
-				Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						Style: core.Style{Padding: core.Symmetric(spaceXS, spaceMD)},
-						Children: []core.Node{
-							core.Text{
-								TestID:      "settings-sync-message",
-								ContentFunc: st.statusMsg.Get,
-								Style:       typeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
-							},
-						},
-					}
+
+			ui.FormRow{
+				TitleFunc: func() string { return locales.SyncDisableTitle(cx) },
+				TestID:    "settings-sync-disable-row",
+				Control: ui.Button{
+					TestID:   "settings-sync-disconnect",
+					TextFunc: func() string { return locales.SyncDisableButton(cx) },
+					Variant:  ui.ButtonDanger,
+					OnPress:  st.disconnect,
 				},
 			},
 		},
