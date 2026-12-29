@@ -463,153 +463,60 @@ func (s *Syncer) fetchUser(ctx context.Context, tok string) (string, error) {
 	return user.Login, nil
 }
 
-// ValidateAuthorization verifies that token grants Contents read access to
-// exactly one repository (the user-selected Sync Repository) and returns its
-// metadata. GitHub's /user/repos endpoint lists all repositories the user can
-// see (metadata:read applies account-wide), so each candidate is probed through
-// the Contents-scoped branches endpoint to find the repositories the token was
-// actually granted. It never stores the token or mutates Syncer state.
-func (s *Syncer) ValidateAuthorization(ctx context.Context, token string) (RepoInfo, error) {
+// ValidateAuthorization verifies that token can read and write the selected
+// Sync Repository and returns its metadata. It never stores the token or
+// mutates Syncer state.
+func (s *Syncer) ValidateAuthorization(ctx context.Context, token, repoFullName string) (RepoInfo, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
 		return RepoInfo{}, ErrNotAuthenticated
 	}
-	repos, err := s.listVisibleRepos(ctx, token)
+	owner, name, ok := splitRepoFullName(repoFullName)
+	if !ok {
+		return RepoInfo{}, fmt.Errorf("github sync: invalid repository %q", strings.TrimSpace(repoFullName))
+	}
+	status, raw, err := s.apiRequest(ctx, http.MethodGet, s.repoBasePath(owner, name), token, nil)
 	if err != nil {
+		return RepoInfo{}, fmt.Errorf("github sync: check repo: %w", err)
+	}
+	if status == http.StatusForbidden || status == http.StatusNotFound {
+		return RepoInfo{}, fmt.Errorf("github sync: repository not accessible: HTTP %d", status)
+	}
+	if status != http.StatusOK {
+		return RepoInfo{}, fmt.Errorf("github sync: check repo HTTP %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+	var repo RepoInfo
+	if err := json.Unmarshal(raw, &repo); err != nil {
+		return RepoInfo{}, fmt.Errorf("github sync: parse repo: %w", err)
+	}
+	if strings.TrimSpace(repo.FullName) == "" {
+		repo.FullName = owner + "/" + name
+	}
+	if strings.TrimSpace(repo.Name) == "" {
+		repo.Name = name
+	}
+	if err := s.verifyContentsWrite(ctx, token, repo); err != nil {
 		return RepoInfo{}, err
 	}
-	if len(repos) == 0 {
-		return RepoInfo{}, clip.ErrSyncNoRepo
-	}
-
-	probeCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	type probeResult struct {
-		repo       RepoInfo
-		accessible bool
-		err        error
-	}
-	jobs := make(chan RepoInfo)
-	results := make(chan probeResult)
-	workers := min(4, len(repos))
-	var wg sync.WaitGroup
-	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for repo := range jobs {
-				if probeCtx.Err() != nil {
-					return
-				}
-				ok, probeErr := s.probeRepoWriteAccess(probeCtx, token, repo)
-				select {
-				case results <- probeResult{repo: repo, accessible: ok, err: probeErr}:
-				case <-probeCtx.Done():
-					return
-				}
-				if probeCtx.Err() != nil {
-					return
-				}
-			}
-		}()
-	}
-	go func() {
-		wg.Wait()
-		close(results)
-	}()
-	go func() {
-		defer close(jobs)
-		for _, repo := range repos {
-			select {
-			case jobs <- repo:
-			case <-probeCtx.Done():
-				return
-			}
-		}
-	}()
-
-	var accessible []RepoInfo
-	var firstErr error
-	for res := range results {
-		if res.err != nil {
-			if firstErr == nil && !errors.Is(res.err, context.Canceled) {
-				firstErr = res.err
-				cancel()
-			}
-			continue
-		}
-		if res.accessible {
-			accessible = append(accessible, res.repo)
-			if len(accessible) >= 2 {
-				cancel()
-			}
-		}
-	}
-	if firstErr != nil {
-		return RepoInfo{}, firstErr
-	}
-	switch len(accessible) {
-	case 0:
-		return RepoInfo{}, clip.ErrSyncNoRepo
-	case 1:
-		return accessible[0], nil
-	default:
-		return RepoInfo{}, clip.ErrSyncMultiRepo
-	}
-}
-func (s *Syncer) listVisibleRepos(ctx context.Context, token string) ([]RepoInfo, error) {
-	var all []RepoInfo
-	for page := 1; page <= 100; page++ {
-		path := fmt.Sprintf("/user/repos?per_page=100&affiliation=owner,collaborator,organization_member&page=%d", page)
-		status, raw, err := s.apiRequest(ctx, http.MethodGet, path, token, nil)
-		if err != nil {
-			return nil, fmt.Errorf("github sync: list visible repos: %w", err)
-		}
-		if status == http.StatusUnauthorized {
-			return nil, fmt.Errorf("%w: HTTP %d: %s", ErrUnauthorized, status, strings.TrimSpace(string(raw)))
-		}
-		if status != http.StatusOK {
-			return nil, fmt.Errorf("github sync: list visible repos HTTP %d: %s", status, strings.TrimSpace(string(raw)))
-		}
-		var repos []RepoInfo
-		if err := json.Unmarshal(raw, &repos); err != nil {
-			return nil, fmt.Errorf("github sync: parse visible repos: %w", err)
-		}
-		all = append(all, repos...)
-		if len(repos) < 100 {
-			break
-		}
-	}
-	return all, nil
+	return repo, nil
 }
 
-func (s *Syncer) probeRepoWriteAccess(ctx context.Context, token string, repo RepoInfo) (bool, error) {
+func (s *Syncer) verifyContentsWrite(ctx context.Context, token string, repo RepoInfo) error {
 	owner, name, ok := splitRepoFullName(repo.FullName)
-	if !ok || repo.Name == "" {
-		return false, nil
+	if !ok {
+		return fmt.Errorf("github sync: invalid repository %q", repo.FullName)
 	}
-	status, _, err := s.apiRequest(ctx, http.MethodPost, s.repoBasePath(owner, name)+"/git/blobs", token, map[string]any{
+	status, raw, err := s.apiRequest(ctx, http.MethodPost, s.repoBasePath(owner, name)+"/git/blobs", token, map[string]any{
 		"content":  base64.StdEncoding.EncodeToString([]byte("gopaste-sync-permission-check")),
 		"encoding": "base64",
 	})
 	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return false, err
-		}
-		if errors.Is(err, ErrUnauthorized) {
-			return false, err
-		}
-		var rlErr *RateLimitError
-		if errors.As(err, &rlErr) {
-			return false, err
-		}
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			return false, err
-		}
+		return fmt.Errorf("github sync: verify write access: %w", err)
 	}
-	return status == http.StatusCreated || status == http.StatusOK, nil
+	if status == http.StatusCreated || status == http.StatusOK {
+		return nil
+	}
+	return fmt.Errorf("github sync: repository write check HTTP %d: %s", status, strings.TrimSpace(string(raw)))
 }
 
 type gitTreeEntry struct {

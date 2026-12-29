@@ -277,9 +277,7 @@ const (
 	textNotificationSyncConnectedTitle
 	textNotificationSyncFailedTitle
 	textNotificationSyncFailedBody
-	textNotificationSyncFailedMultiRepo
 	textNotificationSyncFailedInvalidAuth
-	textNotificationSyncFailedNoRepo
 	textNotificationSyncFailedAccess
 	textNotificationSyncAuthExpiredTitle
 	textNotificationSyncAuthExpiredBody
@@ -292,6 +290,7 @@ const (
 	textSyncCreateRepoButton
 	textSyncAuthorizeButton
 	textSyncTokenPlaceholder
+	textSyncRepoInputPlaceholder
 	textSyncConnecting
 	textSyncRepoPrivateChip
 	textSyncRepoPublicChip
@@ -471,9 +470,7 @@ var keyOfText = [numTexts]string{
 	"notificationSyncConnectedTitle",
 	"notificationSyncFailedTitle",
 	"notificationSyncFailedBody",
-	"notificationSyncFailedMultiRepo",
 	"notificationSyncFailedInvalidAuth",
-	"notificationSyncFailedNoRepo",
 	"notificationSyncFailedAccess",
 	"notificationSyncAuthExpiredTitle",
 	"notificationSyncAuthExpiredBody",
@@ -486,6 +483,7 @@ var keyOfText = [numTexts]string{
 	"syncCreateRepoButton",
 	"syncAuthorizeButton",
 	"syncTokenPlaceholder",
+	"syncRepoInputPlaceholder",
 	"syncConnecting",
 	"syncRepoPrivateChip",
 	"syncRepoPublicChip",
@@ -663,9 +661,7 @@ Open Settings
 GitHub connected
 GitHub connection failed
 Couldn't connect to GitHub. Check your network and try again.
-That authorization can access multiple repositories. Create a new authorization limited to one repository and try again.
 The authorization is invalid or expired. Create a new one and try again.
-That authorization can't read or write any repository. Check that a repository was selected and granted Read and write access.
 Couldn't access that repository. Make sure it was selected and allowed read/write access.
 GitHub authorization expired
 Reconnect GitHub Sync in Settings.
@@ -674,10 +670,11 @@ Connect GitHub to sync across devices
 Create repository
 Authorize repository
 Paste token
-On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the authorization. Do not choose All repositories.
+Enter the repository above (owner/repo). On the GitHub page, choose “Only select repositories”, select that repository, keep Contents at Read and write, then generate and copy the token.
 Create private repository on GitHub
 Choose repository & authorize
 Paste token
+Repository, e.g. owner/repo
 Connecting…
 Private
 Public
@@ -855,9 +852,7 @@ GitHub 同步
 GitHub 已连接
 GitHub 连接失败
 无法连接到 GitHub，请检查网络后重试。
-这个授权可以访问多个仓库，请重新创建一个仅限单个仓库的授权后重试。
 授权无效或已过期，请重新创建授权后重试。
-这个授权无法读写任何仓库，请确认创建时已选择仓库并允许读写权限。
 无法访问该仓库，请确认授权时已选中它并允许读写。
 GitHub 授权已失效
 请重新连接 GitHub 同步。
@@ -866,10 +861,11 @@ GitHub 授权已失效
 创建仓库
 授权仓库
 粘贴令牌
-在打开的页面中选择「Only select repositories」，勾选要同步的仓库，权限保持 Contents 为 Read and write，生成并复制授权。请勿选择 All repositories。
+先在上方填写要同步的仓库地址（owner/repo）。在打开的页面中选择「Only select repositories」，勾选该仓库，权限保持 Contents 为 Read and write，生成并复制令牌。
 在 GitHub 创建私有仓库
 在 GitHub 选择仓库并授权
 粘贴令牌
+仓库地址，如 owner/repo
 正在连接…
 私有
 公开
@@ -3120,17 +3116,6 @@ func (msgs Messages) NotificationSyncFailedBody() string {
 	return msgs.text(textNotificationSyncFailedBody)
 }
 
-// NotificationSyncFailedMultiRepo says "That authorization can access multiple repositories. Create a new authorization limited to one repository and try again."
-// in the language the app shows under cx.
-func NotificationSyncFailedMultiRepo(cx *core.Scope) string {
-	return textFor(cx, textNotificationSyncFailedMultiRepo)
-}
-
-// NotificationSyncFailedMultiRepo is the package's NotificationSyncFailedMultiRepo in the language of msgs.
-func (msgs Messages) NotificationSyncFailedMultiRepo() string {
-	return msgs.text(textNotificationSyncFailedMultiRepo)
-}
-
 // NotificationSyncFailedInvalidAuth says "The authorization is invalid or expired. Create a new one and try again."
 // in the language the app shows under cx.
 func NotificationSyncFailedInvalidAuth(cx *core.Scope) string {
@@ -3140,17 +3125,6 @@ func NotificationSyncFailedInvalidAuth(cx *core.Scope) string {
 // NotificationSyncFailedInvalidAuth is the package's NotificationSyncFailedInvalidAuth in the language of msgs.
 func (msgs Messages) NotificationSyncFailedInvalidAuth() string {
 	return msgs.text(textNotificationSyncFailedInvalidAuth)
-}
-
-// NotificationSyncFailedNoRepo says "That authorization can't read or write any repository. Check that a repository was selected and granted Read and write access."
-// in the language the app shows under cx.
-func NotificationSyncFailedNoRepo(cx *core.Scope) string {
-	return textFor(cx, textNotificationSyncFailedNoRepo)
-}
-
-// NotificationSyncFailedNoRepo is the package's NotificationSyncFailedNoRepo in the language of msgs.
-func (msgs Messages) NotificationSyncFailedNoRepo() string {
-	return msgs.text(textNotificationSyncFailedNoRepo)
 }
 
 // NotificationSyncFailedAccess says "Couldn't access that repository. Make sure it was selected and allowed read/write access."
@@ -3221,7 +3195,7 @@ func SyncStepPasteAuth(cx *core.Scope) string { return textFor(cx, textSyncStepP
 // SyncStepPasteAuth is the package's SyncStepPasteAuth in the language of msgs.
 func (msgs Messages) SyncStepPasteAuth() string { return msgs.text(textSyncStepPasteAuth) }
 
-// SyncAuthorizeGuideDetail says "On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the authorization. Do not choose All repositories."
+// SyncAuthorizeGuideDetail says "Enter the repository above (owner/repo). On the GitHub page, choose “Only select repositories”, select that repository, keep Contents at Read and write, then generate and copy the token."
 // in the language the app shows under cx.
 func SyncAuthorizeGuideDetail(cx *core.Scope) string {
 	return textFor(cx, textSyncAuthorizeGuideDetail)
@@ -3252,6 +3226,17 @@ func SyncTokenPlaceholder(cx *core.Scope) string { return textFor(cx, textSyncTo
 
 // SyncTokenPlaceholder is the package's SyncTokenPlaceholder in the language of msgs.
 func (msgs Messages) SyncTokenPlaceholder() string { return msgs.text(textSyncTokenPlaceholder) }
+
+// SyncRepoInputPlaceholder says "Repository, e.g. owner/repo"
+// in the language the app shows under cx.
+func SyncRepoInputPlaceholder(cx *core.Scope) string {
+	return textFor(cx, textSyncRepoInputPlaceholder)
+}
+
+// SyncRepoInputPlaceholder is the package's SyncRepoInputPlaceholder in the language of msgs.
+func (msgs Messages) SyncRepoInputPlaceholder() string {
+	return msgs.text(textSyncRepoInputPlaceholder)
+}
 
 // SyncConnecting says "Connecting…"
 // in the language the app shows under cx.

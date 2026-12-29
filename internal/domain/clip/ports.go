@@ -212,7 +212,7 @@ type SyncClient interface {
 	SetEncryptionEnabled(enabled bool)
 	ResetSession()
 	AuthenticatedUser(ctx context.Context) (string, error)
-	ValidateAuthorization(ctx context.Context, token string) (SyncRepoInfo, error)
+	ValidateAuthorization(ctx context.Context, token, repoFullName string) (SyncRepoInfo, error)
 }
 
 // SnapshotSyncer is an optional Syncer extension that transfers deletion

@@ -57,7 +57,7 @@ _Avoid_: 备份包、提交历史、云端副本
 _Avoid_: 同步目录、云仓库、备份仓库
 
 **GitHub Authorization**:
-用户授予 GoPaste 访问其单个 **Sync Repository** 的凭据，仅限该仓库的内容读写，保存在操作系统钥匙串中并由用户随时撤销。
+用户授予 GoPaste 使用的 GitHub 凭据；GoPaste 只读写用户指定的单个 **Sync Repository**，该凭据保存在操作系统钥匙串中并由用户随时撤销。
 _Avoid_: token、PAT、密钥
 
 **System Notification**:

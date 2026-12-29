@@ -185,9 +185,7 @@ notificationSyncConnectedTitle: GitHub connected
 notificationSyncConnectedBody: "Clipboard sync started for {repo}."
 notificationSyncFailedTitle: GitHub connection failed
 notificationSyncFailedBody: Couldn't connect to GitHub. Check your network and try again.
-notificationSyncFailedMultiRepo: That authorization can access multiple repositories. Create a new authorization limited to one repository and try again.
 notificationSyncFailedInvalidAuth: The authorization is invalid or expired. Create a new one and try again.
-notificationSyncFailedNoRepo: That authorization can't read or write any repository. Check that a repository was selected and granted Read and write access.
 notificationSyncFailedAccess: Couldn't access that repository. Make sure it was selected and allowed read/write access.
 notificationSyncAuthExpiredTitle: GitHub authorization expired
 notificationSyncAuthExpiredBody: Reconnect GitHub Sync in Settings.
@@ -196,10 +194,11 @@ syncDisconnectedDetail: Connect GitHub to sync across devices
 syncStepCreateRepo: Create repository
 syncStepAuthorizeRepo: Authorize repository
 syncStepPasteAuth: Paste token
-syncAuthorizeGuideDetail: "On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the authorization. Do not choose All repositories."
+syncAuthorizeGuideDetail: "Enter the repository above (owner/repo). On the GitHub page, choose “Only select repositories”, select that repository, keep Contents at Read and write, then generate and copy the token."
 syncCreateRepoButton: Create private repository on GitHub
 syncAuthorizeButton: Choose repository & authorize
 syncTokenPlaceholder: Paste token
+syncRepoInputPlaceholder: "Repository, e.g. owner/repo"
 syncConnecting: Connecting…
 syncRepoPrivateChip: Private
 syncRepoPublicChip: Public

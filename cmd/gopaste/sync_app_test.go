@@ -383,13 +383,19 @@ func TestSyncPATConnectSuccessDisconnectAndExpandedUI(t *testing.T) {
 	if win.Exists("id:settings-sync-row") {
 		t.Fatal("expected first screen row replaced by the setup screen")
 	}
-	for _, id := range []string{"settings-sync-step-1", "settings-sync-step-2", "settings-sync-step-3"} {
+	for _, id := range []string{"settings-sync-step-1", "settings-sync-step-2", "settings-sync-step-3", "settings-sync-repo-input"} {
 		if !win.Exists("id:" + id) {
 			t.Fatalf("expected %s in setup screen", id)
 		}
 	}
 	if !win.Find("id:settings-sync-submit").Props.Disabled {
-		t.Fatal("expected Connect button disabled while token field is empty")
+		t.Fatal("expected Connect button disabled while repository and token are empty")
+	}
+
+	replaceField(win, "id:settings-sync-repo-input", "alice/gopaste-sync")
+	app.Settle()
+	if !win.Find("id:settings-sync-submit").Props.Disabled {
+		t.Fatal("expected Connect button disabled while token is still empty")
 	}
 
 	win.Press("id:settings-sync-new-repo")
@@ -404,7 +410,8 @@ func TestSyncPATConnectSuccessDisconnectAndExpandedUI(t *testing.T) {
 	}
 	if !strings.Contains(openedURLs[1], "https://github.com/settings/personal-access-tokens/new?") ||
 		!strings.Contains(openedURLs[1], "contents=write") ||
-		!strings.Contains(openedURLs[1], "expires_in=none") {
+		!strings.Contains(openedURLs[1], "expires_in=none") ||
+		!strings.Contains(openedURLs[1], "target_name=alice") {
 		t.Fatalf("authorization URL = %q", openedURLs[1])
 	}
 
@@ -471,7 +478,7 @@ func TestSyncPATConnectSuccessDisconnectAndExpandedUI(t *testing.T) {
 func TestSyncConnectValidationFailureAndCancel(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
-	t.Run("multi-repo authorization rejected with notification", func(t *testing.T) {
+	t.Run("multi-repo token still connects to selected repository", func(t *testing.T) {
 		gh := newTestGitHubServer(t, "alice", "gopaste-sync")
 		gh.multiRepo = true
 		dataDir := t.TempDir()
@@ -479,25 +486,41 @@ func TestSyncConnectValidationFailureAndCancel(t *testing.T) {
 		win := openSettingsFromTray(t, app)
 		win.Press("id:settings-sync-connect")
 		app.Settle()
-		replaceField(win, "id:settings-sync-auth", "github_pat_too_broad")
+		replaceField(win, "id:settings-sync-repo-input", "alice/gopaste-sync")
+		replaceField(win, "id:settings-sync-auth", "github_pat_multi_ok")
+		win.Press("id:settings-sync-submit")
+		waitForCondition(t, app, 3*time.Second, func() bool {
+			return win.Exists("id:settings-sync-disconnect")
+		}, "connect with multi-repo token")
+	})
+
+	t.Run("inaccessible repository rejected with notification", func(t *testing.T) {
+		gh := newTestGitHubServer(t, "alice", "gopaste-sync")
+		dataDir := t.TempDir()
+		app := nsgotest.StartApp(t, makeSyncTestApp(dataDir, gh, nil), desktopEnv(core.OSWindows))
+		win := openSettingsFromTray(t, app)
+		win.Press("id:settings-sync-connect")
+		app.Settle()
+		replaceField(win, "id:settings-sync-repo-input", "alice/missing-repo")
+		replaceField(win, "id:settings-sync-auth", "github_pat_wrong_repo")
 		win.Press("id:settings-sync-submit")
 		waitForCondition(t, app, 3*time.Second, func() bool {
 			return len(app.Notifications) > 0
 		}, "connect failure notification")
 		if win.Exists("id:settings-sync-disconnect") {
-			t.Fatal("expected multi-repo authorization NOT to connect")
+			t.Fatal("expected inaccessible repository NOT to connect")
 		}
 		if !win.Exists("id:settings-sync-auth") {
 			t.Fatal("expected expanded panel kept open for retry")
 		}
 		found := false
 		for _, n := range app.Notifications {
-			if strings.Contains(n.Title, "GitHub connection failed") && strings.Contains(n.Body, "multiple repositories") {
+			if strings.Contains(n.Title, "GitHub connection failed") && strings.Contains(n.Body, "repository") {
 				found = true
 			}
 		}
 		if !found {
-			t.Fatalf("expected friendly multi-repo notification, got %+v", app.Notifications)
+			t.Fatalf("expected friendly repository notification, got %+v", app.Notifications)
 		}
 		if _, ok := secretValue(app, github.SecretTokenKey); ok {
 			t.Fatal("expected rejected authorization not stored in Secrets")
@@ -512,6 +535,7 @@ func TestSyncConnectValidationFailureAndCancel(t *testing.T) {
 		win := openSettingsFromTray(t, app)
 		win.Press("id:settings-sync-connect")
 		app.Settle()
+		replaceField(win, "id:settings-sync-repo-input", "alice/gopaste-sync")
 		replaceField(win, "id:settings-sync-auth", "github_pat_public_repo")
 		win.Press("id:settings-sync-submit")
 		waitForCondition(t, app, 3*time.Second, func() bool {
@@ -1190,6 +1214,7 @@ func TestSyncConnectButtonBusyStateBlocksRepeatedPress(t *testing.T) {
 	win := openSettingsFromTray(t, app)
 	win.Press("id:settings-sync-connect")
 	app.Settle()
+	replaceField(win, "id:settings-sync-repo-input", "alice/gopaste-sync")
 	replaceField(win, "id:settings-sync-auth", "github_pat_busy")
 	win.Press("id:settings-sync-submit")
 	waitForCondition(t, app, 2*time.Second, func() bool {

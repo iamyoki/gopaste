@@ -425,80 +425,45 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func TestSyncerValidateAuthorizationSingleMultiAndNoRepo(t *testing.T) {
+func TestSyncerValidateAuthorizationSelectedRepo(t *testing.T) {
 	fg := newFakeGitHub(t, "alice", "gopaste-sync")
 	fg.repoExists = true
 	fg.repoPrivate = true
 	s := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: fg.server.URL})
 
-	repo, err := s.ValidateAuthorization(context.Background(), "gho_tok")
+	repo, err := s.ValidateAuthorization(context.Background(), "gho_tok", "alice/gopaste-sync")
 	if err != nil {
-		t.Fatalf("ValidateAuthorization single repo: %v", err)
+		t.Fatalf("ValidateAuthorization selected repo: %v", err)
 	}
 	if repo.FullName != "alice/gopaste-sync" || !repo.Private {
 		t.Fatalf("unexpected repo info: %+v", repo)
 	}
 
-	// GitHub's /user/repos can list many repositories the user owns even when a
-	// fine-grained token only reaches one; probing Contents access finds the
-	// single authorized repository.
-	regression := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case r.URL.Path == "/user/repos":
-			_ = json.NewEncoder(w).Encode([]map[string]any{
-				{"name": "a", "full_name": "alice/a", "private": true},
-				{"name": "b", "full_name": "alice/b", "private": true},
-				{"name": "c", "full_name": "alice/c", "private": true},
-			})
-		case r.Method == http.MethodPost && r.URL.Path == "/repos/alice/b/git/blobs":
-			w.WriteHeader(http.StatusCreated)
-			_ = json.NewEncoder(w).Encode(map[string]any{"sha": "blob-check"})
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer regression.Close()
-	rs := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: regression.URL})
-	got, err := rs.ValidateAuthorization(context.Background(), "github_pat_single")
-	if err != nil {
-		t.Fatalf("ValidateAuthorization metadata-visible repos: %v", err)
+	if _, err := s.ValidateAuthorization(context.Background(), "gho_tok", "alice/missing"); err == nil {
+		t.Fatal("expected error for inaccessible repository")
 	}
-	if got.FullName != "alice/b" {
-		t.Fatalf("ValidateAuthorization picked %q, want alice/b", got.FullName)
+	if _, err := s.ValidateAuthorization(context.Background(), "gho_tok", "bad-repo"); err == nil {
+		t.Fatal("expected error for malformed repository")
 	}
 
-	// Two repositories actually reachable by the token are rejected.
-	multiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// A token without Contents: write fails validation even if the repo is readable.
+	readOnlySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case r.URL.Path == "/user/repos":
-			_ = json.NewEncoder(w).Encode([]map[string]any{
-				{"name": "a", "full_name": "alice/a", "private": true},
-				{"name": "b", "full_name": "alice/b", "private": true},
-			})
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/git/blobs"):
-			w.WriteHeader(http.StatusCreated)
-			_ = json.NewEncoder(w).Encode(map[string]any{"sha": "blob-check"})
-		default:
-			w.WriteHeader(http.StatusNotFound)
+		if r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"message": "Resource not accessible by personal access token"})
+			return
 		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"name":      "gopaste-sync",
+			"full_name": "alice/gopaste-sync",
+			"private":   true,
+		})
 	}))
-	defer multiSrv.Close()
-	ms := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: multiSrv.URL})
-	if _, err := ms.ValidateAuthorization(context.Background(), "gho_tok"); !errors.Is(err, clip.ErrSyncMultiRepo) {
-		t.Fatalf("multi-repo err = %v, want ErrSyncMultiRepo", err)
-	}
-
-	// Empty authorization is rejected.
-	emptySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode([]map[string]any{})
-	}))
-	defer emptySrv.Close()
-	es := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: emptySrv.URL})
-	if _, err := es.ValidateAuthorization(context.Background(), "gho_tok"); !errors.Is(err, clip.ErrSyncNoRepo) {
-		t.Fatalf("no-repo err = %v, want ErrSyncNoRepo", err)
+	defer readOnlySrv.Close()
+	ro := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: readOnlySrv.URL})
+	if _, err := ro.ValidateAuthorization(context.Background(), "gho_tok", "alice/gopaste-sync"); err == nil {
+		t.Fatal("expected write check failure for read-only authorization")
 	}
 }
 func TestSyncerEncryptedAndPlaintextRoundTrip(t *testing.T) {

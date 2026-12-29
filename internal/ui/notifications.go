@@ -188,10 +188,6 @@ func syncConnectFailureNotification(cx *core.Scope, err error) core.Notification
 func syncConnectFailureBody(cx *core.Scope, err error) string {
 	var urlErr *url.Error
 	switch {
-	case errors.Is(err, clip.ErrSyncMultiRepo):
-		return locales.NotificationSyncFailedMultiRepo(cx)
-	case errors.Is(err, clip.ErrSyncNoRepo):
-		return locales.NotificationSyncFailedNoRepo(cx)
 	case errors.Is(err, clip.ErrSyncUnauthorized):
 		return locales.NotificationSyncFailedInvalidAuth(cx)
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled), errors.As(err, &urlErr):

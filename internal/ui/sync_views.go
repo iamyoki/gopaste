@@ -327,6 +327,14 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 						Variant:  ui.ButtonOutline,
 						OnPress:  st.openNewRepoPage,
 					},
+					ui.Field{
+						TestID:          "settings-sync-repo-input",
+						Value:           st.authRepoDraft.Get,
+						Disabled:        st.connecting.Get,
+						PlaceholderFunc: func() string { return locales.SyncRepoInputPlaceholder(cx) },
+						Style:           core.Style{Padding: core.Symmetric(spaceXS, spaceSM)},
+						OnChange:        st.authRepoDraft.Set,
+					},
 				},
 			},
 			core.View{
@@ -375,7 +383,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 								TestID:        "settings-sync-submit",
 								TextFunc:      func() string { return locales.SyncConnectButton(cx) },
 								Variant:       ui.ButtonPrimary,
-								Disabled:      func() bool { return strings.TrimSpace(st.authDraft.Get()) == "" },
+								Disabled:      func() bool { return strings.TrimSpace(st.authDraft.Get()) == "" || !st.repoDraftValid() },
 								Busy:          st.connecting.Get,
 								BusyLabelFunc: func() string { return locales.SyncConnecting(cx) },
 								OnPress:       st.connect,
