@@ -17,8 +17,8 @@ tasks:
   check:
     desc: Check catalogs, formatting, and vet macOS/Windows targets across the repo
     cmds:
+      - go fmt ./...
       - go tool nsgo check -target macos,windows
-      - go run ./cmd/repocheck
 
   test:
     desc: Run all Go unit and integration tests

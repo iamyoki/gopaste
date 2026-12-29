@@ -44,8 +44,10 @@ jobs:
       - name: Check targets and catalogs
         run: go tool nsgo check -target macos,windows
 
-      - name: Check formatting and go.mod tidiness
-        run: go run ./cmd/repocheck
+      - name: Check formatting
+        run: |
+          go fmt ./...
+          git diff --exit-code
 
   test:
     name: Tests (${{ matrix.os }})

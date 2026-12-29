@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- Added `cmd/repocheck` to enforce `gofmt` and `go mod tidy -diff` in `task check` and CI (`test-and-release.yml`), and formatted the existing Go files that were not gofmt-clean.
+- Added `go fmt ./...` to `task check` and a formatting check to CI, and formatted the existing Go files that were not gofmt-clean.
 
 ## [0.5.0] - 2026-12-29
 
