@@ -608,7 +608,6 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 										},
 										Style: typeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 									},
-									a.footerSyncStatusNode(cx),
 									core.Spacer(),
 									hstack(core.Style{Gap: spaceSM},
 										a.footerSyncButtonNode(cx),

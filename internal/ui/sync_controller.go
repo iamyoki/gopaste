@@ -751,7 +751,7 @@ func (c *syncController) disconnect() {
 }
 
 func (c *syncController) setEncryptionEnabled(on bool) {
-	if c.syncer == nil {
+	if c.syncer == nil || c.syncing.GetUntracked() {
 		return
 	}
 	if on {

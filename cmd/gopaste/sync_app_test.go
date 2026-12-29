@@ -38,6 +38,7 @@ type testGitHubServer struct {
 	uploadCalls    atomic.Int32
 	pushCalls      atomic.Int32
 	pullCalls      atomic.Int32
+	apiCalls       atomic.Int32
 	nextSyncStatus atomic.Int32
 	retryAfter     string
 	blobs          map[string][]byte
@@ -111,8 +112,6 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	repo := g.repo
 	retryAfter := g.retryAfter
 	unauthorized := g.unauthorized
-	g.mu.Unlock()
-	g.mu.Lock()
 	gate := g.connectGate
 	g.mu.Unlock()
 	if gate != nil && (r.URL.Path == "/user/repos" || strings.HasSuffix(r.URL.Path, "/git/blobs")) {
@@ -126,6 +125,7 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	repoPrefix := "/repos/" + g.user + "/" + repo
 
 	if r.URL.Path != "/user" && r.URL.Path != "/user/repos" {
+		g.apiCalls.Add(1)
 		if code := g.nextSyncStatus.Swap(0); code != 0 {
 			if retryAfter != "" {
 				w.Header().Set("Retry-After", retryAfter)
@@ -825,8 +825,8 @@ func TestFooterSyncButtonAndStatusStates(t *testing.T) {
 		}
 	})
 
-	// Connected state: button enabled, status shows Synced and Failed + info tooltip on error.
-	t.Run("connected and error tooltip", func(t *testing.T) {
+	// Connected state: sync icon button stays visible with no footer sync text.
+	t.Run("connected without footer status text", func(t *testing.T) {
 		app := nsgotest.StartApp(
 			t,
 			makeSyncTestApp(dataDir, gh, nil),
@@ -838,32 +838,28 @@ func TestFooterSyncButtonAndStatusStates(t *testing.T) {
 
 		waitForCondition(t, app, 3*time.Second, func() bool {
 			return !panel.Find("id:footer-sync-btn").Props.Disabled &&
-				panel.Exists("id:footer-sync-status") &&
-				strings.Contains(panel.Find("id:footer-sync-status").Text, "Synced")
-		}, "connected footer sync button enabled and Synced status")
+				!panel.Exists("id:footer-sync-status") &&
+				!panel.Exists("id:footer-sync-error-info")
+		}, "connected footer sync button enabled without text")
 
-		// Trigger a 429 rate-limited sync and verify Failed status + error info icon tooltip.
+		// Trigger a 429 rate-limited sync: the icon button remains and no footer text appears.
 		gh.mu.Lock()
 		gh.retryAfter = "7"
 		gh.mu.Unlock()
 		gh.nextSyncStatus.Store(http.StatusTooManyRequests)
-		panel.Press("id:footer-sync-btn")
-
+		before := gh.apiCalls.Load()
 		waitForCondition(t, app, 3*time.Second, func() bool {
-			return panel.Exists("id:footer-sync-status") &&
-				strings.Contains(panel.Find("id:footer-sync-status").Text, "Sync failed") &&
-				panel.Exists("id:footer-sync-error-info")
-		}, "Sync failed status and info icon")
-
-		// Hover info icon -> tooltip shows exact rate limit error message.
-		panel.Hover("id:footer-sync-error-info")
-		app.Advance(600 * time.Millisecond)
-		waitForCondition(t, app, 2*time.Second, func() bool {
-			return panel.Exists("text:Rate limit")
-		}, "tooltip displaying exact sync error")
+			if gh.apiCalls.Load() <= before {
+				panel.Press("id:footer-sync-btn")
+			}
+			return gh.apiCalls.Load() > before
+		}, "sync request completed")
+		app.Settle()
+		if panel.Exists("id:footer-sync-status") || panel.Exists("id:footer-sync-error-info") {
+			t.Fatal("expected no footer sync text or error icon")
+		}
 	})
 }
-
 func TestSyncRateLimitingAndManualBypass(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
@@ -879,7 +875,7 @@ func TestSyncRateLimitingAndManualBypass(t *testing.T) {
 	panel := app.Surface("id:main-panel")
 
 	waitForCondition(t, app, 3*time.Second, func() bool {
-		return !panel.Find("id:footer-sync-btn").Props.Disabled && panel.Exists("id:footer-sync-status")
+		return !panel.Find("id:footer-sync-btn").Props.Disabled && !panel.Exists("id:footer-sync-status")
 	}, "initial connect & pull complete")
 
 	// 1. Debounce (1s) coalesces rapid copies (each simulateCopy advances 300ms) into a single push.
@@ -930,9 +926,10 @@ func TestSyncRateLimitingAndManualBypass(t *testing.T) {
 	gh.mu.Unlock()
 	gh.nextSyncStatus.Store(http.StatusTooManyRequests)
 	app.Advance(2500 * time.Millisecond)
+	before429 := gh.apiCalls.Load()
 	panel.Press("id:footer-sync-btn")
 	waitForCondition(t, app, 3*time.Second, func() bool {
-		return panel.Exists("id:footer-sync-error-info")
+		return gh.apiCalls.Load() > before429
 	}, "429 rate limit error recorded")
 
 	pushesBefore := gh.pushCalls.Load()

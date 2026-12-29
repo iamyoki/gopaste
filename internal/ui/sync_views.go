@@ -131,10 +131,6 @@ func (a *App) scheduleSync() {
 	a.sync.scheduleAutoSync()
 }
 
-func (a *App) footerSyncStatusNode(cx *core.Scope) core.Node {
-	return footerSyncStatusView(cx, a.sync)
-}
-
 func (a *App) footerSyncButtonNode(cx *core.Scope) core.Node {
 	return footerSyncButtonView(cx, a.sync, a.onSync, a.SyncNow)
 }
@@ -145,67 +141,6 @@ func (a *App) uploadSourceFileNode(cx *core.Scope, c clip.Clip) core.Node {
 
 func (a *App) syncMetaRowNode(cx *core.Scope, c clip.Clip) core.Node {
 	return syncMetaRowView(cx, a.sync, c)
-}
-
-func footerSyncStatusView(cx *core.Scope, st *syncController) core.Node {
-	return core.Show{
-		When: func() bool {
-			if st == nil || !st.connected.Get() {
-				return false
-			}
-			return st.syncing.Get() || st.errorMsg.Get() != "" || st.hasSynced.Get()
-		},
-		Then: func(cx *core.Scope) core.Node {
-			return core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceMicro},
-				Children: []core.Node{
-					core.Text{
-						TestID: "footer-sync-status",
-						ContentFunc: func() string {
-							if st.syncing.Get() {
-								return locales.SyncFooterSyncing(cx)
-							}
-							if st.errorMsg.Get() != "" {
-								return locales.SyncFooterFailed(cx)
-							}
-							if st.hasSynced.Get() {
-								return locales.SyncFooterSynced(cx)
-							}
-							return ""
-						},
-						Style: typeCaption,
-						StyleFunc: func() core.Style {
-							if st.syncing.Get() {
-								return core.Style{Color: core.ColorAccent}
-							}
-							if st.errorMsg.Get() != "" {
-								return core.Style{Color: ui.ColorDown}
-							}
-							return core.Style{Color: core.ColorTextMuted}
-						},
-					},
-					core.Show{
-						When: func() bool { return !st.syncing.Get() && st.errorMsg.Get() != "" },
-						Then: func(cx *core.Scope) core.Node {
-							return ui.Tooltip{
-								Placement: core.PlaceTop,
-								TextFunc:  st.errorMsg.Get,
-								Trigger: core.View{
-									TestID:    "footer-sync-error-info",
-									Focusable: func() bool { return true },
-									LabelFunc: st.errorMsg.Get,
-									Style:     core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Color: ui.ColorDown},
-									Children: []core.Node{
-										core.Icon{SVG: lucide.Info(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}},
-									},
-								},
-							}
-						},
-					},
-				},
-			}
-		},
-	}
 }
 
 func footerSyncButtonView(cx *core.Scope, st *syncController, onSync, fallbackSync func()) core.Node {
@@ -454,6 +389,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 					TestID:    "settings-sync-encryption",
 					LabelFunc: func() string { return locales.SyncEncryptionLabel(cx) },
 					Checked:   st.encryptionOn.Get,
+					Disabled:  st.syncing.Get,
 					OnChange:  st.setEncryptionEnabled,
 				},
 			},
