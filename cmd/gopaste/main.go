@@ -3,9 +3,7 @@ package main
 
 import (
 	"context"
-	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
@@ -16,21 +14,6 @@ import (
 	"gopaste/internal/sync/github"
 	"gopaste/internal/ui"
 )
-
-// GitHubClientID is the embedded public GitHub OAuth App Client ID used for
-// Device Flow sign-in. It may be overridden at build time via:
-//
-//	-ldflags "-X main.GitHubClientID=..."
-//
-// or at runtime via the GOPASTE_GITHUB_CLIENT_ID environment variable.
-var GitHubClientID = "Ov23liNHS2tIkDceoQGn"
-
-func resolvedGitHubClientID() string {
-	if envID := strings.TrimSpace(os.Getenv("GOPASTE_GITHUB_CLIENT_ID")); envID != "" {
-		return envID
-	}
-	return strings.TrimSpace(GitHubClientID)
-}
 
 func main() {
 	nsgo.Run(func(cx *core.Scope) {
@@ -85,9 +68,7 @@ func appWithOptions(dataDir string, paster clip.Paster, ocr clip.OCR, focus clip
 
 		cb := ui.NewClipboard(cx)
 		secrets := ui.NewScopeSecrets(cx)
-		syncer := github.NewSyncerWithConfig(secrets, store, github.Config{
-			ClientID: resolvedGitHubClientID(),
-		})
+		syncer := github.NewSyncerWithConfig(secrets, store, github.Config{})
 		svc := clip.NewService(clip.ServiceOptions{
 			Store:     store,
 			Files:     platform.NewFileAccess(),

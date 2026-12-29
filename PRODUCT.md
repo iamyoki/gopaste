@@ -17,7 +17,7 @@ GoPaste is a minimalist, local-first desktop clipboard manager for macOS and Win
 
 ## Positioning
 
-- **Minimalist, local-first, privacy-restrained**: all **Clip History** stays in a local `bbolt` database while skipping **Sensitive Clips**; cloud sync (**Sync Snapshot**) is strictly optional, limited to the user's own private GitHub repository (OAuth Device Flow + optional passphrase encryption), and completely hidden from the UI while disconnected.
+- **Minimalist, local-first, privacy-restrained**: all **Clip History** stays in a local `bbolt` database while skipping **Sensitive Clips**; cloud sync (**Sync Snapshot**) is strictly optional, limited to one user-selected GitHub **Sync Repository** (single-repository GitHub Authorization + optional passphrase encryption), and completely hidden from the UI while disconnected.
 - **Keyboard-first, quiet residency**: starts hidden in the menu bar / system tray (Dock icon hidden on macOS), summoned on demand with fuzzy search, **Auto-Paste**, **Preview Panel**, and async offline OCR that stay out of the way of focus.
 - **Consistent cross-OS core with native capabilities**: shares unified core behavior across macOS and Windows while reusing OS-native OCR (Apple Vision / Windows OCR), source app icons, global hotkeys, window behavior, and Quick Look.
 
@@ -35,10 +35,10 @@ GoPaste is a minimalist, local-first desktop clipboard manager for macOS and Win
 - **Core surfaces**:
   - **Main Panel**: sidebar/detail layout with OS-extracted source app icons, fuzzy search, kind filters, scroll-edge fade, IME-friendly focus handling, 8-direction resize with persisted geometry, and one-click `Restore window`.
   - **Preview Panel**: image zoom, file drag-out, save copy, audio playback, system Quick Look, collapsible **OCR Text**, and opt-in cross-line **Live Text** selection.
-  - **Sync Snapshot** (optional): encrypted private GitHub repository snapshot sync with a `10 MiB` manual source-file upload limit.
+  - **Sync Snapshot** (optional): GitHub **Sync Repository** snapshot sync with a `10 MiB` manual source-file upload limit and optional passphrase encryption.
 - **Technical constraints**:
   - Stack: `Go 1.27.5` + `NSGo` (`cmd/gopaste/nsgo.yaml` is the version source of truth, `single_instance: strict`; `-target web` is unsupported because `bbolt` excludes `js/wasm`).
-  - macOS **Auto-Paste** requires Accessibility permission (`Privacy & Security → Accessibility`); when denied, GoPaste falls back to copy-only with a System Settings prompt.
+  - macOS **Apply** requires Accessibility permission (`Privacy & Security → Accessibility`); when missing, GoPaste falls back to copy-only and guides the user via a System Notification, a red dot on More, and Settings → System → Permissions.
   - Follow `GLOSSARY.md` canonical domain terms (**System Clipboard**, **Clip**, **Clip History**, **Clip Kind**, **Pinned Clip**, **Sensitive Clip**, **Auto-Paste**, **Preview Panel**, **Main Panel**, **Live Text**, **OCR Text**, **Sync Snapshot**).
 - **Runtime UI inspection & verification**:
   - Regression, layout, and state checks use `nsgotest` (`task test`). For live visual inspection of this native desktop app (no web DOM), use `task dev-automation` + `go tool nsgo mcp ./cmd/gopaste` rather than `browser_*` or `impeccable shot`.
@@ -56,7 +56,7 @@ GoPaste is a minimalist, local-first desktop clipboard manager for macOS and Win
 
 ## Evidence on Hand
 
-- Docs & configuration: `README.md`, `GLOSSARY.md`, `docs/adr/` (architecture, GitHub Device Flow & snapshot sync, native OCR & built-in preview panel, `cmd/gopaste` layout), `cmd/gopaste/nsgo.yaml`, `Taskfile.yml`.
+- Docs & configuration: `README.md`, `GLOSSARY.md`, `docs/adr/` (architecture, snapshot sync, single-repository GitHub authorization & notifications, native OCR & built-in preview panel, `cmd/gopaste` layout), `cmd/gopaste/nsgo.yaml`, `Taskfile.yml`.
 - Implementation & assets: `internal/ui/`, `internal/locales/`, `cmd/gopaste/assets/`.
 - **Not present / do not fabricate**: no testimonials, benchmarks, pricing tiers, subscription plans, or marketing site claims.
 

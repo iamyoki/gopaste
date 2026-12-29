@@ -166,45 +166,29 @@ func TestSettingsEncryptionEnabledDefaultsFalse(t *testing.T) {
 	}
 }
 
-func TestSettingsSyncRepoNameDefaultsAndValidation(t *testing.T) {
+func TestSettingsNotificationsAndSyncRepoDefaults(t *testing.T) {
 	var s Settings
-	if got := s.EffectiveSyncRepoName(); got != DefaultSyncRepoName {
-		t.Fatalf("EffectiveSyncRepoName() = %q, want %q", got, DefaultSyncRepoName)
+	if !s.IsNotificationsEnabled() {
+		t.Fatal("expected unset NotificationsEnabled to default to true")
+	}
+	if !s.IsSyncRepoPrivate() {
+		t.Fatal("expected unset SyncRepoPrivate to default to true")
 	}
 	def := DefaultSettings("alt+v")
-	if def.SyncRepoName != DefaultSyncRepoName {
-		t.Fatalf("DefaultSettings SyncRepoName = %q, want %q", def.SyncRepoName, DefaultSyncRepoName)
+	if !def.IsNotificationsEnabled() {
+		t.Fatal("expected DefaultSettings NotificationsEnabled to be true")
 	}
-
-	for _, tc := range []struct {
-		name    string
-		in      string
-		want    string
-		wantErr bool
-	}{
-		{name: "empty uses default", in: "   ", want: DefaultSyncRepoName},
-		{name: "simple custom", in: "my-clips", want: "my-clips"},
-		{name: "trimmed custom with dots and underscore", in: "  go.paste_sync-2  ", want: "go.paste_sync-2"},
-		{name: "slash rejected", in: "alice/repo", wantErr: true},
-		{name: "space rejected", in: "my repo", wantErr: true},
-		{name: "dot rejected", in: ".", wantErr: true},
-		{name: "dotdot rejected", in: "..", wantErr: true},
-		{name: "too long rejected", in: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", wantErr: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := ValidateSyncRepoName(tc.in)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ValidateSyncRepoName(%q) err=%v, wantErr=%v", tc.in, err, tc.wantErr)
-			}
-			if !tc.wantErr && got != tc.want {
-				t.Fatalf("ValidateSyncRepoName(%q) = %q, want %q", tc.in, got, tc.want)
-			}
-		})
+	s.SetNotificationsEnabled(false)
+	if s.IsNotificationsEnabled() {
+		t.Fatal("expected explicit false NotificationsEnabled to return false")
 	}
-
-	bad := DefaultSettings("alt+v")
-	bad.SyncRepoName = "owner/bad"
-	if err := bad.Validate(); err != ErrInvalidSyncRepoName {
-		t.Fatalf("Settings.Validate bad SyncRepoName err=%v, want ErrInvalidSyncRepoName", err)
+	s.SetSyncRepoPrivate(false)
+	if s.IsSyncRepoPrivate() {
+		t.Fatal("expected explicit false SyncRepoPrivate to return false")
+	}
+	s = DefaultSettings("alt+v")
+	s.SyncRepoFullName = "alice/clips"
+	if err := s.Validate(); err != nil {
+		t.Fatalf("Settings with repo full name should validate, got %v", err)
 	}
 }

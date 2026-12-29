@@ -23,13 +23,18 @@ import (
 	"gopaste/internal/ui"
 )
 
-// testGitHubServer mocks GitHub OAuth Device Flow + REST / Git Data API for headless app tests.
+// testGitHubServer mocks GitHub fine-grained authorization + REST / Git Data API for headless app tests.
 type testGitHubServer struct {
 	mu              sync.Mutex
 	server          *httptest.Server
 	user            string
 	repo            string
 	repoExists      bool
+	repoPrivate     bool
+	multiRepo       bool
+	extraUserRepos  []string
+	unauthorized    bool
+	connectGate     chan struct{}
 	createdRepoName string
 	tokenCalls      atomic.Int32
 	uploadCalls     atomic.Int32
@@ -50,12 +55,14 @@ type testGitHubServer struct {
 func newTestGitHubServer(t *testing.T, user, repo string) *testGitHubServer {
 	t.Helper()
 	g := &testGitHubServer{
-		user:    user,
-		repo:    repo,
-		blobs:   make(map[string][]byte),
-		trees:   make(map[string][]map[string]any),
-		commits: make(map[string]map[string]any),
-		refs:    make(map[string]string),
+		user:        user,
+		repo:        repo,
+		repoExists:  true,
+		repoPrivate: true,
+		blobs:       make(map[string][]byte),
+		trees:       make(map[string][]map[string]any),
+		commits:     make(map[string]map[string]any),
+		refs:        make(map[string]string),
 	}
 	g.server = httptest.NewServer(http.HandlerFunc(g.serveHTTP))
 	t.Cleanup(g.server.Close)
@@ -105,10 +112,22 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	repo := g.repo
 	retryAfter := g.retryAfter
+	unauthorized := g.unauthorized
 	g.mu.Unlock()
+	g.mu.Lock()
+	gate := g.connectGate
+	g.mu.Unlock()
+	if gate != nil && (r.URL.Path == "/user/repos" || strings.HasSuffix(r.URL.Path, "/branches")) {
+		<-gate
+	}
+	if unauthorized {
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(map[string]any{"message": "Bad credentials"})
+		return
+	}
 	repoPrefix := "/repos/" + g.user + "/" + repo
 
-	if r.URL.Path != "/login/device/code" && r.URL.Path != "/login/oauth/access_token" && r.URL.Path != "/user" {
+	if r.URL.Path != "/user" && r.URL.Path != "/user/repos" {
 		if code := g.nextSyncStatus.Swap(0); code != 0 {
 			if retryAfter != "" {
 				w.Header().Set("Retry-After", retryAfter)
@@ -120,22 +139,53 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
-	case r.Method == http.MethodPost && r.URL.Path == "/login/device/code":
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"device_code":      "dev-code-1",
-			"user_code":        "WXYZ-5678",
-			"verification_uri": "https://github.com/login/device",
-			"expires_in":       900,
-			"interval":         1,
-		})
-	case r.Method == http.MethodPost && r.URL.Path == "/login/oauth/access_token":
-		if g.tokenCalls.Add(1) == 1 {
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": "authorization_pending"})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "gho_app_test_token", "token_type": "bearer"})
 	case r.Method == http.MethodGet && r.URL.Path == "/user":
 		_ = json.NewEncoder(w).Encode(map[string]any{"login": g.user})
+	case r.Method == http.MethodGet && r.URL.Path == "/user/repos":
+		g.mu.Lock()
+		exists := g.repoExists
+		private := g.repoPrivate
+		multi := g.multiRepo
+		extras := append([]string(nil), g.extraUserRepos...)
+		g.mu.Unlock()
+		repos := []map[string]any{}
+		if exists {
+			repos = append(repos, map[string]any{
+				"name":           repo,
+				"full_name":      g.user + "/" + repo,
+				"private":        private,
+				"default_branch": "main",
+			})
+		}
+		if multi {
+			repos = append(repos, map[string]any{
+				"name":           "other-repo",
+				"full_name":      g.user + "/other-repo",
+				"private":        true,
+				"default_branch": "main",
+			})
+		}
+		for _, extra := range extras {
+			repos = append(repos, map[string]any{
+				"name":           extra,
+				"full_name":      g.user + "/" + extra,
+				"private":        true,
+				"default_branch": "main",
+			})
+		}
+		_ = json.NewEncoder(w).Encode(repos)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/repos/") && strings.HasSuffix(r.URL.Path, "/branches"):
+		g.mu.Lock()
+		exists := g.repoExists
+		multi := g.multiRepo
+		g.mu.Unlock()
+		mainPath := "/repos/" + g.user + "/" + repo + "/branches"
+		otherPath := "/repos/" + g.user + "/other-repo/branches"
+		if (exists && r.URL.Path == mainPath) || (multi && r.URL.Path == otherPath) {
+			_ = json.NewEncoder(w).Encode([]map[string]any{})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
 	case r.Method == http.MethodGet && r.URL.Path == repoPrefix:
 		g.mu.Lock()
 		exists := g.repoExists
@@ -147,7 +197,7 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"name":           repo,
 			"full_name":      g.user + "/" + repo,
-			"private":        true,
+			"private":        g.repoPrivate,
 			"default_branch": "main",
 		})
 	case r.Method == http.MethodPost && r.URL.Path == "/user/repos":
@@ -296,11 +346,8 @@ func makeSyncTestApp(dataDir string, gh *testGitHubServer, outApp **ui.App, extr
 		cb := ui.NewClipboard(cx)
 		sec := ui.NewScopeSecrets(cx)
 		syncer := github.NewSyncerWithConfig(sec, store, github.Config{
-			OAuthBaseURL: gh.server.URL,
 			APIBaseURL:   gh.server.URL,
-			ClientID:     "test-client-id",
-			RepoName:     gh.repo,
-			PollInterval: 5 * time.Millisecond,
+			RepoFullName: gh.user + "/" + gh.repo,
 		})
 		svc := clip.NewService(clip.ServiceOptions{
 			Store:     store,
@@ -325,33 +372,14 @@ func makeSyncTestApp(dataDir string, gh *testGitHubServer, outApp **ui.App, extr
 	}
 }
 
-func TestResolvedGitHubClientIDDefaultAndEnvOverride(t *testing.T) {
-	orig := GitHubClientID
-	t.Cleanup(func() { GitHubClientID = orig })
-
-	t.Setenv("GOPASTE_GITHUB_CLIENT_ID", "")
-	if got := resolvedGitHubClientID(); got != "Ov23liNHS2tIkDceoQGn" {
-		t.Fatalf("default resolvedGitHubClientID() = %q, want Ov23liNHS2tIkDceoQGn", got)
-	}
-
-	t.Setenv("GOPASTE_GITHUB_CLIENT_ID", "env-override-id")
-	if got := resolvedGitHubClientID(); got != "env-override-id" {
-		t.Fatalf("env override resolvedGitHubClientID() = %q, want env-override-id", got)
-	}
-
-	t.Setenv("GOPASTE_GITHUB_CLIENT_ID", "")
-	GitHubClientID = "ldflags-override-id"
-	if got := resolvedGitHubClientID(); got != "ldflags-override-id" {
-		t.Fatalf("ldflags override resolvedGitHubClientID() = %q, want ldflags-override-id", got)
-	}
-}
-
-func TestSyncSettingsDeviceFlowCopiesCodeOpensBrowserStoresSecretAndDisconnects(t *testing.T) {
+func TestSyncPATConnectSuccessDisconnectAndExpandedUI(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
 	gh := newTestGitHubServer(t, "alice", "gopaste-sync")
+	// The user may own many repositories while the fine-grained token only
+	// reaches one; validation must still connect to that single repository.
+	gh.extraUserRepos = []string{"notes", "dotfiles"}
 	dataDir := t.TempDir()
-
 	app := nsgotest.StartApp(t, makeSyncTestApp(dataDir, gh, nil), desktopEnv(core.OSWindows))
 	var openedURLs []string
 	app.OpenURL = func(u string) bool {
@@ -360,46 +388,96 @@ func TestSyncSettingsDeviceFlowCopiesCodeOpensBrowserStoresSecretAndDisconnects(
 	}
 
 	win := openSettingsFromTray(t, app)
-	if win.Find("id:settings-sync-encryption").Props.Checked {
-		t.Fatal("expected encryption switch OFF by default")
+	// Disconnected: only one row with Connect button; repo/encryption hidden.
+	if !win.Exists("id:settings-sync-connect") {
+		t.Fatal("expected Connect GitHub button when disconnected")
+	}
+	if win.Exists("id:settings-sync-encryption") || win.Exists("id:settings-sync-repo") || win.Exists("id:settings-sync-token") {
+		t.Fatal("expected repo/encryption/token hidden before expanding connect flow")
 	}
 
-	// Start Device Flow connect.
 	win.Press("id:settings-sync-connect")
+	app.Settle()
+	if !win.Exists("id:settings-sync-connect-panel") {
+		t.Fatal("expected expanded connect panel after pressing Connect GitHub")
+	}
+	if !win.Exists("id:settings-sync-token") {
+		t.Fatal("expected token field in expanded panel")
+	}
+	if win.Exists("id:settings-sync-row") {
+		t.Fatal("expected first screen row replaced by the setup screen")
+	}
+	for _, id := range []string{"settings-sync-step-1", "settings-sync-step-2", "settings-sync-step-3", "settings-sync-authorize-guide"} {
+		if !win.Exists("id:" + id) {
+			t.Fatalf("expected %s in setup screen", id)
+		}
+	}
+	if !win.Find("id:settings-sync-submit").Props.Disabled {
+		t.Fatal("expected Connect button disabled while token field is empty")
+	}
+
+	win.Press("id:settings-sync-new-repo")
+	win.Press("id:settings-sync-authorize")
+	app.Settle()
+	if len(openedURLs) != 2 {
+		t.Fatalf("openedURLs = %v, want new repo + fine-grained PAT pages", openedURLs)
+	}
+	if !strings.Contains(openedURLs[0], "https://github.com/new?name=gopaste-sync") ||
+		!strings.Contains(openedURLs[0], "visibility=private") {
+		t.Fatalf("new repo URL = %q, want private repository preselected", openedURLs[0])
+	}
+	if !strings.Contains(openedURLs[1], "https://github.com/settings/personal-access-tokens/new?") ||
+		!strings.Contains(openedURLs[1], "contents=write") ||
+		!strings.Contains(openedURLs[1], "expires_in=none") {
+		t.Fatalf("authorization URL = %q", openedURLs[1])
+	}
+
+	replaceField(win, "id:settings-sync-token", "github_pat_fine_grained")
+	app.Settle()
+	if win.Find("id:settings-sync-submit").Props.Disabled {
+		t.Fatal("expected Connect button enabled after entering token")
+	}
+	win.Press("id:settings-sync-submit")
 	waitForCondition(t, app, 3*time.Second, func() bool {
 		return win.Exists("id:settings-sync-disconnect")
-	}, "GitHub Device Flow connection")
+	}, "GitHub PAT connection")
 
-	if app.Clipboard != "WXYZ-5678" {
-		t.Fatalf("expected 8-char user_code auto-copied to clipboard, got %q", app.Clipboard)
+	if win.Exists("id:settings-sync-connect-panel") {
+		t.Fatal("expected expanded panel collapsed after connection")
 	}
-	if len(openedURLs) != 1 || openedURLs[0] != "https://github.com/login/device" {
-		t.Fatalf("expected browser opened to verification URI, got %v", openedURLs)
+	if !win.Exists("id:settings-sync-repo-link") || !win.Exists("text:alice/gopaste-sync") {
+		t.Fatal("expected repo link showing alice/gopaste-sync")
 	}
-
-	// Self-write echo suppression: the copied device code must NOT appear in Clip History.
-	app.Advance(400 * time.Millisecond)
-	app.HotKey("alt+v")
-	panel := app.Surface("id:main-panel")
-	if panel.Exists("id:clip-row-0 >> text:WXYZ-5678") {
-		t.Fatal("expected auto-copied device code excluded from Clip History")
+	if !win.Exists("id:settings-sync-repo-visibility") || !win.Exists("text:Private") {
+		t.Fatal("expected private visibility chip next to repo link")
 	}
-
-	// Token must live in Secrets (keychain), never in Storage.
-	tok, ok := secretValue(app, github.SecretTokenKey)
-	if !ok || tok != "gho_app_test_token" {
-		t.Fatalf("expected token in Secrets, got tok=%q ok=%v items=%+v", tok, ok, app.Secrets.Items())
+	if !win.Exists("id:settings-sync-encryption") {
+		t.Fatal("expected encryption row after connection")
 	}
-	if !win.Exists("text:alice/gopaste-sync") {
-		t.Fatal("expected repo row showing alice/gopaste-sync")
+	if tok, ok := secretValue(app, github.SecretTokenKey); !ok || tok != "github_pat_fine_grained" {
+		t.Fatalf("expected token in Secrets, got tok=%q ok=%v", tok, ok)
 	}
-	waitForCondition(t, app, 3*time.Second, func() bool {
+	waitForCondition(t, app, 2*time.Second, func() bool {
 		return win.Exists("text:@alice")
 	}, "connected status mentioning @alice")
+
+	foundSuccess := false
+	for _, n := range app.Notifications {
+		if strings.Contains(n.Title, "GitHub connected") && strings.Contains(n.Body, "alice/gopaste-sync") {
+			foundSuccess = true
+			break
+		}
+	}
+	if !foundSuccess {
+		t.Fatalf("expected success notification, got %+v", app.Notifications)
+	}
 
 	// Toggle encryption ON to type draft passphrase, then disconnect clears everything.
 	win.Press("id:settings-sync-encryption")
 	app.Settle()
+	if !win.Exists("id:settings-sync-passphrase") {
+		t.Fatal("expected passphrase field after enabling encryption")
+	}
 	win.Type("id:settings-sync-passphrase", "draft-secret")
 	win.Press("id:settings-sync-disconnect")
 	waitForCondition(t, app, 2*time.Second, func() bool {
@@ -408,44 +486,80 @@ func TestSyncSettingsDeviceFlowCopiesCodeOpensBrowserStoresSecretAndDisconnects(
 	}, "GitHub disconnect")
 }
 
-func TestSyncCustomRepoNameInputAndValidation(t *testing.T) {
+func TestSyncConnectValidationFailureAndCancel(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
-	gh := newTestGitHubServer(t, "alice", "my-private-clips")
-	dataDir := t.TempDir()
-	app := nsgotest.StartApp(t, makeSyncTestApp(dataDir, gh, nil), desktopEnv(core.OSWindows))
+	t.Run("multi-repo authorization rejected with notification", func(t *testing.T) {
+		gh := newTestGitHubServer(t, "alice", "gopaste-sync")
+		gh.multiRepo = true
+		dataDir := t.TempDir()
+		app := nsgotest.StartApp(t, makeSyncTestApp(dataDir, gh, nil), desktopEnv(core.OSWindows))
+		win := openSettingsFromTray(t, app)
+		win.Press("id:settings-sync-connect")
+		app.Settle()
+		replaceField(win, "id:settings-sync-token", "github_pat_too_broad")
+		win.Press("id:settings-sync-submit")
+		waitForCondition(t, app, 3*time.Second, func() bool {
+			return len(app.Notifications) > 0
+		}, "connect failure notification")
+		if win.Exists("id:settings-sync-disconnect") {
+			t.Fatal("expected multi-repo authorization NOT to connect")
+		}
+		if !win.Exists("id:settings-sync-token") {
+			t.Fatal("expected expanded panel kept open for retry")
+		}
+		found := false
+		for _, n := range app.Notifications {
+			if strings.Contains(n.Title, "GitHub connection failed") && strings.Contains(n.Body, "multiple repositories") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("expected friendly multi-repo notification, got %+v", app.Notifications)
+		}
+		if _, ok := secretValue(app, github.SecretTokenKey); ok {
+			t.Fatal("expected rejected authorization not stored in Secrets")
+		}
+	})
 
-	win := openSettingsFromTray(t, app)
-	if got := win.Find("id:settings-sync-repo-input").Text; got != "gopaste-sync" {
-		t.Fatalf("default repo name input = %q, want gopaste-sync", got)
-	}
+	t.Run("public repository allowed and chip shows Public", func(t *testing.T) {
+		gh := newTestGitHubServer(t, "alice", "gopaste-sync")
+		gh.repoPrivate = false
+		dataDir := t.TempDir()
+		app := nsgotest.StartApp(t, makeSyncTestApp(dataDir, gh, nil), desktopEnv(core.OSWindows))
+		win := openSettingsFromTray(t, app)
+		win.Press("id:settings-sync-connect")
+		app.Settle()
+		replaceField(win, "id:settings-sync-token", "github_pat_public_repo")
+		win.Press("id:settings-sync-submit")
+		waitForCondition(t, app, 3*time.Second, func() bool {
+			return win.Exists("id:settings-sync-disconnect")
+		}, "public repo connection")
+		if !win.Exists("id:settings-sync-repo-visibility") || !win.Exists("text:Public") {
+			t.Fatal("expected Public visibility chip")
+		}
+	})
 
-	// Invalid repo name shows validation error and does not connect.
-	replaceField(win, "id:settings-sync-repo-input", "bad/repo name")
-	win.Press("id:settings-sync-connect")
-	app.Settle()
-	if !win.Exists("id:settings-sync-error") {
-		t.Fatal("expected validation error for invalid repo name")
-	}
-
-	// Valid custom repo name creates the custom private repo on connect.
-	replaceField(win, "id:settings-sync-repo-input", "my-private-clips")
-	win.Press("id:settings-sync-connect")
-	waitForCondition(t, app, 3*time.Second, func() bool {
-		return win.Exists("id:settings-sync-disconnect")
-	}, "connect with custom repo name")
-
-	gh.mu.Lock()
-	created := gh.createdRepoName
-	gh.mu.Unlock()
-	if created != "my-private-clips" {
-		t.Fatalf("createdRepoName = %q, want my-private-clips", created)
-	}
-	if !win.Exists("text:alice/my-private-clips") {
-		t.Fatal("expected repo row showing alice/my-private-clips")
-	}
+	t.Run("cancel collapses without notification", func(t *testing.T) {
+		gh := newTestGitHubServer(t, "alice", "gopaste-sync")
+		dataDir := t.TempDir()
+		app := nsgotest.StartApp(t, makeSyncTestApp(dataDir, gh, nil), desktopEnv(core.OSWindows))
+		win := openSettingsFromTray(t, app)
+		win.Press("id:settings-sync-connect")
+		app.Settle()
+		win.Press("id:settings-sync-cancel")
+		app.Settle()
+		if win.Exists("id:settings-sync-connect-panel") {
+			t.Fatal("expected connect panel collapsed after cancel")
+		}
+		if len(app.Notifications) != 0 {
+			t.Fatalf("expected no notification on cancel, got %+v", app.Notifications)
+		}
+		if _, ok := secretValue(app, github.SecretTokenKey); ok {
+			t.Fatal("expected no stored authorization after cancel")
+		}
+	})
 }
-
 func TestSyncEncryptionBoundaryTransitions(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
@@ -988,10 +1102,8 @@ func TestSyncOfflineStartupStaysConnectedAndPassphraseIndicator(t *testing.T) {
 		cb := ui.NewClipboard(cx)
 		sec := ui.NewScopeSecrets(cx)
 		syncer := github.NewSyncerWithConfig(sec, store, github.Config{
-			OAuthBaseURL: offlineSrv.URL,
 			APIBaseURL:   offlineSrv.URL,
-			ClientID:     "test-client-id",
-			RepoName:     "gopaste-sync",
+			RepoFullName: "alice/gopaste-sync",
 		})
 		svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Syncer: syncer, Now: cx.WallTime})
 		ui.NewApp(svc, ui.WithClipboard(cb), ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")), ui.WithSettingsStore(store), ui.WithSecrets(sec), ui.WithSyncer(syncer)).Mount(cx)
@@ -1006,34 +1118,6 @@ func TestSyncOfflineStartupStaysConnectedAndPassphraseIndicator(t *testing.T) {
 	waitForCondition(t, app, 2*time.Second, func() bool {
 		return win.Exists("id:settings-sync-disconnect") && win.Exists("id:settings-sync-passphrase-configured")
 	}, "offline startup stays connected with passphrase indicator")
-}
-
-func TestSyncUnconfiguredClientIDShowsClearError(t *testing.T) {
-	skipIfUnsupportedTarget(t)
-
-	dataDir := t.TempDir()
-	makeUnconfigured := func(cx *core.Scope) {
-		store, err := bbolt.Open(dataDir)
-		if err != nil {
-			panic(err)
-		}
-		cx.Cleanup(func() { _ = store.Close() })
-		cb := ui.NewClipboard(cx)
-		sec := ui.NewScopeSecrets(cx)
-		syncer := github.NewSyncerWithConfig(sec, store, github.Config{}) // empty ClientID
-		svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Syncer: syncer, Now: cx.WallTime})
-		ui.NewApp(svc, ui.WithClipboard(cb), ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")), ui.WithSettingsStore(store), ui.WithSecrets(sec), ui.WithSyncer(syncer)).Mount(cx)
-	}
-
-	app := nsgotest.StartApp(t, makeUnconfigured, desktopEnv(core.OSWindows))
-	win := openSettingsFromTray(t, app)
-	win.Press("id:settings-sync-connect")
-	waitForCondition(t, app, 2*time.Second, func() bool {
-		return win.Exists("id:settings-sync-error")
-	}, "unconfigured ClientID error")
-	if msg := win.Find("id:settings-sync-error").Text; !strings.Contains(strings.ToLower(msg), "client id") {
-		t.Fatalf("expected clear error mentioning Client ID, got %q", msg)
-	}
 }
 
 func TestSyncRetentionShrinkTriggersSyncAndEncryptionPersistsInBbolt(t *testing.T) {
@@ -1095,10 +1179,46 @@ func TestSyncRetentionShrinkTriggersSyncAndEncryptionPersistsInBbolt(t *testing.
 	})
 
 	t.Run("encryption toggle persists in bbolt across restart", func(t *testing.T) {
-		app := nsgotest.StartApp(t, makeSyncTestApp(dataDir, gh, nil), desktopEnv(core.OSWindows))
+		app := nsgotest.StartApp(
+			t,
+			makeSyncTestApp(dataDir, gh, nil),
+			desktopEnv(core.OSWindows),
+			nsgotest.Secrets(map[string]string{github.SecretTokenKey: "gho_preseeded"}),
+		)
 		win := openSettingsFromTray(t, app)
+		waitForCondition(t, app, 2*time.Second, func() bool {
+			return win.Exists("id:settings-sync-encryption")
+		}, "connected settings after restart")
 		if !win.Find("id:settings-sync-encryption").Props.Checked {
 			t.Fatal("expected encryption ON persisted in bbolt across restart")
 		}
 	})
+}
+
+func TestSyncConnectButtonBusyStateBlocksRepeatedPress(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	gh := newTestGitHubServer(t, "alice", "gopaste-sync")
+	gate := make(chan struct{})
+	gh.connectGate = gate
+	dataDir := t.TempDir()
+	app := nsgotest.StartApp(t, makeSyncTestApp(dataDir, gh, nil), desktopEnv(core.OSWindows))
+	win := openSettingsFromTray(t, app)
+	win.Press("id:settings-sync-connect")
+	app.Settle()
+	replaceField(win, "id:settings-sync-token", "github_pat_busy")
+	win.Press("id:settings-sync-submit")
+	waitForCondition(t, app, 2*time.Second, func() bool {
+		return win.Find("id:settings-sync-submit").Props.Busy
+	}, "Connect button enters busy state")
+	if !win.Find("id:settings-sync-token").Props.Disabled {
+		t.Fatal("expected token field disabled while connecting")
+	}
+	// Pressing the busy button must not start a second connection.
+	win.Press("id:settings-sync-submit")
+	app.Settle()
+	close(gate)
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return win.Exists("id:settings-sync-disconnect")
+	}, "connection completes after gate release")
 }

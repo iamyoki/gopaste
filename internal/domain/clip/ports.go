@@ -23,16 +23,14 @@ var (
 	ErrSyncNotAuthenticated = errors.New("clip: sync not authenticated")
 	// ErrSyncUnauthorized indicates the remote sync provider rejected stored credentials.
 	ErrSyncUnauthorized = errors.New("clip: sync unauthorized")
-	// ErrSyncPublicRepository indicates the target sync repository is public.
-	ErrSyncPublicRepository = errors.New("clip: sync repository must be private")
+	// ErrSyncMultiRepo indicates the GitHub Authorization grants access to more than one repository.
+	ErrSyncMultiRepo = errors.New("clip: sync authorization must grant access to exactly one repository")
+	// ErrSyncNoRepo indicates the GitHub Authorization grants access to no repository.
+	ErrSyncNoRepo = errors.New("clip: sync authorization grants no repository access")
 	// ErrSyncPassphraseRequired indicates encryption or decryption requires a non-empty passphrase.
 	ErrSyncPassphraseRequired = errors.New("clip: sync encryption passphrase is required")
 	// ErrSyncDecryptionFailed indicates the remote payload could not be decrypted with the provided passphrase.
 	ErrSyncDecryptionFailed = errors.New("clip: sync decryption failed")
-	// ErrSyncAccessDenied indicates the user declined remote authorization.
-	ErrSyncAccessDenied = errors.New("clip: sync access denied")
-	// ErrSyncExpiredToken indicates the authorization device code expired before completion.
-	ErrSyncExpiredToken = errors.New("clip: sync authorization expired")
 )
 
 // DefaultMaxManualUploadBytes caps manual Video/Audio/File Clip uploads (10 MiB per ADR-0002).
@@ -55,16 +53,7 @@ func (e *RateLimitError) Error() string {
 	return "clip: sync rate limited"
 }
 
-// SyncDeviceCode holds the response from an OAuth Device Flow start request.
-type SyncDeviceCode struct {
-	DeviceCode      string `json:"device_code"`
-	UserCode        string `json:"user_code"`
-	VerificationURI string `json:"verification_uri"`
-	ExpiresIn       int    `json:"expires_in"`
-	Interval        int    `json:"interval"`
-}
-
-// SyncRepoInfo describes a remote private repository used for Sync Snapshot storage.
+// SyncRepoInfo describes a remote repository used for Sync Snapshot storage.
 type SyncRepoInfo struct {
 	Name          string `json:"name"`
 	FullName      string `json:"full_name"`
@@ -203,7 +192,7 @@ type AppIcon interface {
 	ExtractIcon(ctx context.Context, sourceID string) ([]byte, error)
 }
 
-// Syncer synchronizes Clip History snapshots with a remote private repository.
+// Syncer synchronizes Clip History snapshots with a remote repository.
 type Syncer interface {
 	PushSnapshot(ctx context.Context, clips []Clip) error
 	PullSnapshot(ctx context.Context) ([]Clip, error)
@@ -218,14 +207,12 @@ type SyncClient interface {
 	TokenKey() string
 	PassphraseKey() string
 	MaxManualUploadBytes() int64
-	RepoName() string
-	SetRepoName(name string)
+	RepoFullName() string
+	SetRepoFullName(fullName string)
 	SetEncryptionEnabled(enabled bool)
 	ResetSession()
 	AuthenticatedUser(ctx context.Context) (string, error)
-	StartDeviceFlow(ctx context.Context) (SyncDeviceCode, error)
-	PollDeviceToken(ctx context.Context, code SyncDeviceCode, onSlowDown func(time.Duration)) (string, error)
-	EnsurePrivateRepo(ctx context.Context, owner string) (SyncRepoInfo, error)
+	ValidateAuthorization(ctx context.Context, token string) (SyncRepoInfo, error)
 }
 
 // SnapshotSyncer is an optional Syncer extension that transfers deletion

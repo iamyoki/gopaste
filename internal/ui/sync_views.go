@@ -1,8 +1,10 @@
 package ui
 
 import (
+	_ "embed"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -14,6 +16,51 @@ import (
 	"gopaste/internal/locales"
 )
 
+//go:embed sync_repo_access_guide.png
+var syncRepoAccessGuidePNG []byte
+
+var syncScreenEnterKeyframes = core.CustomKeyframes(
+	core.KeyframeStep{Offset: 0, Opacity: core.Alpha(0), TranslateY: 6, Easing: core.EaseOut},
+	core.KeyframeStep{Offset: 1, Opacity: core.Alpha(1)},
+)
+
+func syncAnimateLayout(cx *core.Scope) {
+	if cx == nil || cx.Env().ReduceMotion() {
+		return
+	}
+	cx.AnimateLayout(core.LayoutAnimation{
+		Update: &core.LayoutTransition{Curve: core.LayoutEaseInEaseOut, Duration: 220 * time.Millisecond},
+	})
+}
+
+func syncScreenEnterStyle(cx *core.Scope) core.Style {
+	if cx == nil || cx.Env().ReduceMotion() {
+		return core.Style{}
+	}
+	return core.Style{Animation: core.KeyframeAnimation{
+		Keyframes: syncScreenEnterKeyframes,
+		Duration:  220 * time.Millisecond,
+		Fill:      core.FillBoth,
+	}}
+}
+
+func syncStepHeading(cx *core.Scope, number int, title func(*core.Scope) string) core.Node {
+	return core.View{
+		TestID: "settings-sync-step-" + strconv.Itoa(number),
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceXS},
+		Children: []core.Node{
+			core.Text{
+				Content: strconv.Itoa(number) + ".",
+				Style:   typeLabel.Merge(core.Style{Color: core.ColorAccent}),
+			},
+			core.Text{
+				ContentFunc: func() string { return title(cx) },
+				Style:       typeLabel.Merge(core.Style{Color: core.ColorText}),
+			},
+		},
+	}
+}
+
 func formatSyncError(cx *core.Scope, err error) string {
 	if rlErr, ok := errors.AsType[*clip.RateLimitError](err); ok {
 		secs := max(int(rlErr.RetryAfter.Round(time.Second).Seconds()), 1)
@@ -22,14 +69,8 @@ func formatSyncError(cx *core.Scope, err error) string {
 	switch {
 	case errors.Is(err, clip.ErrSyncPassphraseRequired):
 		return locales.SyncPassphraseRequired(cx)
-	case errors.Is(err, clip.ErrSyncPublicRepository):
-		return locales.SyncErrorPublicRepo(cx)
 	case errors.Is(err, clip.ErrSyncDecryptionFailed):
 		return locales.SyncErrorDecrypt(cx)
-	case errors.Is(err, clip.ErrSyncAccessDenied):
-		return locales.SyncErrorAccessDenied(cx)
-	case errors.Is(err, clip.ErrSyncExpiredToken):
-		return locales.SyncErrorExpired(cx)
 	case errors.Is(err, clip.ErrNotConfigured):
 		return locales.SyncErrorNotConfigured(cx)
 	case errors.Is(err, clip.ErrFileTooLarge):
@@ -48,11 +89,16 @@ func (a *App) initSync(cx *core.Scope) {
 	}
 	// Default encryption mode is OFF (opt-in per ADR-0002); read persisted prefs from bbolt.
 	encOn := false
-	repoName := clip.DefaultSyncRepoName
+	repoFullName := ""
+	repoPrivate := true
 	if a.settings != nil {
 		prefs := a.settings.prefs.GetUntracked()
 		encOn = prefs.IsEncryptionEnabled()
-		repoName = prefs.EffectiveSyncRepoName()
+		repoFullName = prefs.SyncRepoFullName
+		repoPrivate = prefs.IsSyncRepoPrivate()
+	}
+	if repoFullName == "" {
+		repoFullName = a.syncer.RepoFullName()
 	}
 
 	ctrl := newSyncController(syncControllerOptions{
@@ -63,9 +109,11 @@ func (a *App) initSync(cx *core.Scope) {
 		clipboard:      a.clipboard,
 		schedule:       a.syncSched,
 		initialEncOn:   encOn,
-		initialRepo:    repoName,
+		initialRepo:    repoFullName,
+		initialPrivate: repoPrivate,
 		onSynced:       func() { a.refresh(false) },
 		onOpenSettings: a.OpenSettings,
+		notify:         a.showNotification,
 		savePrefs: func(mutate func(*clip.Settings)) error {
 			if a.settings == nil {
 				return nil
@@ -285,77 +333,150 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 		if st.syncing.Get() {
 			return locales.SyncStatusSyncing(cx)
 		}
-		if code := st.waitingCode.Get(); code != "" {
-			return locales.SyncStatusWaiting(cx, code)
-		}
-		if st.connected.Get() {
-			return locales.SyncStatusConnected(cx, st.user.Get())
-		}
-		return locales.SyncStatusDisconnected(cx)
+		return locales.SyncStatusConnected(cx, st.user.Get())
 	}
 
-	section := ui.FormSection{
-		TitleFunc: func() string { return locales.SyncSectionTitle(cx) },
+	connectExpanded := core.View{
+		TestID: "settings-sync-connect-panel",
+		Style:  core.Style{Gap: spaceLG, Padding: core.All(spaceMD)}.Merge(syncScreenEnterStyle(cx)),
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Gap: spaceSM},
+				Children: []core.Node{
+					syncStepHeading(cx, 1, locales.SyncStepCreateRepo),
+					ui.Button{
+						TestID:   "settings-sync-new-repo",
+						TextFunc: func() string { return locales.SyncCreateRepoButton(cx) },
+						Variant:  ui.ButtonOutline,
+						OnPress:  st.openNewRepoPage,
+					},
+				},
+			},
+			core.View{
+				Style: core.Style{Gap: spaceSM},
+				Children: []core.Node{
+					syncStepHeading(cx, 2, locales.SyncStepAuthorizeRepo),
+					ui.Button{
+						TestID:   "settings-sync-authorize",
+						TextFunc: func() string { return locales.SyncAuthorizeButton(cx) },
+						Variant:  ui.ButtonOutline,
+						OnPress:  st.openAuthorizationPage,
+					},
+					core.Image{
+						TestID:     "settings-sync-authorize-guide",
+						Source:     core.ImageSource{Data: syncRepoAccessGuidePNG},
+						ResizeMode: core.Contain,
+						Style: core.Style{
+							Width:        core.Pct(100),
+							Height:       core.Pt(210),
+							CornerRadius: radiusControl,
+							BorderWidth:  1,
+							BorderColor:  ui.ColorLine,
+							FlexShrink:   core.NoShrink,
+						},
+					},
+					core.Text{
+						ContentFunc: func() string { return locales.SyncAuthorizeGuideDetail(cx) },
+						Style:       typeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
+					},
+				},
+			},
+			core.View{
+				Style: core.Style{Gap: spaceSM},
+				Children: []core.Node{
+					syncStepHeading(cx, 3, locales.SyncStepPasteToken),
+					ui.Field{
+						TestID:          "settings-sync-token",
+						Value:           st.tokenDraft.Get,
+						Masked:          true,
+						Disabled:        st.connecting.Get,
+						PlaceholderFunc: func() string { return locales.SyncTokenPlaceholder(cx) },
+						Style:           core.Style{Padding: core.Symmetric(spaceXS, spaceSM)},
+						OnChange:        st.tokenDraft.Set,
+					},
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: spaceXS},
+						Children: []core.Node{
+							ui.Button{
+								TestID:   "settings-sync-cancel",
+								TextFunc: func() string { return locales.Cancel(cx) },
+								Variant:  ui.ButtonGhost,
+								OnPress: func() {
+									syncAnimateLayout(cx)
+									st.cancelConnectFlow()
+								},
+							},
+							ui.Button{
+								TestID:        "settings-sync-submit",
+								TextFunc:      func() string { return locales.SyncConnectButton(cx) },
+								Variant:       ui.ButtonPrimary,
+								Disabled:      func() bool { return strings.TrimSpace(st.tokenDraft.Get()) == "" },
+								Busy:          st.connecting.Get,
+								BusyLabelFunc: func() string { return locales.SyncConnecting(cx) },
+								OnPress:       st.connect,
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	connectedRows := core.View{
+		Style: core.Style{Gap: 0},
 		Children: []core.Node{
 			ui.FormRow{
 				TitleFunc:  func() string { return locales.SyncStatusLabel(cx) },
 				DetailFunc: statusText,
 				TestID:     "settings-sync-status-row",
-				Control: core.Show{
-					When: st.connected.Get,
-					Then: func(cx *core.Scope) core.Node {
-						return core.View{
-							Style: core.Style{Direction: core.Row, Gap: spaceXS},
-							Children: []core.Node{
-								ui.Button{
-									TestID:   "settings-sync-now",
-									TextFunc: func() string { return locales.SyncNowButton(cx) },
-									Variant:  ui.ButtonOutline,
-									Disabled: st.syncing.Get,
-									OnPress:  st.syncNow,
-								},
-								ui.Button{
-									TestID:   "settings-sync-disconnect",
-									TextFunc: func() string { return locales.SyncDisconnectButton(cx) },
-									Variant:  ui.ButtonGhost,
-									OnPress:  st.disconnect,
-								},
-							},
-						}
-					},
-					Else: func(cx *core.Scope) core.Node {
-						return ui.Button{
-							TestID:   "settings-sync-connect",
-							TextFunc: func() string { return locales.SyncConnectButton(cx) },
-							Variant:  ui.ButtonPrimary,
-							OnPress:  st.connect,
-						}
-					},
-				},
-			},
-			core.Show{
-				When: func() bool { return !st.connected.Get() },
-				Then: func(cx *core.Scope) core.Node {
-					return ui.FormRow{
-						TitleFunc: func() string { return locales.SyncRepoNameLabel(cx) },
-						Control: ui.Field{
-							TestID:          "settings-sync-repo-input",
-							Value:           st.repoNameDraft.Get,
-							PlaceholderFunc: func() string { return locales.SyncRepoNamePlaceholder(cx) },
-							Style:           core.Style{Width: core.Pt(settingsControlWidth), Padding: core.Symmetric(spaceXS, spaceSM)},
-							OnChange:        st.repoNameDraft.Set,
+				Control: core.View{
+					Style: core.Style{Direction: core.Row, Gap: spaceXS},
+					Children: []core.Node{
+						ui.Button{
+							TestID:   "settings-sync-now",
+							TextFunc: func() string { return locales.SyncNowButton(cx) },
+							Variant:  ui.ButtonOutline,
+							Disabled: st.syncing.Get,
+							OnPress:  st.syncNow,
 						},
-					}
+						ui.Button{
+							TestID:   "settings-sync-disconnect",
+							TextFunc: func() string { return locales.SyncDisconnectButton(cx) },
+							Variant:  ui.ButtonGhost,
+							OnPress:  st.disconnect,
+						},
+					},
 				},
 			},
-			core.Show{
-				When: func() bool { return st.connected.Get() && st.repo.Get() != "" },
-				Then: func(cx *core.Scope) core.Node {
-					return ui.FormRow{
-						TitleFunc:  func() string { return locales.SyncRepoLabel(cx) },
-						DetailFunc: st.repo.Get,
-						TestID:     "settings-sync-repo",
-					}
+			ui.FormRow{
+				TitleFunc: func() string { return locales.SyncRepoLabel(cx) },
+				TestID:    "settings-sync-repo",
+				Control: core.View{
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceXS},
+					Children: []core.Node{
+						ui.Link{
+							TestID:    "settings-sync-repo-link",
+							TextFunc:  st.repo.Get,
+							LabelFunc: st.repo.Get,
+							OnPress: func(core.PressEvent) {
+								st.openRepoPage(st.repo.Get())
+							},
+						},
+						ui.Badge{
+							TestID: "settings-sync-repo-visibility",
+							TextFunc: func() string {
+								if st.repoPrivate.Get() {
+									return locales.SyncRepoPrivateChip(cx)
+								}
+								return locales.SyncRepoPublicChip(cx)
+							},
+							VariantFunc: func() ui.BadgeVariant {
+								if st.repoPrivate.Get() {
+									return ui.BadgeNeutral
+								}
+								return ui.BadgeWarn
+							},
+						},
+					},
 				},
 			},
 			ui.FormRow{
@@ -495,6 +616,40 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 		},
 	}
 
+	section := ui.FormSection{
+		TitleFunc: func() string { return locales.SyncSectionTitle(cx) },
+		Children: []core.Node{
+			core.Show{
+				When: func() bool { return !st.connected.Get() && !st.connectOpen.Get() },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.FormRow{
+						TitleFunc:  func() string { return locales.SyncDisconnectedTitle(cx) },
+						DetailFunc: func() string { return locales.SyncDisconnectedDetail(cx) },
+						TestID:     "settings-sync-row",
+						Control: ui.Button{
+							TestID:   "settings-sync-connect",
+							TextFunc: func() string { return locales.SyncConnectButton(cx) },
+							Variant:  ui.ButtonPrimary,
+							OnPress: func() {
+								syncAnimateLayout(cx)
+								st.openConnectFlow()
+							},
+						},
+					}
+				},
+			},
+			core.Show{
+				When: func() bool { return !st.connected.Get() && st.connectOpen.Get() },
+				Then: func(cx *core.Scope) core.Node { return connectExpanded },
+			},
+			core.Show{
+				When: st.connected.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{Style: syncScreenEnterStyle(cx), Children: []core.Node{connectedRows}}
+				},
+			},
+		},
+	}
 	decryptDialog := ui.AlertDialog{
 		TestID:          "decrypt-confirm-dialog",
 		Open:            st.decryptConfirmOpen.Get,
@@ -546,7 +701,6 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 		Children: []core.Node{section, decryptDialog, resetDialog},
 	}
 }
-
 func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node {
 	if st == nil {
 		return nil

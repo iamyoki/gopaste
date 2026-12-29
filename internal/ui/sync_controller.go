@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ const (
 	defaultSyncDebounce       = 10 * time.Second
 	defaultSyncMinInterval    = 60 * time.Second
 	defaultSyncManualCooldown = 3 * time.Second
+	syncConnectTimeout        = 30 * time.Second
 )
 
 type syncSchedule struct {
@@ -58,7 +60,7 @@ func nextAutoSyncDelay(now, lastAutoSyncAt, rateLimitUntil time.Time, minInterva
 	return 0
 }
 
-// WithSyncer attaches the remote SyncClient used for Device Flow auth, snapshot
+// WithSyncer attaches the remote SyncClient used for GitHub Authorization, snapshot
 // sync, and manual Video/Audio/File uploads.
 func WithSyncer(syncer clip.SyncClient) AppOption {
 	return func(a *App) {
@@ -96,12 +98,14 @@ type syncControllerOptions struct {
 	schedule       syncSchedule
 	initialEncOn   bool
 	initialRepo    string
+	initialPrivate bool
 	savePrefs      func(mutate func(*clip.Settings)) error
 	onSynced       func()
 	onOpenSettings func()
+	notify         func(core.Notification)
 }
 
-// syncController owns remote Sync Snapshot orchestration, OAuth Device Flow,
+// syncController owns remote Sync Snapshot orchestration, GitHub Authorization,
 // encryption transitions, rate-limit scheduling, and manual media uploads
 // without reaching into *App.
 type syncController struct {
@@ -114,14 +118,17 @@ type syncController struct {
 	savePrefs      func(mutate func(*clip.Settings)) error
 	onSynced       func()
 	onOpenSettings func()
+	notify         func(core.Notification)
 
 	connected              *core.Signal[bool]
 	hasSynced              *core.Signal[bool]
 	lastSyncedAt           *core.Signal[time.Time]
 	user                   *core.Signal[string]
 	repo                   *core.Signal[string]
-	repoNameDraft          *core.Signal[string]
-	waitingCode            *core.Signal[string]
+	repoPrivate            *core.Signal[bool]
+	connectOpen            *core.Signal[bool]
+	connecting             *core.Signal[bool]
+	tokenDraft             *core.Signal[string]
 	syncing                *core.Signal[bool]
 	statusMsg              *core.Signal[string]
 	errorMsg               *core.Signal[string]
@@ -159,7 +166,7 @@ func newSyncController(opts syncControllerOptions) *syncController {
 		rootCtx = cx.Context()
 	})
 	opts.syncer.SetEncryptionEnabled(opts.initialEncOn)
-	opts.syncer.SetRepoName(opts.initialRepo)
+	opts.syncer.SetRepoFullName(opts.initialRepo)
 
 	return &syncController{
 		root:                   cx,
@@ -171,13 +178,16 @@ func newSyncController(opts syncControllerOptions) *syncController {
 		savePrefs:              opts.savePrefs,
 		onSynced:               opts.onSynced,
 		onOpenSettings:         opts.onOpenSettings,
+		notify:                 opts.notify,
 		connected:              core.NewSignal(cx, false),
 		hasSynced:              core.NewSignal(cx, false),
 		lastSyncedAt:           core.NewSignal(cx, time.Time{}),
 		user:                   core.NewSignal(cx, ""),
 		repo:                   core.NewSignal(cx, ""),
-		repoNameDraft:          core.NewSignal(cx, opts.initialRepo),
-		waitingCode:            core.NewSignal(cx, ""),
+		repoPrivate:            core.NewSignal(cx, opts.initialPrivate),
+		connectOpen:            core.NewSignal(cx, false),
+		connecting:             core.NewSignal(cx, false),
+		tokenDraft:             core.NewSignal(cx, ""),
 		syncing:                core.NewSignal(cx, false),
 		statusMsg:              core.NewSignal(cx, ""),
 		errorMsg:               core.NewSignal(cx, ""),
@@ -278,14 +288,19 @@ func (c *syncController) start() {
 		if bgCtx.Err() != nil {
 			return
 		}
-		if pass, passErr := secrets.Get(bgCtx, syncer.PassphraseKey()); passErr == nil && pass != "" {
-			if bgCtx.Err() == nil {
-				root.Post(func() {
-					if c.passphraseGen == 0 {
-						c.passphraseConfigured.Set(true)
-					}
-				})
+		if secrets != nil {
+			if pass, passErr := secrets.Get(bgCtx, syncer.PassphraseKey()); passErr == nil && pass != "" {
+				if bgCtx.Err() == nil {
+					root.Post(func() {
+						if c.passphraseGen == 0 {
+							c.passphraseConfigured.Set(true)
+						}
+					})
+				}
 			}
+		}
+		if syncer.RepoFullName() == "" {
+			return
 		}
 		tok, err := secrets.Get(bgCtx, syncer.TokenKey())
 		if err != nil || strings.TrimSpace(tok) == "" || bgCtx.Err() != nil {
@@ -296,6 +311,7 @@ func (c *syncController) start() {
 				return
 			}
 			c.connected.Set(true)
+			c.repo.Set(syncer.RepoFullName())
 		})
 		login, err := syncer.AuthenticatedUser(bgCtx)
 		if bgCtx.Err() != nil {
@@ -310,14 +326,13 @@ func (c *syncController) start() {
 			})
 			return
 		}
-		fullRepo := login + "/" + syncer.RepoName()
 		root.Post(func() {
 			if c.sessionGen != gen || bgCtx.Err() != nil {
 				return
 			}
 			c.connected.Set(true)
 			c.user.Set(login)
-			c.repo.Set(fullRepo)
+			c.repo.Set(syncer.RepoFullName())
 			c.runSync(false, true)
 		})
 	}()
@@ -380,11 +395,32 @@ func (c *syncController) handleSyncError(err error, fromAutoSync bool) {
 		return
 	}
 	if errors.Is(err, clip.ErrSyncUnauthorized) {
+		wasConnected := c.connected.GetUntracked()
 		c.connected.Set(false)
 		c.hasSynced.Set(false)
 		c.lastSyncedAt.Set(time.Time{})
 		c.user.Set("")
 		c.repo.Set("")
+		c.repoPrivate.Set(true)
+		_ = c.persistPrefs(func(p *clip.Settings) {
+			p.SyncRepoFullName = ""
+			p.SetSyncRepoPrivate(true)
+		})
+		if c.syncer != nil {
+			c.syncer.SetRepoFullName("")
+			c.syncer.ResetSession()
+		}
+		if c.secrets != nil && c.syncer != nil {
+			tokenKey := c.syncer.TokenKey()
+			secrets := c.secrets
+			bgCtx := c.rootCtx
+			go func() {
+				_ = secrets.Delete(bgCtx, tokenKey)
+			}()
+		}
+		if wasConnected && c.notify != nil {
+			c.notify(syncAuthExpiredNotification(c.root))
+		}
 	}
 	if errors.Is(err, clip.ErrSyncDecryptionFailed) {
 		c.decryptFailed.Set(true)
@@ -471,52 +507,89 @@ func (c *syncController) runSync(pushAfterMerge, fromAutoSync bool) {
 	}()
 }
 
+func (c *syncController) openConnectFlow() {
+	if c.root == nil {
+		return
+	}
+	if c.connected.GetUntracked() {
+		return
+	}
+	c.connectOpen.Set(true)
+	c.tokenDraft.Set("")
+	c.errorMsg.Set("")
+	c.statusMsg.Set("")
+}
+
+func (c *syncController) cancelConnectFlow() {
+	if c.root == nil {
+		return
+	}
+	c.pollGen++
+	if c.pollCancel != nil {
+		c.pollCancel()
+		c.pollCancel = nil
+	}
+	c.connecting.Set(false)
+	c.connectOpen.Set(false)
+	c.tokenDraft.Set("")
+	if c.syncer != nil {
+		c.syncer.SetRepoFullName("")
+		c.syncer.ResetSession()
+	}
+}
+
+func (c *syncController) openURL(u string) {
+	if c.root != nil && u != "" {
+		c.root.OpenURL(u, nil)
+	}
+}
+
+func (c *syncController) openNewRepoPage() {
+	c.openURL("https://github.com/new?name=" + url.QueryEscape(clip.DefaultSyncRepoName) + "&visibility=private")
+}
+
+func (c *syncController) openAuthorizationPage() {
+	q := url.Values{}
+	q.Set("name", "GoPaste Sync")
+	q.Set("description", "GoPaste clipboard sync (single repository)")
+	q.Set("expires_in", "none")
+	q.Set("contents", "write")
+	c.openURL("https://github.com/settings/personal-access-tokens/new?" + q.Encode())
+}
+
+func (c *syncController) openRepoPage(fullName string) {
+	if strings.TrimSpace(fullName) == "" {
+		return
+	}
+	c.openURL("https://github.com/" + fullName)
+}
+
 func (c *syncController) connect() {
-	if c.syncer == nil || c.root == nil {
+	if c.syncer == nil || c.root == nil || c.connecting.GetUntracked() {
+		return
+	}
+	tok := strings.TrimSpace(c.tokenDraft.GetUntracked())
+	if tok == "" {
 		return
 	}
 	root := c.root
-
-	repoName, err := clip.ValidateSyncRepoName(c.repoNameDraft.GetUntracked())
-	if err != nil {
-		c.errorMsg.Set(locales.SyncRepoNameInvalid(root))
-		return
-	}
-	c.repoNameDraft.Set(repoName)
-	c.syncer.SetRepoName(repoName)
-
 	if c.pollCancel != nil {
 		c.pollCancel()
 		c.pollCancel = nil
 	}
 	c.errorMsg.Set("")
 	c.statusMsg.Set("")
-	c.waitingCode.Set("")
 
 	pollCtx, cancel := context.WithCancel(c.rootCtx)
 	c.pollGen++
 	gen := c.pollGen
 	c.pollCancel = cancel
+	c.connecting.Set(true)
 	syncer := c.syncer
 	secrets := c.secrets
+	svc := c.svc
 	cb := c.clipboard
-
-	fail := func(err error, asSyncError bool) {
-		if errors.Is(err, context.Canceled) || pollCtx.Err() != nil {
-			return
-		}
-		root.Post(func() {
-			if c.pollGen != gen || c.rootCtx.Err() != nil {
-				return
-			}
-			c.waitingCode.Set("")
-			if asSyncError {
-				c.handleSyncError(err, false)
-				return
-			}
-			c.errorMsg.Set(formatSyncError(root, err))
-		})
-	}
+	_ = cb
 
 	go func() {
 		defer func() {
@@ -528,81 +601,105 @@ func (c *syncController) connect() {
 			})
 		}()
 
-		code, err := syncer.StartDeviceFlow(pollCtx)
-		if err != nil {
-			fail(err, false)
-			return
-		}
-		if pollCtx.Err() != nil {
-			return
-		}
-		root.Post(func() {
-			if c.pollGen != gen || c.rootCtx.Err() != nil {
-				return
-			}
-			c.waitingCode.Set(code.UserCode)
-			c.statusMsg.Set(locales.SyncStatusWaiting(root, code.UserCode))
-			if cb != nil {
-				_ = cb.WriteText(context.Background(), code.UserCode)
-			} else {
-				root.SetClipboard(code.UserCode)
-			}
-			if code.VerificationURI != "" {
-				root.OpenURL(code.VerificationURI, nil)
-			}
-		})
+		ctx, cancelTimeout := context.WithTimeout(pollCtx, syncConnectTimeout)
+		defer cancelTimeout()
 
-		tok, err := syncer.PollDeviceToken(pollCtx, code, nil)
-		if err != nil {
-			fail(err, false)
-			return
+		stored := false
+		cleanupToken := func() {
+			if stored && secrets != nil {
+				if cur, err := secrets.Get(context.Background(), syncer.TokenKey()); err == nil && cur == tok {
+					_ = secrets.Delete(context.Background(), syncer.TokenKey())
+				}
+			}
 		}
-		if pollCtx.Err() != nil {
-			return
-		}
-		if err := secrets.Set(pollCtx, syncer.TokenKey(), tok); err != nil {
-			fail(err, false)
-			return
-		}
-		if pollCtx.Err() != nil {
-			return
-		}
-		syncer.ResetSession()
-		login, err := syncer.AuthenticatedUser(pollCtx)
-		if err != nil {
-			fail(err, true)
-			return
-		}
-		if pollCtx.Err() != nil {
-			return
-		}
-		repoInfo, err := syncer.EnsurePrivateRepo(pollCtx, login)
-		if err != nil {
-			fail(err, true)
-			return
-		}
-		if pollCtx.Err() != nil {
-			return
-		}
-		root.Post(func() {
-			if c.pollGen != gen || c.rootCtx.Err() != nil {
+		fail := func(err error) {
+			cleanupToken()
+			if pollCtx.Err() != nil {
 				return
 			}
-			if err := c.persistPrefs(func(p *clip.Settings) { p.SyncRepoName = repoName }); err != nil {
-				c.waitingCode.Set("")
-				c.errorMsg.Set(err.Error())
+			root.Post(func() {
+				if c.pollGen != gen || c.rootCtx.Err() != nil {
+					return
+				}
+				c.connecting.Set(false)
+				c.connectOpen.Set(true)
+				c.tokenDraft.Set("")
+				syncer.SetRepoFullName("")
+				syncer.ResetSession()
+				if c.notify != nil {
+					c.notify(syncConnectFailureNotification(root, err))
+				}
+			})
+		}
+
+		repoInfo, err := syncer.ValidateAuthorization(ctx, tok)
+		if err != nil {
+			fail(err)
+			return
+		}
+		if secrets == nil {
+			fail(clip.ErrNotConfigured)
+			return
+		}
+		if err := secrets.Set(ctx, syncer.TokenKey(), tok); err != nil {
+			fail(err)
+			return
+		}
+		stored = true
+		syncer.SetRepoFullName(repoInfo.FullName)
+		login, err := syncer.AuthenticatedUser(ctx)
+		if err != nil {
+			fail(err)
+			return
+		}
+		if svc != nil {
+			if err := svc.Sync(ctx, true); err != nil {
+				fail(err)
+				return
+			}
+		}
+		if pollCtx.Err() != nil {
+			cleanupToken()
+			return
+		}
+
+		root.Post(func() {
+			if c.pollGen != gen || c.rootCtx.Err() != nil {
+				cleanupToken()
+				return
+			}
+			if err := c.persistPrefs(func(p *clip.Settings) {
+				p.SyncRepoFullName = repoInfo.FullName
+				p.SetSyncRepoPrivate(repoInfo.Private)
+			}); err != nil {
+				cleanupToken()
+				c.connecting.Set(false)
+				c.connectOpen.Set(true)
+				c.tokenDraft.Set("")
+				syncer.SetRepoFullName("")
+				syncer.ResetSession()
+				if c.notify != nil {
+					c.notify(syncConnectFailureNotification(root, err))
+				}
 				return
 			}
 			c.sessionGen++
-			c.waitingCode.Set("")
+			c.connecting.Set(false)
+			c.connectOpen.Set(false)
+			c.tokenDraft.Set("")
 			c.connected.Set(true)
-			c.hasSynced.Set(false)
-			c.lastSyncedAt.Set(time.Time{})
+			c.hasSynced.Set(true)
+			c.lastSyncedAt.Set(c.now())
 			c.user.Set(login)
 			c.repo.Set(repoInfo.FullName)
+			c.repoPrivate.Set(repoInfo.Private)
+			c.connectOpen.Set(false)
 			c.errorMsg.Set("")
 			c.statusMsg.Set("")
-			c.runSync(false, true)
+			if c.notify != nil {
+				c.notify(syncConnectedNotification(root, repoInfo.FullName))
+			}
+			c.notifySynced()
 		})
 	}()
 }
@@ -625,6 +722,7 @@ func (c *syncController) disconnect() {
 	c.stopTimers()
 	if c.syncer != nil {
 		c.syncer.ResetSession()
+		c.syncer.SetRepoFullName("")
 	}
 	if c.secrets != nil && c.syncer != nil {
 		tokenKey := c.syncer.TokenKey()
@@ -634,13 +732,20 @@ func (c *syncController) disconnect() {
 			_ = secrets.Delete(bgCtx, tokenKey)
 		}()
 	}
+	_ = c.persistPrefs(func(p *clip.Settings) {
+		p.SyncRepoFullName = ""
+		p.SetSyncRepoPrivate(true)
+	})
 	c.connected.Set(false)
 	c.hasSynced.Set(false)
 	c.lastSyncedAt.Set(time.Time{})
 	c.reenteringPassphrase = false
 	c.user.Set("")
 	c.repo.Set("")
-	c.waitingCode.Set("")
+	c.repoPrivate.Set(true)
+	c.connectOpen.Set(false)
+	c.connecting.Set(false)
+	c.tokenDraft.Set("")
 	c.syncing.Set(false)
 	c.statusMsg.Set("")
 	c.errorMsg.Set("")

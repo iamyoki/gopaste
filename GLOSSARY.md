@@ -49,5 +49,17 @@ _Avoid_: 图片选字框、文字叠层、OCR 浮层
 _Avoid_: 图片文字、识别结果、扫描文本
 
 **Sync Snapshot**:
-同步至远端私有仓库的当前有效 **Clip History** 状态集合。
+同步至远端 **Sync Repository** 的当前有效 **Clip History** 状态集合。
 _Avoid_: 备份包、提交历史、云端副本
+
+**Sync Repository**:
+用户显式选择并授权给 GoPaste 的单个远端仓库，用于存放该用户的 **Sync Snapshot**。
+_Avoid_: 同步目录、云仓库、备份仓库
+
+**GitHub Authorization**:
+用户授予 GoPaste 访问其单个 **Sync Repository** 的凭据，仅限该仓库的内容读写，保存在操作系统钥匙串中并由用户随时撤销。
+_Avoid_: token、PAT、密钥
+
+**System Notification**:
+由操作系统通知中心展示、在 **Main Panel** 失焦或关闭后仍可见的提醒。
+_Avoid_: 页内横幅、弹窗、toast

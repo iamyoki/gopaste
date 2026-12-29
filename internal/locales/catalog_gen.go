@@ -59,23 +59,22 @@ func For(cx *core.Scope) Messages {
 // its method, for code that calls the messages by name, such as a
 // binding that declares them to another language.
 var Parameters = map[string][]string{
-	"OcrErrorPrefix":            {"error_"},
-	"HotkeyHint":                {"shortcut"},
-	"SettingsHotkeyCurrent":     {"shortcut"},
-	"SettingsHotkeyTaken":       {"shortcut"},
-	"SettingsHotkeyUnsupported": {"shortcut"},
-	"SettingsDaysOption":        {"days"},
-	"SettingsVersionFooter":     {"version"},
-	"PasteErrorPrefix":          {"error_"},
-	"SyncStatusWaiting":         {"code"},
-	"SyncStatusConnected":       {"user"},
-	"SyncErrorPrefix":           {"error_"},
-	"SyncErrorRateLimited":      {"seconds"},
-	"UploadFailed":              {"error_"},
-	"ClipCount":                 {"count"},
-	"TimeMinutesAgo":            {"minutes"},
-	"TimeHoursAgo":              {"hours"},
-	"TimeDaysAgo":               {"days"},
+	"OcrErrorPrefix":                {"error_"},
+	"HotkeyHint":                    {"shortcut"},
+	"SettingsHotkeyCurrent":         {"shortcut"},
+	"SettingsHotkeyTaken":           {"shortcut"},
+	"SettingsHotkeyUnsupported":     {"shortcut"},
+	"SettingsDaysOption":            {"days"},
+	"SettingsVersionFooter":         {"version"},
+	"SyncStatusConnected":           {"user"},
+	"SyncErrorPrefix":               {"error_"},
+	"SyncErrorRateLimited":          {"seconds"},
+	"UploadFailed":                  {"error_"},
+	"ClipCount":                     {"count"},
+	"TimeMinutesAgo":                {"minutes"},
+	"TimeHoursAgo":                  {"hours"},
+	"TimeDaysAgo":                   {"days"},
+	"NotificationSyncConnectedBody": {"repo"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -83,24 +82,23 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts                     map[string]string
-	OcrErrorPrefix            func(error_ string) string
-	HotkeyHint                func(shortcut string) string
-	SettingsHotkeyCurrent     func(shortcut string) string
-	SettingsHotkeyTaken       func(shortcut string) string
-	SettingsHotkeyUnsupported func(shortcut string) string
-	SettingsDaysOption        func(days string) string
-	SettingsVersionFooter     func(version string) string
-	PasteErrorPrefix          func(error_ string) string
-	SyncStatusWaiting         func(code string) string
-	SyncStatusConnected       func(user string) string
-	SyncErrorPrefix           func(error_ string) string
-	SyncErrorRateLimited      func(seconds string) string
-	UploadFailed              func(error_ string) string
-	ClipCount                 func(count string) string
-	TimeMinutesAgo            func(minutes string) string
-	TimeHoursAgo              func(hours string) string
-	TimeDaysAgo               func(days string) string
+	Texts                         map[string]string
+	OcrErrorPrefix                func(error_ string) string
+	HotkeyHint                    func(shortcut string) string
+	SettingsHotkeyCurrent         func(shortcut string) string
+	SettingsHotkeyTaken           func(shortcut string) string
+	SettingsHotkeyUnsupported     func(shortcut string) string
+	SettingsDaysOption            func(days string) string
+	SettingsVersionFooter         func(version string) string
+	SyncStatusConnected           func(user string) string
+	SyncErrorPrefix               func(error_ string) string
+	SyncErrorRateLimited          func(seconds string) string
+	UploadFailed                  func(error_ string) string
+	ClipCount                     func(count string) string
+	TimeMinutesAgo                func(minutes string) string
+	TimeHoursAgo                  func(hours string) string
+	TimeDaysAgo                   func(days string) string
+	NotificationSyncConnectedBody func(repo string) string
 }
 
 var supplyMu sync.Mutex
@@ -188,20 +186,11 @@ const (
 	textSettingsClearAllButton
 	textSettingsClearConfirmTitle
 	textSettingsClearConfirmDesc
-	textAccessibilityDeniedBanner
-	textAccessibilityOpenSettings
-	textAccessibilityDismiss
-	textPasteErrorElevated
-	textPasteErrorFocusRestore
 	textSyncSectionTitle
 	textSyncSectionFooter
 	textSyncStatusLabel
-	textSyncStatusDisconnected
 	textSyncStatusSyncing
 	textSyncRepoLabel
-	textSyncRepoNameLabel
-	textSyncRepoNamePlaceholder
-	textSyncRepoNameInvalid
 	textSyncConnectButton
 	textSyncDisconnectButton
 	textSyncNowButton
@@ -232,10 +221,7 @@ const (
 	textSyncRemoteResetDone
 	textSyncLastSynced
 	textSyncBusy
-	textSyncErrorPublicRepo
 	textSyncErrorDecrypt
-	textSyncErrorAccessDenied
-	textSyncErrorExpired
 	textSyncErrorNotConfigured
 	textActionUploadSource
 	textUploadSucceeded
@@ -272,6 +258,44 @@ const (
 	textKindAudioBadge
 	textKindFileBadge
 	textTimeJustNow
+	textSettingsNotificationsLabel
+	textSettingsNotificationsDetail
+	textSettingsNotificationsSystemOff
+	textSettingsNotificationsOpenSystem
+	textSettingsSectionPermissions
+	textSettingsAccessibilityLabel
+	textSettingsAccessibilityDetail
+	textSettingsAccessibilityDeniedDetail
+	textSettingsAccessibilityGrant
+	textNotificationPasteCopiedTitle
+	textNotificationPasteElevatedBody
+	textNotificationPasteFocusRestoreBody
+	textNotificationPasteFailedTitle
+	textNotificationPasteFailedBody
+	textNotificationAccessibilityTitle
+	textNotificationAccessibilityBody
+	textNotificationActionOpenSettings
+	textNotificationSyncConnectedTitle
+	textNotificationSyncFailedTitle
+	textNotificationSyncFailedBody
+	textNotificationSyncFailedMultiRepo
+	textNotificationSyncFailedInvalidAuth
+	textNotificationSyncFailedNoRepo
+	textNotificationSyncFailedAccess
+	textNotificationSyncAuthExpiredTitle
+	textNotificationSyncAuthExpiredBody
+	textSyncDisconnectedTitle
+	textSyncDisconnectedDetail
+	textSyncStepCreateRepo
+	textSyncStepAuthorizeRepo
+	textSyncStepPasteToken
+	textSyncAuthorizeGuideDetail
+	textSyncCreateRepoButton
+	textSyncAuthorizeButton
+	textSyncTokenPlaceholder
+	textSyncConnecting
+	textSyncRepoPrivateChip
+	textSyncRepoPublicChip
 	numTexts
 )
 
@@ -357,20 +381,11 @@ var keyOfText = [numTexts]string{
 	"settingsClearAllButton",
 	"settingsClearConfirmTitle",
 	"settingsClearConfirmDesc",
-	"accessibilityDeniedBanner",
-	"accessibilityOpenSettings",
-	"accessibilityDismiss",
-	"pasteErrorElevated",
-	"pasteErrorFocusRestore",
 	"syncSectionTitle",
 	"syncSectionFooter",
 	"syncStatusLabel",
-	"syncStatusDisconnected",
 	"syncStatusSyncing",
 	"syncRepoLabel",
-	"syncRepoNameLabel",
-	"syncRepoNamePlaceholder",
-	"syncRepoNameInvalid",
 	"syncConnectButton",
 	"syncDisconnectButton",
 	"syncNowButton",
@@ -401,10 +416,7 @@ var keyOfText = [numTexts]string{
 	"syncRemoteResetDone",
 	"syncLastSynced",
 	"syncBusy",
-	"syncErrorPublicRepo",
 	"syncErrorDecrypt",
-	"syncErrorAccessDenied",
-	"syncErrorExpired",
 	"syncErrorNotConfigured",
 	"actionUploadSource",
 	"uploadSucceeded",
@@ -441,6 +453,44 @@ var keyOfText = [numTexts]string{
 	"kindAudioBadge",
 	"kindFileBadge",
 	"timeJustNow",
+	"settingsNotificationsLabel",
+	"settingsNotificationsDetail",
+	"settingsNotificationsSystemOff",
+	"settingsNotificationsOpenSystem",
+	"settingsSectionPermissions",
+	"settingsAccessibilityLabel",
+	"settingsAccessibilityDetail",
+	"settingsAccessibilityDeniedDetail",
+	"settingsAccessibilityGrant",
+	"notificationPasteCopiedTitle",
+	"notificationPasteElevatedBody",
+	"notificationPasteFocusRestoreBody",
+	"notificationPasteFailedTitle",
+	"notificationPasteFailedBody",
+	"notificationAccessibilityTitle",
+	"notificationAccessibilityBody",
+	"notificationActionOpenSettings",
+	"notificationSyncConnectedTitle",
+	"notificationSyncFailedTitle",
+	"notificationSyncFailedBody",
+	"notificationSyncFailedMultiRepo",
+	"notificationSyncFailedInvalidAuth",
+	"notificationSyncFailedNoRepo",
+	"notificationSyncFailedAccess",
+	"notificationSyncAuthExpiredTitle",
+	"notificationSyncAuthExpiredBody",
+	"syncDisconnectedTitle",
+	"syncDisconnectedDetail",
+	"syncStepCreateRepo",
+	"syncStepAuthorizeRepo",
+	"syncStepPasteToken",
+	"syncAuthorizeGuideDetail",
+	"syncCreateRepoButton",
+	"syncAuthorizeButton",
+	"syncTokenPlaceholder",
+	"syncConnecting",
+	"syncRepoPrivateChip",
+	"syncRepoPublicChip",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -524,20 +574,11 @@ Clear history
 Clear All History
 Clear all history?
 Permanently deletes all Clips, including pinned ones. This cannot be undone.
-Accessibility permission is required to Apply. Content was copied.
-Open Settings
-Dismiss
-Target app is running as administrator. Content was copied — press Ctrl+V manually.
-Could not restore focus to the previous app. Content was copied — press Ctrl+V manually.
 GitHub Sync
 
 Status
-Disconnected
 Syncing…
 Repository
-Repository name
-gopaste-sync
-Repository name may only contain letters, numbers, dots, hyphens, and underscores.
 Connect GitHub
 Disconnect
 Sync Now
@@ -568,13 +609,10 @@ Encryption turned off and synced.
 Remote reset with local data.
 Synced.
 Sync is in progress. Please try again.
-Sync repository must be private.
 Could not decrypt. Check your passphrase.
-GitHub authorization was denied.
-Device code expired. Try connecting again.
-GitHub OAuth Client ID is not configured.
+GitHub Sync is not configured.
 Upload Source File
-Source file uploaded to private repository.
+Source file uploaded to repository.
 File exceeds the 10 MiB manual upload limit.
 Connect GitHub in Settings before uploading source files.
 1 clip
@@ -608,6 +646,44 @@ Video
 Audio
 File
 Just now
+Notifications
+Important reminders are sent as system notifications
+Notifications are off in system settings
+Open Notification Settings
+Permissions
+Accessibility
+Used for automatic pasting
+Not granted; automatic pasting is unavailable
+Open Permission Settings
+Copied — paste manually
+Target app is running as administrator and can't be pasted into automatically, but the content was copied — paste it manually.
+Couldn't switch back to the previous app. The content was copied — switch back and press Ctrl+V.
+Automatic paste failed
+The content was copied — paste it manually.
+Accessibility permission needed
+Enable it so GoPaste can paste automatically. The content was copied.
+Open Settings
+GitHub connected
+GitHub connection failed
+Couldn't connect to GitHub. Check your network and try again.
+That authorization can access multiple repositories. Create a new authorization limited to one repository and try again.
+The authorization is invalid or expired. Create a new one and try again.
+That authorization can't access any repository. Check that a repository was selected when creating it.
+Couldn't access that repository. Make sure it was selected and allowed read/write access.
+GitHub authorization expired
+Reconnect GitHub Sync in Settings.
+Sync clipboard
+Connect GitHub to sync across devices
+Create repository
+Authorize repository
+Paste token
+On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the token. Do not choose All repositories.
+Create private repository on GitHub
+Choose repository & authorize
+Paste GitHub token
+Connecting…
+Private
+Public
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -691,20 +767,11 @@ OCR Text
 清空所有记录
 确认清空所有记录？
 将永久删除全部 Clip（包括已置顶），此操作无法撤销。
-未授予辅助功能权限，内容已复制，请授权以启用应用粘贴。
-打开设置
-关闭
-目标应用以管理员权限运行，内容已复制，请手动按 Ctrl+V 粘贴。
-无法恢复原应用焦点，内容已复制，请手动按 Ctrl+V 粘贴。
 GitHub 同步
 
 状态
-未连接
 正在同步…
 仓库
-私有仓库名
-gopaste-sync
-仓库名仅支持字母、数字、点、连字符与下划线。
 连接 GitHub
 断开连接
 立即同步
@@ -735,13 +802,10 @@ gopaste-sync
 已用本地数据重置远端。
 已同步。
 正在同步中，请稍后再试。
-同步仓库必须为私有仓库。
 无法解密，请检查加密口令。
-GitHub 授权已取消。
-验证码已过期，请重新连接。
-尚未配置 GitHub OAuth Client ID。
+尚未配置 GitHub 同步。
 手动上传源文件
-源文件已上传至私有仓库。
+源文件已上传至仓库。
 文件超过 10 MiB 上限，已拒绝上传。
 请先在设置中连接 GitHub 账号后再上传源文件。
 1 条
@@ -775,6 +839,44 @@ GitHub 授权已取消。
 音频
 文件
 刚刚
+通知
+重要提醒会通过系统通知发送
+系统已关闭通知
+打开系统通知设置
+授权
+辅助功能
+用于自动粘贴
+未授权，自动粘贴不可用
+去授权
+已复制，请手动粘贴
+目标应用以管理员身份运行，无法自动粘贴，但已复制，请手动粘贴。
+无法切回原应用，内容已复制，请切回后按 Ctrl+V 粘贴。
+自动粘贴失败
+内容已复制，请手动粘贴。
+需要开启辅助功能权限
+开启后 GoPaste 才能自动粘贴，内容已复制。
+打开设置
+GitHub 已连接
+GitHub 连接失败
+无法连接到 GitHub，请检查网络后重试。
+这个授权可以访问多个仓库，请重新创建一个仅限单个仓库的授权后重试。
+授权无效或已过期，请重新创建授权后重试。
+这个授权没有可访问的仓库，请确认创建时已选择仓库。
+无法访问该仓库，请确认授权时已选中它并允许读写。
+GitHub 授权已失效
+请重新连接 GitHub 同步。
+同步剪贴板
+连接 GitHub 后可在多台设备间同步
+创建仓库
+授权仓库
+粘贴 Token
+在打开的页面中选择「Only select repositories」，勾选要同步的仓库，权限保持 Contents 为 Read and write，生成并复制 Token。请勿选择 All repositories。
+在 GitHub 创建私有仓库
+在 GitHub 选择仓库并授权
+粘贴 GitHub Token
+正在连接…
+私有
+公开
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -854,8 +956,6 @@ func init() {
 		i18n.MessageSpec{Key: "settingsHotkeyUnsupported", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsDaysOption", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsVersionFooter", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "pasteErrorPrefix", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "syncStatusWaiting", Params: []i18n.Param{{Name: "code", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "syncStatusConnected", Params: []i18n.Param{{Name: "user", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "syncErrorPrefix", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "syncErrorRateLimited", Params: []i18n.Param{{Name: "seconds", Kind: i18n.ParamString}}},
@@ -864,6 +964,7 @@ func init() {
 		i18n.MessageSpec{Key: "timeMinutesAgo", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "timeHoursAgo", Params: []i18n.Param{{Name: "hours", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "timeDaysAgo", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "notificationSyncConnectedBody", Params: []i18n.Param{{Name: "repo", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -918,12 +1019,6 @@ func Supply(lang string, t Translation) {
 	if t.SettingsVersionFooter != nil {
 		s.SettingsVersionFooter = t.SettingsVersionFooter
 	}
-	if t.PasteErrorPrefix != nil {
-		s.PasteErrorPrefix = t.PasteErrorPrefix
-	}
-	if t.SyncStatusWaiting != nil {
-		s.SyncStatusWaiting = t.SyncStatusWaiting
-	}
 	if t.SyncStatusConnected != nil {
 		s.SyncStatusConnected = t.SyncStatusConnected
 	}
@@ -947,6 +1042,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.TimeDaysAgo != nil {
 		s.TimeDaysAgo = t.TimeDaysAgo
+	}
+	if t.NotificationSyncConnectedBody != nil {
+		s.NotificationSyncConnectedBody = t.NotificationSyncConnectedBody
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -1880,92 +1978,6 @@ func (msgs Messages) SettingsVersionFooter(version string) string {
 	}
 }
 
-// AccessibilityDeniedBanner says "Accessibility permission is required to Apply. Content was copied."
-// in the language the app shows under cx.
-func AccessibilityDeniedBanner(cx *core.Scope) string {
-	return textFor(cx, textAccessibilityDeniedBanner)
-}
-
-// AccessibilityDeniedBanner is the package's AccessibilityDeniedBanner in the language of msgs.
-func (msgs Messages) AccessibilityDeniedBanner() string {
-	return msgs.text(textAccessibilityDeniedBanner)
-}
-
-// AccessibilityOpenSettings says "Open Settings"
-// in the language the app shows under cx.
-func AccessibilityOpenSettings(cx *core.Scope) string {
-	return textFor(cx, textAccessibilityOpenSettings)
-}
-
-// AccessibilityOpenSettings is the package's AccessibilityOpenSettings in the language of msgs.
-func (msgs Messages) AccessibilityOpenSettings() string {
-	return msgs.text(textAccessibilityOpenSettings)
-}
-
-// AccessibilityDismiss says "Dismiss"
-// in the language the app shows under cx.
-func AccessibilityDismiss(cx *core.Scope) string { return textFor(cx, textAccessibilityDismiss) }
-
-// AccessibilityDismiss is the package's AccessibilityDismiss in the language of msgs.
-func (msgs Messages) AccessibilityDismiss() string { return msgs.text(textAccessibilityDismiss) }
-
-// PasteErrorPrefix says "Apply failed: {error}"
-// in the language the app shows under cx.
-func PasteErrorPrefix(cx *core.Scope, error_ string) string { return For(cx).PasteErrorPrefix(error_) }
-
-// PasteErrorPrefix is the package's PasteErrorPrefix in the language of msgs.
-func (msgs Messages) PasteErrorPrefix(error_ string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PasteErrorPrefix(error_))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pasteErrorPrefix", error_); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].PasteErrorPrefix; f != nil {
-					return f(error_)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pasteErrorPrefix", error_); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].PasteErrorPrefix; f != nil {
-					return f(error_)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "Apply failed: " + msgs.arg(error_)
-		case "zh-Hans":
-			return "应用失败：" + error_
-		}
-	}
-}
-
-// PasteErrorElevated says "Target app is running as administrator. Content was copied — press Ctrl+V manually."
-// in the language the app shows under cx.
-func PasteErrorElevated(cx *core.Scope) string { return textFor(cx, textPasteErrorElevated) }
-
-// PasteErrorElevated is the package's PasteErrorElevated in the language of msgs.
-func (msgs Messages) PasteErrorElevated() string { return msgs.text(textPasteErrorElevated) }
-
-// PasteErrorFocusRestore says "Could not restore focus to the previous app. Content was copied — press Ctrl+V manually."
-// in the language the app shows under cx.
-func PasteErrorFocusRestore(cx *core.Scope) string { return textFor(cx, textPasteErrorFocusRestore) }
-
-// PasteErrorFocusRestore is the package's PasteErrorFocusRestore in the language of msgs.
-func (msgs Messages) PasteErrorFocusRestore() string { return msgs.text(textPasteErrorFocusRestore) }
-
 // SyncSectionTitle says "GitHub Sync"
 // in the language the app shows under cx.
 func SyncSectionTitle(cx *core.Scope) string { return textFor(cx, textSyncSectionTitle) }
@@ -1986,56 +1998,6 @@ func SyncStatusLabel(cx *core.Scope) string { return textFor(cx, textSyncStatusL
 
 // SyncStatusLabel is the package's SyncStatusLabel in the language of msgs.
 func (msgs Messages) SyncStatusLabel() string { return msgs.text(textSyncStatusLabel) }
-
-// SyncStatusDisconnected says "Disconnected"
-// in the language the app shows under cx.
-func SyncStatusDisconnected(cx *core.Scope) string { return textFor(cx, textSyncStatusDisconnected) }
-
-// SyncStatusDisconnected is the package's SyncStatusDisconnected in the language of msgs.
-func (msgs Messages) SyncStatusDisconnected() string { return msgs.text(textSyncStatusDisconnected) }
-
-// SyncStatusWaiting says "Waiting for authorization — code {code} copied"
-// in the language the app shows under cx.
-func SyncStatusWaiting(cx *core.Scope, code string) string { return For(cx).SyncStatusWaiting(code) }
-
-// SyncStatusWaiting is the package's SyncStatusWaiting in the language of msgs.
-func (msgs Messages) SyncStatusWaiting(code string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SyncStatusWaiting(code))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "syncStatusWaiting", code); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].SyncStatusWaiting; f != nil {
-					return f(code)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "syncStatusWaiting", code); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].SyncStatusWaiting; f != nil {
-					return f(code)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "Waiting for authorization — code " + msgs.arg(code) + " copied"
-		case "zh-Hans":
-			return "等待浏览器授权 — 已复制验证码 " + code
-		}
-	}
-}
 
 // SyncStatusConnected says "Connected as @{user}"
 // in the language the app shows under cx.
@@ -2095,27 +2057,6 @@ func SyncRepoLabel(cx *core.Scope) string { return textFor(cx, textSyncRepoLabel
 
 // SyncRepoLabel is the package's SyncRepoLabel in the language of msgs.
 func (msgs Messages) SyncRepoLabel() string { return msgs.text(textSyncRepoLabel) }
-
-// SyncRepoNameLabel says "Repository name"
-// in the language the app shows under cx.
-func SyncRepoNameLabel(cx *core.Scope) string { return textFor(cx, textSyncRepoNameLabel) }
-
-// SyncRepoNameLabel is the package's SyncRepoNameLabel in the language of msgs.
-func (msgs Messages) SyncRepoNameLabel() string { return msgs.text(textSyncRepoNameLabel) }
-
-// SyncRepoNamePlaceholder says "gopaste-sync"
-// in the language the app shows under cx.
-func SyncRepoNamePlaceholder(cx *core.Scope) string { return textFor(cx, textSyncRepoNamePlaceholder) }
-
-// SyncRepoNamePlaceholder is the package's SyncRepoNamePlaceholder in the language of msgs.
-func (msgs Messages) SyncRepoNamePlaceholder() string { return msgs.text(textSyncRepoNamePlaceholder) }
-
-// SyncRepoNameInvalid says "Repository name may only contain letters, numbers, dots, hyphens, and underscores."
-// in the language the app shows under cx.
-func SyncRepoNameInvalid(cx *core.Scope) string { return textFor(cx, textSyncRepoNameInvalid) }
-
-// SyncRepoNameInvalid is the package's SyncRepoNameInvalid in the language of msgs.
-func (msgs Messages) SyncRepoNameInvalid() string { return msgs.text(textSyncRepoNameInvalid) }
 
 // SyncConnectButton says "Connect GitHub"
 // in the language the app shows under cx.
@@ -2455,13 +2396,6 @@ func (msgs Messages) SyncErrorRateLimited(seconds string) string {
 	}
 }
 
-// SyncErrorPublicRepo says "Sync repository must be private."
-// in the language the app shows under cx.
-func SyncErrorPublicRepo(cx *core.Scope) string { return textFor(cx, textSyncErrorPublicRepo) }
-
-// SyncErrorPublicRepo is the package's SyncErrorPublicRepo in the language of msgs.
-func (msgs Messages) SyncErrorPublicRepo() string { return msgs.text(textSyncErrorPublicRepo) }
-
 // SyncErrorDecrypt says "Could not decrypt. Check your passphrase."
 // in the language the app shows under cx.
 func SyncErrorDecrypt(cx *core.Scope) string { return textFor(cx, textSyncErrorDecrypt) }
@@ -2469,21 +2403,7 @@ func SyncErrorDecrypt(cx *core.Scope) string { return textFor(cx, textSyncErrorD
 // SyncErrorDecrypt is the package's SyncErrorDecrypt in the language of msgs.
 func (msgs Messages) SyncErrorDecrypt() string { return msgs.text(textSyncErrorDecrypt) }
 
-// SyncErrorAccessDenied says "GitHub authorization was denied."
-// in the language the app shows under cx.
-func SyncErrorAccessDenied(cx *core.Scope) string { return textFor(cx, textSyncErrorAccessDenied) }
-
-// SyncErrorAccessDenied is the package's SyncErrorAccessDenied in the language of msgs.
-func (msgs Messages) SyncErrorAccessDenied() string { return msgs.text(textSyncErrorAccessDenied) }
-
-// SyncErrorExpired says "Device code expired. Try connecting again."
-// in the language the app shows under cx.
-func SyncErrorExpired(cx *core.Scope) string { return textFor(cx, textSyncErrorExpired) }
-
-// SyncErrorExpired is the package's SyncErrorExpired in the language of msgs.
-func (msgs Messages) SyncErrorExpired() string { return msgs.text(textSyncErrorExpired) }
-
-// SyncErrorNotConfigured says "GitHub OAuth Client ID is not configured."
+// SyncErrorNotConfigured says "GitHub Sync is not configured."
 // in the language the app shows under cx.
 func SyncErrorNotConfigured(cx *core.Scope) string { return textFor(cx, textSyncErrorNotConfigured) }
 
@@ -2497,7 +2417,7 @@ func ActionUploadSource(cx *core.Scope) string { return textFor(cx, textActionUp
 // ActionUploadSource is the package's ActionUploadSource in the language of msgs.
 func (msgs Messages) ActionUploadSource() string { return msgs.text(textActionUploadSource) }
 
-// UploadSucceeded says "Source file uploaded to private repository."
+// UploadSucceeded says "Source file uploaded to repository."
 // in the language the app shows under cx.
 func UploadSucceeded(cx *core.Scope) string { return textFor(cx, textUploadSucceeded) }
 
@@ -2949,3 +2869,422 @@ func (msgs Messages) TimeDaysAgo(days string) string {
 		}
 	}
 }
+
+// SettingsNotificationsLabel says "Notifications"
+// in the language the app shows under cx.
+func SettingsNotificationsLabel(cx *core.Scope) string {
+	return textFor(cx, textSettingsNotificationsLabel)
+}
+
+// SettingsNotificationsLabel is the package's SettingsNotificationsLabel in the language of msgs.
+func (msgs Messages) SettingsNotificationsLabel() string {
+	return msgs.text(textSettingsNotificationsLabel)
+}
+
+// SettingsNotificationsDetail says "Important reminders are sent as system notifications"
+// in the language the app shows under cx.
+func SettingsNotificationsDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsNotificationsDetail)
+}
+
+// SettingsNotificationsDetail is the package's SettingsNotificationsDetail in the language of msgs.
+func (msgs Messages) SettingsNotificationsDetail() string {
+	return msgs.text(textSettingsNotificationsDetail)
+}
+
+// SettingsNotificationsSystemOff says "Notifications are off in system settings"
+// in the language the app shows under cx.
+func SettingsNotificationsSystemOff(cx *core.Scope) string {
+	return textFor(cx, textSettingsNotificationsSystemOff)
+}
+
+// SettingsNotificationsSystemOff is the package's SettingsNotificationsSystemOff in the language of msgs.
+func (msgs Messages) SettingsNotificationsSystemOff() string {
+	return msgs.text(textSettingsNotificationsSystemOff)
+}
+
+// SettingsNotificationsOpenSystem says "Open Notification Settings"
+// in the language the app shows under cx.
+func SettingsNotificationsOpenSystem(cx *core.Scope) string {
+	return textFor(cx, textSettingsNotificationsOpenSystem)
+}
+
+// SettingsNotificationsOpenSystem is the package's SettingsNotificationsOpenSystem in the language of msgs.
+func (msgs Messages) SettingsNotificationsOpenSystem() string {
+	return msgs.text(textSettingsNotificationsOpenSystem)
+}
+
+// SettingsSectionPermissions says "Permissions"
+// in the language the app shows under cx.
+func SettingsSectionPermissions(cx *core.Scope) string {
+	return textFor(cx, textSettingsSectionPermissions)
+}
+
+// SettingsSectionPermissions is the package's SettingsSectionPermissions in the language of msgs.
+func (msgs Messages) SettingsSectionPermissions() string {
+	return msgs.text(textSettingsSectionPermissions)
+}
+
+// SettingsAccessibilityLabel says "Accessibility"
+// in the language the app shows under cx.
+func SettingsAccessibilityLabel(cx *core.Scope) string {
+	return textFor(cx, textSettingsAccessibilityLabel)
+}
+
+// SettingsAccessibilityLabel is the package's SettingsAccessibilityLabel in the language of msgs.
+func (msgs Messages) SettingsAccessibilityLabel() string {
+	return msgs.text(textSettingsAccessibilityLabel)
+}
+
+// SettingsAccessibilityDetail says "Used for automatic pasting"
+// in the language the app shows under cx.
+func SettingsAccessibilityDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsAccessibilityDetail)
+}
+
+// SettingsAccessibilityDetail is the package's SettingsAccessibilityDetail in the language of msgs.
+func (msgs Messages) SettingsAccessibilityDetail() string {
+	return msgs.text(textSettingsAccessibilityDetail)
+}
+
+// SettingsAccessibilityDeniedDetail says "Not granted; automatic pasting is unavailable"
+// in the language the app shows under cx.
+func SettingsAccessibilityDeniedDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsAccessibilityDeniedDetail)
+}
+
+// SettingsAccessibilityDeniedDetail is the package's SettingsAccessibilityDeniedDetail in the language of msgs.
+func (msgs Messages) SettingsAccessibilityDeniedDetail() string {
+	return msgs.text(textSettingsAccessibilityDeniedDetail)
+}
+
+// SettingsAccessibilityGrant says "Open Permission Settings"
+// in the language the app shows under cx.
+func SettingsAccessibilityGrant(cx *core.Scope) string {
+	return textFor(cx, textSettingsAccessibilityGrant)
+}
+
+// SettingsAccessibilityGrant is the package's SettingsAccessibilityGrant in the language of msgs.
+func (msgs Messages) SettingsAccessibilityGrant() string {
+	return msgs.text(textSettingsAccessibilityGrant)
+}
+
+// NotificationPasteCopiedTitle says "Copied — paste manually"
+// in the language the app shows under cx.
+func NotificationPasteCopiedTitle(cx *core.Scope) string {
+	return textFor(cx, textNotificationPasteCopiedTitle)
+}
+
+// NotificationPasteCopiedTitle is the package's NotificationPasteCopiedTitle in the language of msgs.
+func (msgs Messages) NotificationPasteCopiedTitle() string {
+	return msgs.text(textNotificationPasteCopiedTitle)
+}
+
+// NotificationPasteElevatedBody says "Target app is running as administrator and can't be pasted into automatically, but the content was copied — paste it manually."
+// in the language the app shows under cx.
+func NotificationPasteElevatedBody(cx *core.Scope) string {
+	return textFor(cx, textNotificationPasteElevatedBody)
+}
+
+// NotificationPasteElevatedBody is the package's NotificationPasteElevatedBody in the language of msgs.
+func (msgs Messages) NotificationPasteElevatedBody() string {
+	return msgs.text(textNotificationPasteElevatedBody)
+}
+
+// NotificationPasteFocusRestoreBody says "Couldn't switch back to the previous app. The content was copied — switch back and press Ctrl+V."
+// in the language the app shows under cx.
+func NotificationPasteFocusRestoreBody(cx *core.Scope) string {
+	return textFor(cx, textNotificationPasteFocusRestoreBody)
+}
+
+// NotificationPasteFocusRestoreBody is the package's NotificationPasteFocusRestoreBody in the language of msgs.
+func (msgs Messages) NotificationPasteFocusRestoreBody() string {
+	return msgs.text(textNotificationPasteFocusRestoreBody)
+}
+
+// NotificationPasteFailedTitle says "Automatic paste failed"
+// in the language the app shows under cx.
+func NotificationPasteFailedTitle(cx *core.Scope) string {
+	return textFor(cx, textNotificationPasteFailedTitle)
+}
+
+// NotificationPasteFailedTitle is the package's NotificationPasteFailedTitle in the language of msgs.
+func (msgs Messages) NotificationPasteFailedTitle() string {
+	return msgs.text(textNotificationPasteFailedTitle)
+}
+
+// NotificationPasteFailedBody says "The content was copied — paste it manually."
+// in the language the app shows under cx.
+func NotificationPasteFailedBody(cx *core.Scope) string {
+	return textFor(cx, textNotificationPasteFailedBody)
+}
+
+// NotificationPasteFailedBody is the package's NotificationPasteFailedBody in the language of msgs.
+func (msgs Messages) NotificationPasteFailedBody() string {
+	return msgs.text(textNotificationPasteFailedBody)
+}
+
+// NotificationAccessibilityTitle says "Accessibility permission needed"
+// in the language the app shows under cx.
+func NotificationAccessibilityTitle(cx *core.Scope) string {
+	return textFor(cx, textNotificationAccessibilityTitle)
+}
+
+// NotificationAccessibilityTitle is the package's NotificationAccessibilityTitle in the language of msgs.
+func (msgs Messages) NotificationAccessibilityTitle() string {
+	return msgs.text(textNotificationAccessibilityTitle)
+}
+
+// NotificationAccessibilityBody says "Enable it so GoPaste can paste automatically. The content was copied."
+// in the language the app shows under cx.
+func NotificationAccessibilityBody(cx *core.Scope) string {
+	return textFor(cx, textNotificationAccessibilityBody)
+}
+
+// NotificationAccessibilityBody is the package's NotificationAccessibilityBody in the language of msgs.
+func (msgs Messages) NotificationAccessibilityBody() string {
+	return msgs.text(textNotificationAccessibilityBody)
+}
+
+// NotificationActionOpenSettings says "Open Settings"
+// in the language the app shows under cx.
+func NotificationActionOpenSettings(cx *core.Scope) string {
+	return textFor(cx, textNotificationActionOpenSettings)
+}
+
+// NotificationActionOpenSettings is the package's NotificationActionOpenSettings in the language of msgs.
+func (msgs Messages) NotificationActionOpenSettings() string {
+	return msgs.text(textNotificationActionOpenSettings)
+}
+
+// NotificationSyncConnectedTitle says "GitHub connected"
+// in the language the app shows under cx.
+func NotificationSyncConnectedTitle(cx *core.Scope) string {
+	return textFor(cx, textNotificationSyncConnectedTitle)
+}
+
+// NotificationSyncConnectedTitle is the package's NotificationSyncConnectedTitle in the language of msgs.
+func (msgs Messages) NotificationSyncConnectedTitle() string {
+	return msgs.text(textNotificationSyncConnectedTitle)
+}
+
+// NotificationSyncConnectedBody says "Clipboard sync started for {repo}."
+// in the language the app shows under cx.
+func NotificationSyncConnectedBody(cx *core.Scope, repo string) string {
+	return For(cx).NotificationSyncConnectedBody(repo)
+}
+
+// NotificationSyncConnectedBody is the package's NotificationSyncConnectedBody in the language of msgs.
+func (msgs Messages) NotificationSyncConnectedBody(repo string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.NotificationSyncConnectedBody(repo))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "notificationSyncConnectedBody", repo); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].NotificationSyncConnectedBody; f != nil {
+					return f(repo)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "notificationSyncConnectedBody", repo); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].NotificationSyncConnectedBody; f != nil {
+					return f(repo)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Clipboard sync started for " + msgs.arg(repo) + "."
+		case "zh-Hans":
+			return "剪贴板已开始同步到 " + repo + "。"
+		}
+	}
+}
+
+// NotificationSyncFailedTitle says "GitHub connection failed"
+// in the language the app shows under cx.
+func NotificationSyncFailedTitle(cx *core.Scope) string {
+	return textFor(cx, textNotificationSyncFailedTitle)
+}
+
+// NotificationSyncFailedTitle is the package's NotificationSyncFailedTitle in the language of msgs.
+func (msgs Messages) NotificationSyncFailedTitle() string {
+	return msgs.text(textNotificationSyncFailedTitle)
+}
+
+// NotificationSyncFailedBody says "Couldn't connect to GitHub. Check your network and try again."
+// in the language the app shows under cx.
+func NotificationSyncFailedBody(cx *core.Scope) string {
+	return textFor(cx, textNotificationSyncFailedBody)
+}
+
+// NotificationSyncFailedBody is the package's NotificationSyncFailedBody in the language of msgs.
+func (msgs Messages) NotificationSyncFailedBody() string {
+	return msgs.text(textNotificationSyncFailedBody)
+}
+
+// NotificationSyncFailedMultiRepo says "That authorization can access multiple repositories. Create a new authorization limited to one repository and try again."
+// in the language the app shows under cx.
+func NotificationSyncFailedMultiRepo(cx *core.Scope) string {
+	return textFor(cx, textNotificationSyncFailedMultiRepo)
+}
+
+// NotificationSyncFailedMultiRepo is the package's NotificationSyncFailedMultiRepo in the language of msgs.
+func (msgs Messages) NotificationSyncFailedMultiRepo() string {
+	return msgs.text(textNotificationSyncFailedMultiRepo)
+}
+
+// NotificationSyncFailedInvalidAuth says "The authorization is invalid or expired. Create a new one and try again."
+// in the language the app shows under cx.
+func NotificationSyncFailedInvalidAuth(cx *core.Scope) string {
+	return textFor(cx, textNotificationSyncFailedInvalidAuth)
+}
+
+// NotificationSyncFailedInvalidAuth is the package's NotificationSyncFailedInvalidAuth in the language of msgs.
+func (msgs Messages) NotificationSyncFailedInvalidAuth() string {
+	return msgs.text(textNotificationSyncFailedInvalidAuth)
+}
+
+// NotificationSyncFailedNoRepo says "That authorization can't access any repository. Check that a repository was selected when creating it."
+// in the language the app shows under cx.
+func NotificationSyncFailedNoRepo(cx *core.Scope) string {
+	return textFor(cx, textNotificationSyncFailedNoRepo)
+}
+
+// NotificationSyncFailedNoRepo is the package's NotificationSyncFailedNoRepo in the language of msgs.
+func (msgs Messages) NotificationSyncFailedNoRepo() string {
+	return msgs.text(textNotificationSyncFailedNoRepo)
+}
+
+// NotificationSyncFailedAccess says "Couldn't access that repository. Make sure it was selected and allowed read/write access."
+// in the language the app shows under cx.
+func NotificationSyncFailedAccess(cx *core.Scope) string {
+	return textFor(cx, textNotificationSyncFailedAccess)
+}
+
+// NotificationSyncFailedAccess is the package's NotificationSyncFailedAccess in the language of msgs.
+func (msgs Messages) NotificationSyncFailedAccess() string {
+	return msgs.text(textNotificationSyncFailedAccess)
+}
+
+// NotificationSyncAuthExpiredTitle says "GitHub authorization expired"
+// in the language the app shows under cx.
+func NotificationSyncAuthExpiredTitle(cx *core.Scope) string {
+	return textFor(cx, textNotificationSyncAuthExpiredTitle)
+}
+
+// NotificationSyncAuthExpiredTitle is the package's NotificationSyncAuthExpiredTitle in the language of msgs.
+func (msgs Messages) NotificationSyncAuthExpiredTitle() string {
+	return msgs.text(textNotificationSyncAuthExpiredTitle)
+}
+
+// NotificationSyncAuthExpiredBody says "Reconnect GitHub Sync in Settings."
+// in the language the app shows under cx.
+func NotificationSyncAuthExpiredBody(cx *core.Scope) string {
+	return textFor(cx, textNotificationSyncAuthExpiredBody)
+}
+
+// NotificationSyncAuthExpiredBody is the package's NotificationSyncAuthExpiredBody in the language of msgs.
+func (msgs Messages) NotificationSyncAuthExpiredBody() string {
+	return msgs.text(textNotificationSyncAuthExpiredBody)
+}
+
+// SyncDisconnectedTitle says "Sync clipboard"
+// in the language the app shows under cx.
+func SyncDisconnectedTitle(cx *core.Scope) string { return textFor(cx, textSyncDisconnectedTitle) }
+
+// SyncDisconnectedTitle is the package's SyncDisconnectedTitle in the language of msgs.
+func (msgs Messages) SyncDisconnectedTitle() string { return msgs.text(textSyncDisconnectedTitle) }
+
+// SyncDisconnectedDetail says "Connect GitHub to sync across devices"
+// in the language the app shows under cx.
+func SyncDisconnectedDetail(cx *core.Scope) string { return textFor(cx, textSyncDisconnectedDetail) }
+
+// SyncDisconnectedDetail is the package's SyncDisconnectedDetail in the language of msgs.
+func (msgs Messages) SyncDisconnectedDetail() string { return msgs.text(textSyncDisconnectedDetail) }
+
+// SyncStepCreateRepo says "Create repository"
+// in the language the app shows under cx.
+func SyncStepCreateRepo(cx *core.Scope) string { return textFor(cx, textSyncStepCreateRepo) }
+
+// SyncStepCreateRepo is the package's SyncStepCreateRepo in the language of msgs.
+func (msgs Messages) SyncStepCreateRepo() string { return msgs.text(textSyncStepCreateRepo) }
+
+// SyncStepAuthorizeRepo says "Authorize repository"
+// in the language the app shows under cx.
+func SyncStepAuthorizeRepo(cx *core.Scope) string { return textFor(cx, textSyncStepAuthorizeRepo) }
+
+// SyncStepAuthorizeRepo is the package's SyncStepAuthorizeRepo in the language of msgs.
+func (msgs Messages) SyncStepAuthorizeRepo() string { return msgs.text(textSyncStepAuthorizeRepo) }
+
+// SyncStepPasteToken says "Paste token"
+// in the language the app shows under cx.
+func SyncStepPasteToken(cx *core.Scope) string { return textFor(cx, textSyncStepPasteToken) }
+
+// SyncStepPasteToken is the package's SyncStepPasteToken in the language of msgs.
+func (msgs Messages) SyncStepPasteToken() string { return msgs.text(textSyncStepPasteToken) }
+
+// SyncAuthorizeGuideDetail says "On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the token. Do not choose All repositories."
+// in the language the app shows under cx.
+func SyncAuthorizeGuideDetail(cx *core.Scope) string {
+	return textFor(cx, textSyncAuthorizeGuideDetail)
+}
+
+// SyncAuthorizeGuideDetail is the package's SyncAuthorizeGuideDetail in the language of msgs.
+func (msgs Messages) SyncAuthorizeGuideDetail() string {
+	return msgs.text(textSyncAuthorizeGuideDetail)
+}
+
+// SyncCreateRepoButton says "Create private repository on GitHub"
+// in the language the app shows under cx.
+func SyncCreateRepoButton(cx *core.Scope) string { return textFor(cx, textSyncCreateRepoButton) }
+
+// SyncCreateRepoButton is the package's SyncCreateRepoButton in the language of msgs.
+func (msgs Messages) SyncCreateRepoButton() string { return msgs.text(textSyncCreateRepoButton) }
+
+// SyncAuthorizeButton says "Choose repository & authorize"
+// in the language the app shows under cx.
+func SyncAuthorizeButton(cx *core.Scope) string { return textFor(cx, textSyncAuthorizeButton) }
+
+// SyncAuthorizeButton is the package's SyncAuthorizeButton in the language of msgs.
+func (msgs Messages) SyncAuthorizeButton() string { return msgs.text(textSyncAuthorizeButton) }
+
+// SyncTokenPlaceholder says "Paste GitHub token"
+// in the language the app shows under cx.
+func SyncTokenPlaceholder(cx *core.Scope) string { return textFor(cx, textSyncTokenPlaceholder) }
+
+// SyncTokenPlaceholder is the package's SyncTokenPlaceholder in the language of msgs.
+func (msgs Messages) SyncTokenPlaceholder() string { return msgs.text(textSyncTokenPlaceholder) }
+
+// SyncConnecting says "Connecting…"
+// in the language the app shows under cx.
+func SyncConnecting(cx *core.Scope) string { return textFor(cx, textSyncConnecting) }
+
+// SyncConnecting is the package's SyncConnecting in the language of msgs.
+func (msgs Messages) SyncConnecting() string { return msgs.text(textSyncConnecting) }
+
+// SyncRepoPrivateChip says "Private"
+// in the language the app shows under cx.
+func SyncRepoPrivateChip(cx *core.Scope) string { return textFor(cx, textSyncRepoPrivateChip) }
+
+// SyncRepoPrivateChip is the package's SyncRepoPrivateChip in the language of msgs.
+func (msgs Messages) SyncRepoPrivateChip() string { return msgs.text(textSyncRepoPrivateChip) }
+
+// SyncRepoPublicChip says "Public"
+// in the language the app shows under cx.
+func SyncRepoPublicChip(cx *core.Scope) string { return textFor(cx, textSyncRepoPublicChip) }
+
+// SyncRepoPublicChip is the package's SyncRepoPublicChip in the language of msgs.
+func (msgs Messages) SyncRepoPublicChip() string { return msgs.text(textSyncRepoPublicChip) }

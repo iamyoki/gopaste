@@ -6,11 +6,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 
 	"gopaste/internal/domain/clip"
-	"gopaste/internal/locales"
 )
 
 const (
@@ -144,9 +141,7 @@ func (a *App) pasteClip(id string) {
 			return
 		}
 		if elevated {
-			if a.pasteError != nil {
-				a.pasteError.Set(locales.PasteErrorElevated(a.root))
-			}
+			a.notifyPasteElevated(a.root)
 			return
 		}
 		if keepFocus && !alwaysOnTop {
@@ -158,8 +153,8 @@ func (a *App) pasteClip(id string) {
 		// we never paste into GoPaste's own search input.
 		if a.focusRestorer == nil || !a.focusRestorer.Restore() {
 			a.applyingPaste = false
-			if a.focusRestorer != nil && a.pasteError != nil {
-				a.pasteError.Set(locales.PasteErrorFocusRestore(a.root))
+			if a.focusRestorer != nil {
+				a.notifyPasteFocusRestore(a.root)
 			}
 			return
 		}
@@ -170,9 +165,7 @@ func (a *App) pasteClip(id string) {
 			return
 		}
 		if elevated {
-			if a.pasteError != nil {
-				a.pasteError.Set(locales.PasteErrorElevated(a.root))
-			}
+			a.notifyPasteElevated(a.root)
 			return
 		}
 	}
@@ -200,38 +193,25 @@ func (a *App) pasteClip(id string) {
 				if errors.Is(err, clip.ErrAccessibilityDenied) {
 					root.Post(func() {
 						a.applyingPaste = false
-						if a.accessibilityDenied != nil {
-							a.accessibilityDenied.Set(true)
-						}
-						if a.pasteError != nil {
-							a.pasteError.Set("")
-						}
+						a.notifyAccessibilityMissing(root)
 					})
 				} else if errors.Is(err, clip.ErrTargetElevated) {
 					root.Post(func() {
 						a.applyingPaste = false
-						if a.pasteError != nil {
-							a.pasteError.Set(locales.PasteErrorElevated(root))
-						}
+						a.notifyPasteElevated(root)
 					})
 				} else if err != nil {
 					if errors.Is(err, context.Canceled) {
 						return
 					}
-					msg := err.Error()
 					root.Post(func() {
 						a.applyingPaste = false
-						if a.pasteError != nil {
-							a.pasteError.Set(locales.PasteErrorPrefix(root, msg))
-						}
+						a.notifyPasteFailed(root)
 					})
 				} else {
 					root.Post(func() {
 						if a.accessibilityDenied != nil && a.accessibilityDenied.GetUntracked() {
 							a.accessibilityDenied.Set(false)
-						}
-						if a.pasteError != nil && a.pasteError.GetUntracked() != "" {
-							a.pasteError.Set("")
 						}
 					})
 					if keepFocus {
@@ -284,96 +264,5 @@ func (a *App) pasteSelected() {
 	id := a.selectedID.GetUntracked()
 	if id != "" {
 		a.pasteClip(id)
-	}
-}
-
-func (a *App) accessibilityBanner(cx *core.Scope) core.Node {
-	return core.View{
-		Style: core.Style{FlexShrink: core.NoShrink},
-		Children: []core.Node{
-			core.Show{
-				When: a.accessibilityDenied.Get,
-				Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						TestID: "accessibility-banner",
-						Style: core.Style{
-							Direction:    core.Row,
-							AlignItems:   core.AlignCenter,
-							Gap:          spaceSM,
-							Margin:       core.Symmetric(spaceSM, spaceMD),
-							Padding:      core.Symmetric(spaceSM, spaceMD),
-							CornerRadius: radiusControl,
-							BorderWidth:  1,
-							Background:   ui.ColorInset,
-							BorderColor:  core.ColorWarning,
-						},
-						Children: []core.Node{
-							core.Text{
-								ContentFunc: func() string { return locales.AccessibilityDeniedBanner(cx) },
-								Style:       typeCaption.Merge(core.Style{FlexGrow: 1, Color: core.ColorText}),
-							},
-							ui.Button{
-								TestID:   "open-accessibility-settings",
-								TextFunc: func() string { return locales.AccessibilityOpenSettings(cx) },
-								Variant:  ui.ButtonOutline,
-								Size:     ui.SizeSmall,
-								OnPress: func() {
-									cx.OpenPermissionSettings(core.PermissionAccessibility, func(opened bool) {
-										if !opened {
-											cx.OpenURL(accessibilitySettingsURL, nil)
-										}
-									})
-								},
-							},
-							ui.IconButton{
-								TestID:    "dismiss-accessibility-banner",
-								Icon:      lucide.X,
-								LabelFunc: func() string { return locales.AccessibilityDismiss(cx) },
-								Size:      22,
-								IconSize:  12,
-								OnPress: func() {
-									a.accessibilityDenied.Set(false)
-								},
-							},
-						},
-					}
-				},
-			},
-			core.Show{
-				When: func() bool { return !a.accessibilityDenied.Get() && a.pasteError.Get() != "" },
-				Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						TestID: "paste-error-banner",
-						Style: core.Style{
-							Direction:    core.Row,
-							AlignItems:   core.AlignCenter,
-							Gap:          spaceSM,
-							Margin:       core.Symmetric(spaceSM, spaceMD),
-							Padding:      core.Symmetric(spaceSM, spaceMD),
-							CornerRadius: radiusControl,
-							BorderWidth:  1,
-							Background:   ui.ColorInset,
-							BorderColor:  ui.ColorDown,
-						},
-						Children: []core.Node{
-							core.Text{
-								ContentFunc: a.pasteError.Get,
-								Style:       typeCaption.Merge(core.Style{FlexGrow: 1, Color: core.ColorText}),
-							},
-							ui.IconButton{
-								TestID:    "dismiss-paste-error-banner",
-								Icon:      lucide.X,
-								LabelFunc: func() string { return locales.AccessibilityDismiss(cx) },
-								Size:      22,
-								IconSize:  12,
-								OnPress: func() {
-									a.pasteError.Set("")
-								},
-							},
-						},
-					}
-				},
-			},
-		},
 	}
 }

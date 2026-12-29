@@ -146,13 +146,15 @@ type fakeRefPatch struct {
 func newFakeGitHub(t *testing.T, owner, repoName string) *fakeGitHub {
 	t.Helper()
 	f := &fakeGitHub{
-		owner:    owner,
-		repoName: repoName,
-		blobs:    make(map[string][]byte),
-		trees:    make(map[string][]fakeTreeEntry),
-		commits:  make(map[string]fakeCommit),
-		refs:     make(map[string]string),
-		uploads:  make(map[string][]byte),
+		owner:       owner,
+		repoName:    repoName,
+		repoExists:  true,
+		repoPrivate: true,
+		blobs:       make(map[string][]byte),
+		trees:       make(map[string][]fakeTreeEntry),
+		commits:     make(map[string]fakeCommit),
+		refs:        make(map[string]string),
+		uploads:     make(map[string][]byte),
 	}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serveHTTP))
 	t.Cleanup(f.server.Close)
@@ -197,6 +199,26 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/user":
 		_ = json.NewEncoder(w).Encode(map[string]any{"login": f.owner})
+
+	case r.Method == http.MethodGet && r.URL.Path == "/user/repos":
+		repos := []map[string]any{}
+		if f.repoExists {
+			repos = append(repos, map[string]any{
+				"name":           f.repoName,
+				"full_name":      f.owner + "/" + f.repoName,
+				"private":        f.repoPrivate,
+				"default_branch": "main",
+			})
+		}
+		_ = json.NewEncoder(w).Encode(repos)
+
+	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/branches"):
+		want := "/repos/" + f.owner + "/" + f.repoName + "/branches"
+		if r.URL.Path != want || !f.repoExists {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]map[string]any{})
 
 	case r.Method == http.MethodGet && r.URL.Path == repoPrefix:
 		if !f.repoExists {
@@ -440,38 +462,78 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func TestSyncerAutoCreatesPrivateRepoAndRejectsPublic(t *testing.T) {
+func TestSyncerValidateAuthorizationSingleMultiAndNoRepo(t *testing.T) {
 	fg := newFakeGitHub(t, "alice", "gopaste-sync")
-	sec := newMemSecrets()
-	_ = sec.Set(context.Background(), SecretTokenKey, "gho_tok")
+	fg.repoExists = true
+	fg.repoPrivate = true
+	s := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: fg.server.URL})
 
-	s := NewSyncerWithConfig(sec, newMemMedia(t), Config{
-		OAuthBaseURL: fg.server.URL,
-		APIBaseURL:   fg.server.URL,
-		ClientID:     "cid",
-	})
-	s.SetEncryptionEnabled(false)
-
-	repo, err := s.EnsurePrivateRepo(context.Background(), "alice")
+	repo, err := s.ValidateAuthorization(context.Background(), "gho_tok")
 	if err != nil {
-		t.Fatalf("EnsurePrivateRepo: %v", err)
-	}
-	if !fg.createdRepo || !fg.createdPriv || !fg.createdAuto {
-		t.Fatalf("expected private auto_init repo created, got created=%v priv=%v auto=%v", fg.createdRepo, fg.createdPriv, fg.createdAuto)
+		t.Fatalf("ValidateAuthorization single repo: %v", err)
 	}
 	if repo.FullName != "alice/gopaste-sync" || !repo.Private {
 		t.Fatalf("unexpected repo info: %+v", repo)
 	}
 
-	// Refuse a public repo with the same name to prevent leaking clipboard data.
-	fg.mu.Lock()
-	fg.repoPrivate = false
-	fg.mu.Unlock()
-	if _, err := s.EnsurePrivateRepo(context.Background(), "alice"); err == nil {
-		t.Fatal("expected error when sync repository is public")
+	// GitHub's /user/repos can list many repositories the user owns even when a
+	// fine-grained token only reaches one; probing Contents access finds the
+	// single authorized repository.
+	regression := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/user/repos":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"name": "a", "full_name": "alice/a", "private": true},
+				{"name": "b", "full_name": "alice/b", "private": true},
+				{"name": "c", "full_name": "alice/c", "private": true},
+			})
+		case r.URL.Path == "/repos/alice/b/branches":
+			_ = json.NewEncoder(w).Encode([]map[string]any{})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer regression.Close()
+	rs := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: regression.URL})
+	got, err := rs.ValidateAuthorization(context.Background(), "github_pat_single")
+	if err != nil {
+		t.Fatalf("ValidateAuthorization metadata-visible repos: %v", err)
+	}
+	if got.FullName != "alice/b" {
+		t.Fatalf("ValidateAuthorization picked %q, want alice/b", got.FullName)
+	}
+
+	// Two repositories actually reachable by the token are rejected.
+	multiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/user/repos":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"name": "a", "full_name": "alice/a", "private": true},
+				{"name": "b", "full_name": "alice/b", "private": true},
+			})
+		default:
+			_ = json.NewEncoder(w).Encode([]map[string]any{})
+		}
+	}))
+	defer multiSrv.Close()
+	ms := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: multiSrv.URL})
+	if _, err := ms.ValidateAuthorization(context.Background(), "gho_tok"); !errors.Is(err, clip.ErrSyncMultiRepo) {
+		t.Fatalf("multi-repo err = %v, want ErrSyncMultiRepo", err)
+	}
+
+	// Empty authorization is rejected.
+	emptySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode([]map[string]any{})
+	}))
+	defer emptySrv.Close()
+	es := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: emptySrv.URL})
+	if _, err := es.ValidateAuthorization(context.Background(), "gho_tok"); !errors.Is(err, clip.ErrSyncNoRepo) {
+		t.Fatalf("no-repo err = %v, want ErrSyncNoRepo", err)
 	}
 }
-
 func TestSyncerEncryptedAndPlaintextRoundTrip(t *testing.T) {
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	pngBytes := []byte("\x89PNG\r\n\x1a\nfake-image-payload")
@@ -484,7 +546,7 @@ func TestSyncerEncryptedAndPlaintextRoundTrip(t *testing.T) {
 		_ = secA.Set(context.Background(), SecretPassphraseKey, "super-secret")
 		mediaA := newMemMedia(t)
 
-		sA := NewSyncerWithConfig(secA, mediaA, Config{APIBaseURL: fg.server.URL})
+		sA := NewSyncerWithConfig(secA, mediaA, Config{APIBaseURL: fg.server.URL, RepoFullName: fg.owner + "/" + fg.repoName})
 		if sA.EncryptionEnabled() {
 			t.Fatal("expected encryption disabled by default")
 		}
@@ -523,7 +585,7 @@ func TestSyncerEncryptedAndPlaintextRoundTrip(t *testing.T) {
 		_ = secB.Set(context.Background(), SecretTokenKey, "tok-b")
 		_ = secB.Set(context.Background(), SecretPassphraseKey, "super-secret")
 		mediaB := newMemMedia(t)
-		sB := NewSyncerWithConfig(secB, mediaB, Config{APIBaseURL: fg.server.URL})
+		sB := NewSyncerWithConfig(secB, mediaB, Config{APIBaseURL: fg.server.URL, RepoFullName: fg.owner + "/" + fg.repoName})
 
 		pulled, err := sB.PullSnapshot(context.Background())
 		if err != nil {
@@ -559,7 +621,7 @@ func TestSyncerEncryptedAndPlaintextRoundTrip(t *testing.T) {
 		_ = sec.Set(context.Background(), SecretTokenKey, "tok")
 		media := newMemMedia(t)
 
-		s := NewSyncerWithConfig(sec, media, Config{APIBaseURL: fg.server.URL})
+		s := NewSyncerWithConfig(sec, media, Config{APIBaseURL: fg.server.URL, RepoFullName: fg.owner + "/" + fg.repoName})
 		s.SetEncryptionEnabled(false)
 
 		clips := []clip.Clip{
@@ -595,6 +657,7 @@ func TestSyncerSingleCommitCompactionDropsDeletedImagesAndOversizedMedia(t *test
 
 	s := NewSyncerWithConfig(sec, media, Config{
 		APIBaseURL:       fg.server.URL,
+		RepoFullName:     fg.owner + "/" + fg.repoName,
 		MaxAutoImageSize: 10 << 20, // 10 MiB
 	})
 	s.SetEncryptionEnabled(false)
@@ -720,7 +783,7 @@ func TestSyncerManualUploadValidationAndSuccess(t *testing.T) {
 	fg := newFakeGitHub(t, "alice", "gopaste-sync")
 	sec := newMemSecrets()
 	_ = sec.Set(context.Background(), SecretTokenKey, "tok")
-	s := NewSyncerWithConfig(sec, newMemMedia(t), Config{APIBaseURL: fg.server.URL})
+	s := NewSyncerWithConfig(sec, newMemMedia(t), Config{APIBaseURL: fg.server.URL, RepoFullName: fg.owner + "/" + fg.repoName})
 	s.SetEncryptionEnabled(false)
 
 	dir := t.TempDir()
@@ -800,7 +863,7 @@ func TestSyncerPushSnapshotPreservesUploads(t *testing.T) {
 	sec := newMemSecrets()
 	_ = sec.Set(context.Background(), SecretTokenKey, "tok")
 	media := newMemMedia(t)
-	s := NewSyncerWithConfig(sec, media, Config{APIBaseURL: fg.server.URL})
+	s := NewSyncerWithConfig(sec, media, Config{APIBaseURL: fg.server.URL, RepoFullName: fg.owner + "/" + fg.repoName})
 	s.SetEncryptionEnabled(false)
 
 	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
@@ -864,7 +927,7 @@ func TestSyncerUploadMediaErrorsOnMissingFileAndDir(t *testing.T) {
 	fg := newFakeGitHub(t, "alice", "gopaste-sync")
 	sec := newMemSecrets()
 	_ = sec.Set(context.Background(), SecretTokenKey, "tok")
-	s := NewSyncerWithConfig(sec, newMemMedia(t), Config{APIBaseURL: fg.server.URL})
+	s := NewSyncerWithConfig(sec, newMemMedia(t), Config{APIBaseURL: fg.server.URL, RepoFullName: fg.owner + "/" + fg.repoName})
 	s.SetEncryptionEnabled(false)
 
 	missing := filepath.Join(t.TempDir(), "does-not-exist.pdf")
@@ -912,34 +975,16 @@ func TestSyncerAuthenticatedUserErrorClassification(t *testing.T) {
 	}
 }
 
-func TestSyncerCustomRepoName(t *testing.T) {
-	fg := newFakeGitHub(t, "alice", "my-custom-clips")
-	sec := newMemSecrets()
-	_ = sec.Set(context.Background(), SecretTokenKey, "gho_tok")
-
-	s := NewSyncerWithConfig(sec, newMemMedia(t), Config{
-		APIBaseURL: fg.server.URL,
-		ClientID:   "cid",
-	})
-	s.SetRepoName("  my-custom-clips  ")
-	if got := s.Config().RepoName; got != "my-custom-clips" {
-		t.Fatalf("Config().RepoName = %q, want my-custom-clips", got)
+func TestSyncerRepoFullName(t *testing.T) {
+	s := NewSyncerWithConfig(nil, nil, Config{})
+	s.SetRepoFullName("  alice/my-custom-clips  ")
+	if got := s.RepoFullName(); got != "alice/my-custom-clips" {
+		t.Fatalf("RepoFullName() = %q, want alice/my-custom-clips", got)
 	}
-
-	repo, err := s.EnsurePrivateRepo(context.Background(), "alice")
-	if err != nil {
-		t.Fatalf("EnsurePrivateRepo custom repo: %v", err)
-	}
-	if repo.FullName != "alice/my-custom-clips" || !fg.createdRepo || !fg.createdPriv {
-		t.Fatalf("unexpected custom repo info: %+v created=%v priv=%v", repo, fg.createdRepo, fg.createdPriv)
-	}
-
-	s.SetRepoName("   ")
-	if got := s.Config().RepoName; got != DefaultRepoName {
-		t.Fatalf("empty SetRepoName should fall back to %q, got %q", DefaultRepoName, got)
+	if len(s.RepoFullName()) == 0 {
+		t.Fatal("expected non-empty repo full name")
 	}
 }
-
 func TestSyncerRateLimitErrorParsing(t *testing.T) {
 	resetUnix := fmt.Sprintf("%d", time.Now().Add(45*time.Second).Unix())
 	httpDate := time.Now().Add(20 * time.Second).UTC().Format(http.TimeFormat)
@@ -1072,7 +1117,7 @@ func TestSyncerEncryptionTransitionsForceRewrite(t *testing.T) {
 		t.Fatalf("%s: expected KindColor clip %q in pulled snapshot, got %+v", label, colorText, pulled)
 	}
 
-	s := NewSyncerWithConfig(sec, media, Config{APIBaseURL: fg.server.URL})
+	s := NewSyncerWithConfig(sec, media, Config{APIBaseURL: fg.server.URL, RepoFullName: fg.owner + "/" + fg.repoName})
 
 	// 1. Start plaintext (default).
 	if err := s.PushSnapshot(context.Background(), clips); err != nil {
@@ -1209,9 +1254,8 @@ func TestIncrementalPushReusesRemoteMediaBlobs(t *testing.T) {
 			}
 			media := newMemMedia(t)
 			s := NewSyncerWithConfig(sec, media, Config{
-				OAuthBaseURL: fg.server.URL,
 				APIBaseURL:   fg.server.URL,
-				ClientID:     "client-1",
+				RepoFullName: fg.owner + "/" + fg.repoName,
 			})
 			s.SetEncryptionEnabled(tc.enc)
 
@@ -1294,9 +1338,8 @@ func TestIncrementalPullSkipsLocallyCachedImagesAndUnchangedHead(t *testing.T) {
 	// Device A pushes 2 images.
 	mediaA := newMemMedia(t)
 	syncerA := NewSyncerWithConfig(sec, mediaA, Config{
-		OAuthBaseURL: fg.server.URL,
 		APIBaseURL:   fg.server.URL,
-		ClientID:     "client-1",
+		RepoFullName: fg.owner + "/" + fg.repoName,
 	})
 	img1 := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("cached-one")...)
 	img2 := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("remote-two")...)
@@ -1318,9 +1361,8 @@ func TestIncrementalPullSkipsLocallyCachedImagesAndUnchangedHead(t *testing.T) {
 	mediaB := newMemMedia(t)
 	cachedP1, _ := mediaB.SaveMedia(h1, img1)
 	syncerB := NewSyncerWithConfig(sec, mediaB, Config{
-		OAuthBaseURL: fg.server.URL,
 		APIBaseURL:   fg.server.URL,
-		ClientID:     "client-1",
+		RepoFullName: fg.owner + "/" + fg.repoName,
 	})
 	fg.mu.Lock()
 	fg.contentGetCalls = 0
@@ -1401,9 +1443,8 @@ func TestPushSnapshotReadsImageFilePathFallbackAndEnforcesSizeLimit(t *testing.T
 	_ = sec.Set(context.Background(), SecretTokenKey, "gho_file_img")
 	media := newMemMedia(t)
 	s := NewSyncerWithConfig(sec, media, Config{
-		OAuthBaseURL: fg.server.URL,
 		APIBaseURL:   fg.server.URL,
-		ClientID:     "client-1",
+		RepoFullName: fg.owner + "/" + fg.repoName,
 	})
 
 	dir := t.TempDir()
@@ -1439,9 +1480,8 @@ func TestPushSnapshotReadsImageFilePathFallbackAndEnforcesSizeLimit(t *testing.T
 
 	mediaB := newMemMedia(t)
 	syncerB := NewSyncerWithConfig(sec, mediaB, Config{
-		OAuthBaseURL: fg.server.URL,
 		APIBaseURL:   fg.server.URL,
-		ClientID:     "client-1",
+		RepoFullName: fg.owner + "/" + fg.repoName,
 	})
 	pulled, err := syncerB.PullSnapshot(context.Background())
 	if err != nil {
@@ -1468,9 +1508,8 @@ func TestPushSnapshotPreservesNonSniffedImageExtensions(t *testing.T) {
 	_ = sec.Set(context.Background(), SecretTokenKey, "gho_ext_img")
 	media := newMemMedia(t)
 	s := NewSyncerWithConfig(sec, media, Config{
-		OAuthBaseURL: fg.server.URL,
 		APIBaseURL:   fg.server.URL,
-		ClientID:     "client-1",
+		RepoFullName: fg.owner + "/" + fg.repoName,
 	})
 
 	dir := t.TempDir()

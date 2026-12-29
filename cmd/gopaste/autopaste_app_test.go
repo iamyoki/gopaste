@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -236,7 +237,7 @@ func TestAutoPasteAccessibilityDeniedDegradesGracefully(t *testing.T) {
 	app.HotKey("ctrl+v")
 	panel := app.Surface("id:main-panel")
 	if panel.Exists("id:accessibility-banner") {
-		t.Fatal("expected accessibility banner to be hidden before permission denial")
+		t.Fatal("expected no inline accessibility banner")
 	}
 
 	panel.Key("enter")
@@ -249,23 +250,28 @@ func TestAutoPasteAccessibilityDeniedDegradesGracefully(t *testing.T) {
 
 	app.Advance(60 * time.Millisecond)
 	app.WaitUntil(time.Second, func() bool { return paster.calls.Load() == 1 })
-
-	// Reopening the panel shows the non-blocking banner with Settings jump and Dismiss.
-	app.HotKey("ctrl+v")
-	panel = app.Surface("id:main-panel")
-	if !panel.Exists("id:accessibility-banner") {
-		t.Fatal("expected accessibility banner to appear after ErrAccessibilityDenied")
+	app.Settle()
+	if len(app.Notifications) == 0 {
+		t.Fatal("expected accessibility notification after ErrAccessibilityDenied")
+	}
+	n := app.Notifications[len(app.Notifications)-1]
+	if !strings.Contains(n.Title, "Accessibility permission needed") {
+		t.Fatalf("notification title = %q", n.Title)
 	}
 
-	panel.Press("id:open-accessibility-settings")
+	// Red dot badge on the More button guides to Settings → System → Permissions.
+	app.HotKey("ctrl+v")
+	panel = app.Surface("id:main-panel")
+	if !panel.Exists("id:more-menu-badge") {
+		t.Fatal("expected red dot badge on More button when accessibility is denied")
+	}
+
+	// Notification action opens the macOS permission settings page.
+	app.ChooseNotificationAction("accessibility:missing", "open-settings", "")
+	app.Settle()
 	found := slices.Contains(app.PermissionSettings, core.PermissionAccessibility)
 	if !found {
 		t.Fatalf("PermissionSettings = %v, want %v", app.PermissionSettings, core.PermissionAccessibility)
-	}
-
-	panel.Press("id:dismiss-accessibility-banner")
-	if panel.Exists("id:accessibility-banner") {
-		t.Fatal("expected accessibility banner to hide after dismiss")
 	}
 }
 
@@ -285,12 +291,15 @@ func TestAutoPasteNonAccessibilityErrorShowsBanner(t *testing.T) {
 
 	app.HotKey("alt+v")
 	panel = app.Surface("id:main-panel")
-	if !panel.Exists("id:paste-error-banner") {
-		t.Fatal("expected non-accessibility paste error banner to appear")
-	}
-	panel.Press("id:dismiss-paste-error-banner")
 	if panel.Exists("id:paste-error-banner") {
-		t.Fatal("expected paste error banner hidden after dismiss")
+		t.Fatal("expected no inline paste error banner")
+	}
+	if len(app.Notifications) == 0 {
+		t.Fatal("expected a system notification for generic paste failure")
+	}
+	n := app.Notifications[len(app.Notifications)-1]
+	if !strings.Contains(n.Title, "Automatic paste failed") {
+		t.Fatalf("notification title = %q", n.Title)
 	}
 }
 
@@ -644,8 +653,20 @@ func TestApplyElevatedTargetSkipsPasterAndShowsBanner(t *testing.T) {
 	if app.Clipboard != "admin-target-text" {
 		t.Fatalf("clipboard = %q, want admin-target-text", app.Clipboard)
 	}
-	if !panel.Exists("id:paste-error-banner") {
-		t.Fatal("expected paste-error-banner for elevated target window")
+	if panel.Exists("id:paste-error-banner") {
+		t.Fatal("expected no inline paste error banner")
+	}
+	app.Settle()
+	found := false
+	for _, n := range app.Notifications {
+		if strings.Contains(n.Title, "Copied — paste manually") &&
+			strings.Contains(n.Body, "administrator") &&
+			strings.Contains(n.Body, "paste it manually") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected elevated target notification, got %+v", app.Notifications)
 	}
 	app.Advance(200 * time.Millisecond)
 	if got := paster.calls.Load(); got != 0 {

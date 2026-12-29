@@ -1,5 +1,5 @@
-// Package github implements clip.Syncer using GitHub OAuth Device Flow and
-// single-commit snapshot updates via the GitHub REST / Git Data API (see ADR-0002).
+// Package github implements clip.Syncer using single-commit snapshot updates
+// via the GitHub REST / Git Data API for a user-selected Sync Repository.
 package github
 
 import (
@@ -33,16 +33,14 @@ const (
 
 	maxSyncBlobConcurrency = 3
 
-	// DefaultOAuthBaseURL is GitHub's OAuth host.
-	DefaultOAuthBaseURL = "https://github.com"
 	// DefaultAPIBaseURL is GitHub's REST API host.
 	DefaultAPIBaseURL = "https://api.github.com"
-	// DefaultRepoName is the private repository created for GoPaste sync.
-	DefaultRepoName = "gopaste-sync"
+	// DefaultRepoName is the suggested repository name for new sync repositories.
+	DefaultRepoName = clip.DefaultSyncRepoName
 	// DefaultBranch is the branch holding the single-commit Sync Snapshot.
 	DefaultBranch = "main"
 
-	// SecretTokenKey stores the GitHub OAuth token inside clip.Secrets (OS keychain).
+	// SecretTokenKey stores the GitHub Authorization inside clip.Secrets (OS keychain).
 	SecretTokenKey = "github.token"
 	// SecretPassphraseKey stores the optional AES-256-GCM passphrase inside clip.Secrets.
 	SecretPassphraseKey = "github.passphrase"
@@ -54,12 +52,11 @@ const (
 	githubAcceptHeader = "application/vnd.github+json"
 )
 
-// ErrPublicRepository is returned when the configured sync repository exists
-// on GitHub but is public, preventing accidental exposure of Clip History.
-var ErrPublicRepository = clip.ErrSyncPublicRepository
-
 // ErrUnauthorized indicates GitHub explicitly rejected the stored token (HTTP 401).
 var ErrUnauthorized = clip.ErrSyncUnauthorized
+
+// ErrNotAuthenticated indicates no GitHub Authorization is stored.
+var ErrNotAuthenticated = clip.ErrSyncNotAuthenticated
 
 // RateLimitError indicates GitHub throttled a request with HTTP 403 or 429.
 type RateLimitError = clip.RateLimitError
@@ -115,27 +112,18 @@ func parseRateLimitError(status int, header http.Header, raw []byte) *RateLimitE
 	}
 }
 
-// Config customizes GitHub OAuth and REST API endpoints and limits.
+// Config customizes GitHub REST API endpoints and limits.
 type Config struct {
-	OAuthBaseURL     string
 	APIBaseURL       string
-	ClientID         string
-	RepoName         string
+	RepoFullName     string
 	Branch           string
 	HTTPClient       *http.Client
 	MaxAutoImageSize int64
-	PollInterval     time.Duration
 }
 
 func (c Config) withDefaults() Config {
-	if c.OAuthBaseURL == "" {
-		c.OAuthBaseURL = DefaultOAuthBaseURL
-	}
 	if c.APIBaseURL == "" {
 		c.APIBaseURL = DefaultAPIBaseURL
-	}
-	if c.RepoName == "" {
-		c.RepoName = DefaultRepoName
 	}
 	if c.Branch == "" {
 		c.Branch = DefaultBranch
@@ -146,7 +134,7 @@ func (c Config) withDefaults() Config {
 	return c
 }
 
-// RepoInfo summarizes the remote private GitHub sync repository.
+// RepoInfo summarizes the connected GitHub Sync Repository.
 type RepoInfo = clip.SyncRepoInfo
 
 // Snapshot is the JSON document persisted as snapshot.json or snapshot.enc.
@@ -175,7 +163,7 @@ type SnapshotClip struct {
 	UpdatedAt time.Time       `json:"updated_at"`
 }
 
-// Syncer implements clip.Syncer backed by a private GitHub repository.
+// Syncer implements clip.Syncer backed by a configured GitHub repository.
 type Syncer struct {
 	secrets clip.Secrets
 	media   clip.MediaStore
@@ -185,7 +173,7 @@ type Syncer struct {
 	mu               sync.RWMutex
 	encrypt          bool
 	owner            string
-	repo             string
+	repoFullName     string
 	lastPullHeadSHA  string
 	lastPullEnc      bool
 	lastPullPassHash [32]byte
@@ -208,12 +196,12 @@ func NewSyncerWithConfig(secrets clip.Secrets, media clip.MediaStore, cfg Config
 		client = &http.Client{Timeout: 60 * time.Second}
 	}
 	return &Syncer{
-		secrets: secrets,
-		media:   media,
-		cfg:     resolved,
-		client:  client,
-		encrypt: false,
-		repo:    resolved.RepoName,
+		secrets:      secrets,
+		media:        media,
+		cfg:          resolved,
+		client:       client,
+		encrypt:      false,
+		repoFullName: strings.TrimSpace(resolved.RepoFullName),
 	}
 }
 
@@ -224,7 +212,7 @@ var (
 	_ clip.SnapshotSyncer = (*Syncer)(nil)
 )
 
-// TokenKey returns the OS keychain key used for the GitHub OAuth token.
+// TokenKey returns the OS keychain key used for the GitHub Authorization.
 func (s *Syncer) TokenKey() string { return SecretTokenKey }
 
 // PassphraseKey returns the OS keychain key used for the encryption passphrase.
@@ -233,14 +221,17 @@ func (s *Syncer) PassphraseKey() string { return SecretPassphraseKey }
 // MaxManualUploadBytes returns the manual Video/Audio/File upload size limit.
 func (s *Syncer) MaxManualUploadBytes() int64 { return DefaultMaxManualUploadBytes }
 
-// RepoName returns the effective target repository name.
-func (s *Syncer) RepoName() string { return s.repoName() }
+// RepoFullName returns the connected Sync Repository full name (owner/repo).
+func (s *Syncer) RepoFullName() string {
+	s.mu.RLock()
+	full := s.repoFullName
+	s.mu.RUnlock()
+	return full
+}
 
 // Config returns the effective Syncer configuration.
 func (s *Syncer) Config() Config {
-	cfg := s.cfg
-	cfg.RepoName = s.repoName()
-	return cfg
+	return s.cfg
 }
 
 func (s *Syncer) invalidatePullCacheLocked() {
@@ -257,29 +248,44 @@ func (s *Syncer) invalidatePullCache() {
 	s.mu.Unlock()
 }
 
-// SetRepoName updates the target private GitHub repository name. An empty
-// name reverts to DefaultRepoName.
-func (s *Syncer) SetRepoName(name string) {
-	trimmed := strings.TrimSpace(name)
-	if trimmed == "" {
-		trimmed = DefaultRepoName
+// SetRepoFullName sets the connected Sync Repository full name (owner/repo).
+func (s *Syncer) SetRepoFullName(fullName string) {
+	trimmed := strings.TrimSpace(fullName)
+	if len(trimmed) > 0 && strings.HasPrefix(trimmed, "/") {
+		trimmed = strings.TrimPrefix(trimmed, "/")
 	}
 	s.mu.Lock()
-	if s.repo != trimmed {
+	if s.repoFullName != trimmed {
 		s.invalidatePullCacheLocked()
 	}
-	s.repo = trimmed
+	s.repoFullName = trimmed
 	s.mu.Unlock()
 }
 
-func (s *Syncer) repoName() string {
-	s.mu.RLock()
-	name := s.repo
-	s.mu.RUnlock()
-	if strings.TrimSpace(name) == "" {
-		return DefaultRepoName
+func splitRepoFullName(fullName string) (owner, name string, ok bool) {
+	fullName = strings.TrimSpace(fullName)
+	owner, name, found := strings.Cut(fullName, "/")
+	if !found || strings.TrimSpace(owner) == "" || strings.TrimSpace(name) == "" || strings.Contains(name, "/") {
+		return "", "", false
 	}
+	return strings.TrimSpace(owner), strings.TrimSpace(name), true
+}
+
+func (s *Syncer) repoParts() (string, string, error) {
+	owner, name, ok := splitRepoFullName(s.RepoFullName())
+	if !ok {
+		return "", "", clip.ErrNotConfigured
+	}
+	return owner, name, nil
+}
+
+func (s *Syncer) repoName() string {
+	_, name, _ := splitRepoFullName(s.RepoFullName())
 	return name
+}
+
+func (s *Syncer) repoBasePath(owner, name string) string {
+	return fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(name))
 }
 
 // SetMediaStore attaches or replaces the MediaStore used for Image Clip blobs.
@@ -413,6 +419,9 @@ func (s *Syncer) apiRequest(ctx context.Context, method, path, tok string, paylo
 	if rlErr := parseRateLimitError(resp.StatusCode, resp.Header, raw); rlErr != nil {
 		return resp.StatusCode, raw, rlErr
 	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		return resp.StatusCode, raw, fmt.Errorf("%w: HTTP %d: %s", ErrUnauthorized, resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
 	return resp.StatusCode, raw, nil
 }
 
@@ -457,57 +466,160 @@ func (s *Syncer) fetchUser(ctx context.Context, tok string) (string, error) {
 	return user.Login, nil
 }
 
-// EnsurePrivateRepo verifies that the sync repository exists and is private,
-// creating a private auto-initialized repository if it does not yet exist.
-func (s *Syncer) EnsurePrivateRepo(ctx context.Context, owner string) (RepoInfo, error) {
-	tok, err := s.token(ctx)
+// ValidateAuthorization verifies that token grants Contents read access to
+// exactly one repository (the user-selected Sync Repository) and returns its
+// metadata. GitHub's /user/repos endpoint lists all repositories the user can
+// see (metadata:read applies account-wide), so each candidate is probed through
+// the Contents-scoped branches endpoint to find the repositories the token was
+// actually granted. It never stores the token or mutates Syncer state.
+func (s *Syncer) ValidateAuthorization(ctx context.Context, token string) (RepoInfo, error) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return RepoInfo{}, ErrNotAuthenticated
+	}
+	repos, err := s.listVisibleRepos(ctx, token)
 	if err != nil {
 		return RepoInfo{}, err
 	}
-	return s.ensurePrivateRepoWithToken(ctx, tok, owner)
+	if len(repos) == 0 {
+		return RepoInfo{}, clip.ErrSyncNoRepo
+	}
+
+	probeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	type probeResult struct {
+		repo       RepoInfo
+		accessible bool
+		err        error
+	}
+	jobs := make(chan RepoInfo)
+	results := make(chan probeResult)
+	workers := min(4, len(repos))
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for repo := range jobs {
+				if probeCtx.Err() != nil {
+					return
+				}
+				ok, probeErr := s.hasContentsAccess(probeCtx, token, repo)
+				select {
+				case results <- probeResult{repo: repo, accessible: ok, err: probeErr}:
+				case <-probeCtx.Done():
+					return
+				}
+				if probeCtx.Err() != nil {
+					return
+				}
+			}
+		}()
+	}
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+	go func() {
+		defer close(jobs)
+		for _, repo := range repos {
+			select {
+			case jobs <- repo:
+			case <-probeCtx.Done():
+				return
+			}
+		}
+	}()
+
+	var accessible []RepoInfo
+	var firstErr error
+	for res := range results {
+		if res.err != nil {
+			if firstErr == nil && !errors.Is(res.err, context.Canceled) {
+				firstErr = res.err
+				cancel()
+			}
+			continue
+		}
+		if res.accessible {
+			accessible = append(accessible, res.repo)
+			if len(accessible) >= 2 {
+				cancel()
+			}
+		}
+	}
+	if firstErr != nil {
+		return RepoInfo{}, firstErr
+	}
+	switch len(accessible) {
+	case 0:
+		return RepoInfo{}, clip.ErrSyncNoRepo
+	case 1:
+		return accessible[0], nil
+	default:
+		return RepoInfo{}, clip.ErrSyncMultiRepo
+	}
+}
+func (s *Syncer) listVisibleRepos(ctx context.Context, token string) ([]RepoInfo, error) {
+	var all []RepoInfo
+	for page := 1; page <= 10; page++ {
+		path := fmt.Sprintf("/user/repos?per_page=100&affiliation=owner,collaborator,organization_member&page=%d", page)
+		status, raw, err := s.apiRequest(ctx, http.MethodGet, path, token, nil)
+		if err != nil {
+			return nil, fmt.Errorf("github sync: list visible repos: %w", err)
+		}
+		if status == http.StatusUnauthorized {
+			return nil, fmt.Errorf("%w: HTTP %d: %s", ErrUnauthorized, status, strings.TrimSpace(string(raw)))
+		}
+		if status != http.StatusOK {
+			return nil, fmt.Errorf("github sync: list visible repos HTTP %d: %s", status, strings.TrimSpace(string(raw)))
+		}
+		var repos []RepoInfo
+		if err := json.Unmarshal(raw, &repos); err != nil {
+			return nil, fmt.Errorf("github sync: parse visible repos: %w", err)
+		}
+		all = append(all, repos...)
+		if len(repos) < 100 {
+			break
+		}
+	}
+	return all, nil
 }
 
-func (s *Syncer) ensurePrivateRepoWithToken(ctx context.Context, tok, owner string) (RepoInfo, error) {
-	repoName := s.repoName()
-	path := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(repoName))
-	status, raw, err := s.apiRequest(ctx, http.MethodGet, path, tok, nil)
+func (s *Syncer) hasContentsAccess(ctx context.Context, token string, repo RepoInfo) (bool, error) {
+	owner, name, ok := splitRepoFullName(repo.FullName)
+	if !ok || repo.Name == "" {
+		return false, nil
+	}
+	path := fmt.Sprintf("/repos/%s/%s/branches?per_page=1", url.PathEscape(owner), url.PathEscape(name))
+	status, _, err := s.apiRequest(ctx, http.MethodGet, path, token, nil)
 	if err != nil {
-		return RepoInfo{}, fmt.Errorf("github sync: check repo: %w", err)
-	}
-	if status == http.StatusOK {
-		var repo RepoInfo
-		if err := json.Unmarshal(raw, &repo); err != nil {
-			return RepoInfo{}, fmt.Errorf("github sync: parse repo: %w", err)
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return false, err
 		}
-		if !repo.Private {
-			return RepoInfo{}, ErrPublicRepository
+		if errors.Is(err, ErrUnauthorized) {
+			return false, err
 		}
-		return repo, nil
+		var rlErr *RateLimitError
+		if errors.As(err, &rlErr) {
+			return false, err
+		}
+		// Transport errors are reported; other HTTP errors are decided by status.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			return false, err
+		}
 	}
-	if status != http.StatusNotFound {
-		return RepoInfo{}, fmt.Errorf("github sync: check repo HTTP %d: %s", status, strings.TrimSpace(string(raw)))
+	switch status {
+	case http.StatusOK, http.StatusConflict:
+		// 200: accessible; 409: accessible but the repository is empty.
+		return true, nil
+	case http.StatusUnauthorized:
+		return false, fmt.Errorf("%w: HTTP %d", ErrUnauthorized, status)
+	default:
+		return false, nil
 	}
-
-	status, raw, err = s.apiRequest(ctx, http.MethodPost, "/user/repos", tok, map[string]any{
-		"name":        repoName,
-		"private":     true,
-		"auto_init":   true,
-		"description": "GoPaste private clipboard sync repository",
-	})
-	if err != nil {
-		return RepoInfo{}, fmt.Errorf("github sync: create private repo: %w", err)
-	}
-	if status != http.StatusCreated && status != http.StatusOK {
-		return RepoInfo{}, fmt.Errorf("github sync: create repo HTTP %d: %s", status, strings.TrimSpace(string(raw)))
-	}
-	var repo RepoInfo
-	if err := json.Unmarshal(raw, &repo); err != nil {
-		return RepoInfo{}, fmt.Errorf("github sync: parse created repo: %w", err)
-	}
-	if !repo.Private {
-		return RepoInfo{}, ErrPublicRepository
-	}
-	return repo, nil
 }
 
 type gitTreeEntry struct {
@@ -737,11 +849,8 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 			return err
 		}
 	}
-	owner, err := s.fetchUser(ctx, tok)
+	owner, _, err := s.repoParts()
 	if err != nil {
-		return err
-	}
-	if _, err := s.ensurePrivateRepoWithToken(ctx, tok, owner); err != nil {
 		return err
 	}
 
@@ -999,7 +1108,7 @@ func (s *Syncer) PullSnapshotWithTombstones(ctx context.Context) ([]clip.Clip, m
 	if err != nil {
 		return nil, nil, err
 	}
-	owner, err := s.fetchUser(ctx, tok)
+	owner, _, err := s.repoParts()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1013,13 +1122,6 @@ func (s *Syncer) PullSnapshotWithTombstones(ctx context.Context) ([]clip.Clip, m
 	}
 	if status != http.StatusOK {
 		return nil, nil, fmt.Errorf("github sync: check repo HTTP %d: %s", status, strings.TrimSpace(string(raw)))
-	}
-	var repo RepoInfo
-	if err := json.Unmarshal(raw, &repo); err != nil {
-		return nil, nil, err
-	}
-	if !repo.Private {
-		return nil, nil, ErrPublicRepository
 	}
 
 	media := s.mediaStore()
@@ -1289,11 +1391,8 @@ func (s *Syncer) UploadMedia(ctx context.Context, c clip.Clip, maxBytes int64) e
 		return clip.ErrFileTooLarge
 	}
 
-	owner, err := s.fetchUser(ctx, tok)
+	owner, _, err := s.repoParts()
 	if err != nil {
-		return err
-	}
-	if _, err := s.ensurePrivateRepoWithToken(ctx, tok, owner); err != nil {
 		return err
 	}
 

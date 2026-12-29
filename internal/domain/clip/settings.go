@@ -14,7 +14,8 @@ const (
 	DefaultMaxItems = 200
 	// DefaultMaxDays is the default rolling Clip History age limit in days.
 	DefaultMaxDays = 30
-	// DefaultSyncRepoName is the default private GitHub repository for sync.
+	// DefaultSyncRepoName is the suggested GitHub repository name offered when
+	// users create a new repository for sync.
 	DefaultSyncRepoName = "gopaste-sync"
 )
 
@@ -23,8 +24,6 @@ var (
 	ErrInvalidHotKey = errors.New("clip: invalid global shortcut")
 	// ErrInvalidRetention indicates retention limits are not positive integers.
 	ErrInvalidRetention = errors.New("clip: retention limits must be non-negative")
-	// ErrInvalidSyncRepoName indicates a custom GitHub sync repository name is invalid.
-	ErrInvalidSyncRepoName = errors.New("clip: invalid sync repository name")
 )
 
 // Settings stores user-configurable GoPaste preferences.
@@ -32,15 +31,17 @@ var (
 // and sidebar open state are kept in memory only and reset to defaults on every
 // launch. Existing JSON keys are preserved for backwards compatibility.
 type Settings struct {
-	HotKey              string `json:"hot_key"`
-	MaxItems            int    `json:"max_items"`
-	MaxDays             int    `json:"max_days"`
-	RetentionConfigured bool   `json:"retention_configured,omitempty"`
-	LaunchAtLogin       bool   `json:"launch_at_login"`
-	EncryptionEnabled   *bool  `json:"encryption_enabled,omitempty"`
-	SyncRepoName        string `json:"sync_repo_name,omitempty"`
-	PromoteOnApply      bool   `json:"promote_on_apply,omitempty"`
-	KeepFocusOnApply    bool   `json:"keep_focus_on_apply,omitempty"`
+	HotKey               string `json:"hot_key"`
+	MaxItems             int    `json:"max_items"`
+	MaxDays              int    `json:"max_days"`
+	RetentionConfigured  bool   `json:"retention_configured,omitempty"`
+	LaunchAtLogin        bool   `json:"launch_at_login"`
+	EncryptionEnabled    *bool  `json:"encryption_enabled,omitempty"`
+	SyncRepoFullName     string `json:"sync_repo_full_name,omitempty"`
+	SyncRepoPrivate      *bool  `json:"sync_repo_private,omitempty"`
+	NotificationsEnabled *bool  `json:"notifications_enabled,omitempty"`
+	PromoteOnApply       bool   `json:"promote_on_apply,omitempty"`
+	KeepFocusOnApply     bool   `json:"keep_focus_on_apply,omitempty"`
 }
 
 // IsEncryptionEnabled returns whether client-side Sync Snapshot encryption is
@@ -58,37 +59,34 @@ func (s *Settings) SetEncryptionEnabled(on bool) {
 	s.EncryptionEnabled = &v
 }
 
-// EffectiveSyncRepoName returns the trimmed custom sync repository name, or
-// DefaultSyncRepoName when empty.
-func (s Settings) EffectiveSyncRepoName() string {
-	trimmed := strings.TrimSpace(s.SyncRepoName)
-	if trimmed == "" {
-		return DefaultSyncRepoName
+// IsSyncRepoPrivate returns whether the connected Sync Repository is private,
+// defaulting to true when unset.
+func (s Settings) IsSyncRepoPrivate() bool {
+	if s.SyncRepoPrivate == nil {
+		return true
 	}
-	return trimmed
+	return *s.SyncRepoPrivate
 }
 
-// ValidateSyncRepoName trims raw and validates it as a GitHub repository name.
-// Empty strings resolve to DefaultSyncRepoName.
-func ValidateSyncRepoName(raw string) (string, error) {
-	name := strings.TrimSpace(raw)
-	if name == "" {
-		return DefaultSyncRepoName, nil
+// SetSyncRepoPrivate sets the SyncRepoPrivate preference pointer.
+func (s *Settings) SetSyncRepoPrivate(private bool) {
+	v := private
+	s.SyncRepoPrivate = &v
+}
+
+// IsNotificationsEnabled returns whether GoPaste may show System Notifications,
+// defaulting to true when unset.
+func (s Settings) IsNotificationsEnabled() bool {
+	if s.NotificationsEnabled == nil {
+		return true
 	}
-	if len(name) > 100 || name == "." || name == ".." {
-		return "", ErrInvalidSyncRepoName
-	}
-	for i := 0; i < len(name); i++ {
-		ch := name[i]
-		valid := (ch >= 'a' && ch <= 'z') ||
-			(ch >= 'A' && ch <= 'Z') ||
-			(ch >= '0' && ch <= '9') ||
-			ch == '-' || ch == '_' || ch == '.'
-		if !valid {
-			return "", ErrInvalidSyncRepoName
-		}
-	}
-	return name, nil
+	return *s.NotificationsEnabled
+}
+
+// SetNotificationsEnabled sets the NotificationsEnabled preference pointer.
+func (s *Settings) SetNotificationsEnabled(on bool) {
+	v := on
+	s.NotificationsEnabled = &v
 }
 
 // SettingsStore persists user Settings locally.
@@ -100,14 +98,15 @@ type SettingsStore interface {
 // DefaultSettings returns GoPaste's default preferences for defaultHotKey.
 func DefaultSettings(defaultHotKey string) Settings {
 	encOn := false
+	notifOn := true
 	return Settings{
-		HotKey:              NormalizeHotKey(defaultHotKey),
-		MaxItems:            DefaultMaxItems,
-		MaxDays:             DefaultMaxDays,
-		RetentionConfigured: true,
-		LaunchAtLogin:       false,
-		EncryptionEnabled:   &encOn,
-		SyncRepoName:        DefaultSyncRepoName,
+		HotKey:               NormalizeHotKey(defaultHotKey),
+		MaxItems:             DefaultMaxItems,
+		MaxDays:              DefaultMaxDays,
+		RetentionConfigured:  true,
+		LaunchAtLogin:        false,
+		EncryptionEnabled:    &encOn,
+		NotificationsEnabled: &notifOn,
 	}
 }
 
@@ -201,9 +200,6 @@ func (s Settings) Validate() error {
 	}
 	if !s.RetentionConfigured && (s.MaxItems == 0 || s.MaxDays == 0) {
 		return ErrInvalidRetention
-	}
-	if _, err := ValidateSyncRepoName(s.SyncRepoName); err != nil {
-		return err
 	}
 	return nil
 }

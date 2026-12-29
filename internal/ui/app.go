@@ -123,7 +123,7 @@ type App struct {
 	clearConfirmOpen    *core.Signal[bool]
 	previewOpen         *core.Signal[bool]
 	accessibilityDenied *core.Signal[bool]
-	pasteError          *core.Signal[string]
+	notificationPerm    *core.Signal[core.NotificationPermission]
 
 	searchRef         core.Ref
 	clipListScrollRef core.Ref
@@ -178,7 +178,6 @@ func (a *App) Mount(cx *core.Scope) {
 	a.previewOpen = core.NewSignal(cx, false)
 	a.alwaysOnTop = core.NewSignal(cx, false)
 	a.accessibilityDenied = core.NewSignal(cx, false)
-	a.pasteError = core.NewSignal(cx, "")
 	a.kindTabRefs = make(map[clip.Kind]*core.Ref)
 	a.media = newMediaThumbs(cx, a.dragExportDir)
 	a.media.clearDragExports()
@@ -196,6 +195,7 @@ func (a *App) Mount(cx *core.Scope) {
 	initW, initH := float32(DefaultMainPanelWidth), float32(DefaultMainPanelHeight)
 	a.initPanelSize(cx, initW, initH)
 	a.initSettingsWithPrefs(cx, prefs, settingsFound)
+	a.initNotifications(cx)
 	a.initSync(cx)
 
 	panelOpts := desktop.PanelOptions{
@@ -498,6 +498,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 		prevLC = lc
 		if lc == core.LifecycleActive {
 			a.cancelPendingFocusCapture()
+			a.refreshAccessibilityPermission(cx)
 			return
 		}
 		if !wasActive {
@@ -622,32 +623,54 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 											Selected:  a.alwaysOnTop.Get,
 											OnPress:   a.toggleAlwaysOnTop,
 										},
-										ui.Menu{
-											TestID:       "more-menu-btn",
-											Open:         a.menuOpen.Get,
-											OnOpenChange: func(open bool, _ base.Reason) { a.menuOpen.Set(open) },
-											Placement:    core.PlaceTop,
-											Align:        core.AlignEnd,
-											Trigger: ui.Button{
-												Icon:     lucide.Ellipsis,
-												Label:    locales.MoreActions(cx),
-												Variant:  ui.ButtonGhost,
-												Size:     ui.SizeSmall,
-												Side:     26,
-												IconSize: 14,
-												Style:    core.Style{Width: core.Pt(26), Height: core.Pt(26)},
-											},
+										core.View{
+											Style: core.Style{Position: core.Relative},
 											Children: []core.Node{
-												ui.MenuItem{
-													TestID:   "menu-settings",
-													TextFunc: func() string { return locales.MenuSettings(cx) },
-													Icon:     lucide.Settings,
-													OnSelect: func() {
-														if a.onSettings != nil {
-															a.onSettings()
-															return
+												ui.Menu{
+													TestID:       "more-menu-btn",
+													Open:         a.menuOpen.Get,
+													OnOpenChange: func(open bool, _ base.Reason) { a.menuOpen.Set(open) },
+													Placement:    core.PlaceTop,
+													Align:        core.AlignEnd,
+													Trigger: ui.Button{
+														Icon:     lucide.Ellipsis,
+														Label:    locales.MoreActions(cx),
+														Variant:  ui.ButtonGhost,
+														Size:     ui.SizeSmall,
+														Side:     26,
+														IconSize: 14,
+														Style:    core.Style{Width: core.Pt(26), Height: core.Pt(26)},
+													},
+													Children: []core.Node{
+														ui.MenuItem{
+															TestID:   "menu-settings",
+															TextFunc: func() string { return locales.MenuSettings(cx) },
+															Icon:     lucide.Settings,
+															OnSelect: func() {
+																if a.onSettings != nil {
+																	a.onSettings()
+																	return
+																}
+																a.OpenSettings()
+															},
+														},
+													},
+												},
+												core.Show{
+													When: a.accessibilityDenied.Get,
+													Then: func(cx *core.Scope) core.Node {
+														return core.View{
+															TestID: "more-menu-badge",
+															Style: core.Style{
+																Position:     core.Absolute,
+																Top:          core.Pt(4),
+																Right:        core.Pt(4),
+																Width:        core.Pt(8),
+																Height:       core.Pt(8),
+																CornerRadius: radiusChip,
+																Background:   core.ColorDanger,
+															},
 														}
-														a.OpenSettings()
 													},
 												},
 											},
@@ -686,7 +709,6 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 						},
 					}
 				}),
-				a.accessibilityBanner(cx),
 			),
 			// Override SidebarShellInset's internal insetControls effect, which resets Hidden: false on mount/slide.
 			core.Func(func(cx *core.Scope) core.Node {

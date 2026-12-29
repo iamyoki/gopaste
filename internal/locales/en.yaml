@@ -84,23 +84,12 @@ settingsClearAllButton: Clear All History
 settingsClearConfirmTitle: Clear all history?
 settingsClearConfirmDesc: Permanently deletes all Clips, including pinned ones. This cannot be undone.
 settingsVersionFooter: "GoPaste {version}"
-accessibilityDeniedBanner: Accessibility permission is required to Apply. Content was copied.
-accessibilityOpenSettings: Open Settings
-accessibilityDismiss: Dismiss
-pasteErrorPrefix: "Apply failed: {error}"
-pasteErrorElevated: Target app is running as administrator. Content was copied — press Ctrl+V manually.
-pasteErrorFocusRestore: Could not restore focus to the previous app. Content was copied — press Ctrl+V manually.
 syncSectionTitle: GitHub Sync
 syncSectionFooter: ""
 syncStatusLabel: Status
-syncStatusDisconnected: Disconnected
-syncStatusWaiting: "Waiting for authorization — code {code} copied"
 syncStatusConnected: "Connected as @{user}"
 syncStatusSyncing: Syncing…
 syncRepoLabel: Repository
-syncRepoNameLabel: Repository name
-syncRepoNamePlaceholder: gopaste-sync
-syncRepoNameInvalid: Repository name may only contain letters, numbers, dots, hyphens, and underscores.
 syncConnectButton: Connect GitHub
 syncDisconnectButton: Disconnect
 syncNowButton: Sync Now
@@ -133,13 +122,10 @@ syncLastSynced: Synced.
 syncErrorPrefix: "Sync error: {error}"
 syncBusy: Sync is in progress. Please try again.
 syncErrorRateLimited: "Rate limit reached. Retrying in {seconds}s."
-syncErrorPublicRepo: Sync repository must be private.
 syncErrorDecrypt: Could not decrypt. Check your passphrase.
-syncErrorAccessDenied: GitHub authorization was denied.
-syncErrorExpired: Device code expired. Try connecting again.
-syncErrorNotConfigured: GitHub OAuth Client ID is not configured.
+syncErrorNotConfigured: GitHub Sync is not configured.
 actionUploadSource: Upload Source File
-uploadSucceeded: Source file uploaded to private repository.
+uploadSucceeded: Source file uploaded to repository.
 uploadTooLarge: File exceeds the 10 MiB manual upload limit.
 uploadNotConnected: Connect GitHub in Settings before uploading source files.
 uploadFailed: "Upload failed: {error}"
@@ -178,3 +164,43 @@ timeJustNow: Just now
 timeMinutesAgo: "{minutes} min ago"
 timeHoursAgo: "{hours} hr ago"
 timeDaysAgo: "{days} d ago"
+
+settingsNotificationsLabel: Notifications
+settingsNotificationsDetail: Important reminders are sent as system notifications
+settingsNotificationsSystemOff: Notifications are off in system settings
+settingsNotificationsOpenSystem: Open Notification Settings
+settingsSectionPermissions: Permissions
+settingsAccessibilityLabel: Accessibility
+settingsAccessibilityDetail: Used for automatic pasting
+settingsAccessibilityDeniedDetail: Not granted; automatic pasting is unavailable
+settingsAccessibilityGrant: Open Permission Settings
+notificationPasteCopiedTitle: Copied — paste manually
+notificationPasteElevatedBody: Target app is running as administrator and can't be pasted into automatically, but the content was copied — paste it manually.
+notificationPasteFocusRestoreBody: Couldn't switch back to the previous app. The content was copied — switch back and press Ctrl+V.
+notificationPasteFailedTitle: Automatic paste failed
+notificationPasteFailedBody: The content was copied — paste it manually.
+notificationAccessibilityTitle: Accessibility permission needed
+notificationAccessibilityBody: Enable it so GoPaste can paste automatically. The content was copied.
+notificationActionOpenSettings: Open Settings
+notificationSyncConnectedTitle: GitHub connected
+notificationSyncConnectedBody: "Clipboard sync started for {repo}."
+notificationSyncFailedTitle: GitHub connection failed
+notificationSyncFailedBody: Couldn't connect to GitHub. Check your network and try again.
+notificationSyncFailedMultiRepo: That authorization can access multiple repositories. Create a new authorization limited to one repository and try again.
+notificationSyncFailedInvalidAuth: The authorization is invalid or expired. Create a new one and try again.
+notificationSyncFailedNoRepo: That authorization can't access any repository. Check that a repository was selected when creating it.
+notificationSyncFailedAccess: Couldn't access that repository. Make sure it was selected and allowed read/write access.
+notificationSyncAuthExpiredTitle: GitHub authorization expired
+notificationSyncAuthExpiredBody: Reconnect GitHub Sync in Settings.
+syncDisconnectedTitle: Sync clipboard
+syncDisconnectedDetail: Connect GitHub to sync across devices
+syncStepCreateRepo: Create repository
+syncStepAuthorizeRepo: Authorize repository
+syncStepPasteToken: Paste token
+syncAuthorizeGuideDetail: "On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the token. Do not choose All repositories."
+syncCreateRepoButton: Create private repository on GitHub
+syncAuthorizeButton: Choose repository & authorize
+syncTokenPlaceholder: Paste GitHub token
+syncConnecting: Connecting…
+syncRepoPrivateChip: Private
+syncRepoPublicChip: Public
