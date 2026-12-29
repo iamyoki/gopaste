@@ -93,9 +93,11 @@ func TestSyncAuthExpiredNotifiesAndClearsConnection(t *testing.T) {
 		nsgotest.Secrets(map[string]string{"github.token": "gho_preseeded"}),
 	)
 	win := openSettingsFromTray(t, app)
-	waitForCondition(t, app, 2*time.Second, func() bool {
-		return win.Exists("id:settings-sync-disconnect")
-	}, "connected")
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return win.Exists("id:settings-sync-disconnect") &&
+			win.Exists("text:Synced") &&
+			!win.Find("id:settings-sync-now").Props.Disabled
+	}, "connected and initial startup sync finished")
 
 	gh.mu.Lock()
 	gh.unauthorized = true
