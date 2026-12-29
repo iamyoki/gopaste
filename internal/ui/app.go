@@ -128,6 +128,7 @@ type App struct {
 	sidebarOpen         *core.Signal[bool]
 	sidebarWidth        *core.Signal[core.Points]
 	alwaysOnTop         *core.Signal[bool]
+	applyingKeepFocus   *core.Signal[bool]
 	menuOpen            *core.Signal[bool]
 	clearConfirmOpen    *core.Signal[bool]
 	previewOpen         *core.Signal[bool]
@@ -139,6 +140,7 @@ type App struct {
 	clipListRef       core.Ref
 	kindTabRefs       map[clip.Kind]*core.Ref
 	applyingPaste     bool
+	applyPasteSeq     uint64
 	panelWidth        *core.Signal[float32]
 	panelHeight       *core.Signal[float32]
 	panelMoved        *core.Signal[bool]
@@ -186,6 +188,7 @@ func (a *App) Mount(cx *core.Scope) {
 	a.clearConfirmOpen = core.NewSignal(cx, false)
 	a.previewOpen = core.NewSignal(cx, false)
 	a.alwaysOnTop = core.NewSignal(cx, false)
+	a.applyingKeepFocus = core.NewSignal(cx, false)
 	a.accessibilityDenied = core.NewSignal(cx, false)
 	a.kindTabRefs = make(map[clip.Kind]*core.Ref)
 	a.media = newMediaThumbs(cx, a.dragExportDir)
@@ -321,7 +324,7 @@ func (a *App) showMainPanel() {
 }
 
 func (a *App) hidePanels() {
-	a.applyingPaste = false
+	a.endApplyingPaste()
 	a.cancelPendingFocusCapture()
 	a.closePreviewPanelNoFocus()
 	a.composing.Set(false)
@@ -442,7 +445,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 	base.SetScrollbarTheme(cx, ui.ScrollbarTheme(cx))
 
 	cx.Effect(func() {
-		if cx.Env().OS() == core.OSMacOS || a.alwaysOnTop.Get() {
+		if cx.Env().OS() == core.OSMacOS || a.alwaysOnTop.Get() || a.applyingKeepFocus.Get() {
 			desktop.SetWindowLevel(cx, desktop.WindowLevelFloating)
 		} else {
 			desktop.SetWindowLevel(cx, desktop.WindowLevelNormal)

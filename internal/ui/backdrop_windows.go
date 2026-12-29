@@ -41,6 +41,7 @@ type winWindowPos struct {
 
 const (
 	gwlStyle           = ^uintptr(15) // GWL_STYLE (-16)
+	hwndTopmost        = ^uintptr(0)  // HWND_TOPMOST (-1)
 	wsPopup            = 0x80000000
 	wmNcCalcSize       = 0x0083
 	wmWindowPosChanged = 0x0047
@@ -205,4 +206,16 @@ func focusMainPanelInPlace(win *desktop.Window) bool {
 	previewSetForegroundWin.Call(h.Handle)
 	bounceMainPanelBackdrop(h.Handle)
 	return true
+}
+
+// raiseMainPanelTopmost synchronously moves Main Panel to HWND_TOPMOST before
+// KeepFocusOnApply temporarily hands keyboard focus to the target app, so the
+// target window cannot occlude Main Panel (causing a hide-and-reappear flash)
+// before SetWindowLevel's reactive effect runs.
+func raiseMainPanelTopmost(win *desktop.Window) {
+	hwnd := win32HandleOf(win)
+	if hwnd == 0 {
+		return
+	}
+	backdropSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
 }

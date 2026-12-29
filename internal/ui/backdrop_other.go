@@ -15,3 +15,5 @@ func configureMainPanelWindow(_ *desktop.Window) {}
 func refreshMainPanelBackdrop(_ *desktop.Window) {}
 
 func focusMainPanelInPlace(_ *desktop.Window) bool { return false }
+
+func raiseMainPanelTopmost(_ *desktop.Window) {}

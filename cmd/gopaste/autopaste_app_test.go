@@ -748,8 +748,28 @@ func TestApplyKeepFocusOnApplyUnpinnedStaysOpenAndRefocuses(t *testing.T) {
 	if got := focus.restoreCalls.Load(); got != 1 {
 		t.Fatalf("restoreCalls = %d, want 1", got)
 	}
+	sawFloating := false
+	for _, req := range panel.Window()[beforeActions:] {
+		if req.Action == nsgotest.WindowSetLevel && req.Level == core.WindowLevelFloating {
+			sawFloating = true
+		}
+	}
+	if !sawFloating {
+		t.Fatalf("expected Main Panel temporarily lifted to WindowLevelFloating during KeepFocusOnApply handoff, got %+v", panel.Window()[beforeActions:])
+	}
 	app.Advance(60 * time.Millisecond)
 	app.WaitUntil(time.Second, func() bool { return paster.calls.Load() == 1 })
 	app.Advance(60 * time.Millisecond)
-	app.WaitUntil(time.Second, func() bool { return lastSurfaceWindowAction(panel) == nsgotest.WindowOrderFront })
+	app.WaitUntil(time.Second, func() bool {
+		orderFrontIdx, backToNormalIdx := -1, -1
+		for i, req := range panel.Window()[beforeActions:] {
+			if req.Action == nsgotest.WindowOrderFront {
+				orderFrontIdx = i
+			}
+			if req.Action == nsgotest.WindowSetLevel && req.Level == core.WindowLevelNormal {
+				backToNormalIdx = i
+			}
+		}
+		return orderFrontIdx >= 0 && backToNormalIdx > orderFrontIdx
+	})
 }
