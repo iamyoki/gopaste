@@ -19,29 +19,11 @@ import (
 //go:embed sync_repo_access_guide.png
 var syncRepoAccessGuidePNG []byte
 
-var syncScreenEnterKeyframes = core.CustomKeyframes(
-	core.KeyframeStep{Offset: 0, Opacity: core.Alpha(0), TranslateY: 0.03, Easing: core.EaseOut},
-	core.KeyframeStep{Offset: 1, Opacity: core.Alpha(1)},
-)
-
 func syncAnimateLayout(cx *core.Scope) {
 	if cx == nil || cx.Env().ReduceMotion() {
 		return
 	}
-	cx.AnimateLayout(core.LayoutAnimation{
-		Update: &core.LayoutTransition{Curve: core.LayoutEaseInEaseOut, Duration: 220 * time.Millisecond},
-	})
-}
-
-func syncScreenEnterStyle(cx *core.Scope) core.Style {
-	if cx == nil || cx.Env().ReduceMotion() {
-		return core.Style{}
-	}
-	return core.Style{Animation: core.KeyframeAnimation{
-		Keyframes: syncScreenEnterKeyframes,
-		Duration:  220 * time.Millisecond,
-		Fill:      core.FillBoth,
-	}}
+	cx.AnimateLayout(core.LayoutEaseInEaseOutPreset)
 }
 
 func syncStepHeading(cx *core.Scope, number int, title func(*core.Scope) string) core.Node {
@@ -337,7 +319,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 
 	connectExpanded := core.View{
 		TestID: "settings-sync-connect-panel",
-		Style:  core.Style{Gap: spaceLG, Padding: core.All(spaceMD)}.Merge(syncScreenEnterStyle(cx)),
+		Style:  core.Style{Gap: spaceLG, Padding: core.All(spaceMD)},
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{Gap: spaceSM},
@@ -643,9 +625,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 			},
 			core.Show{
 				When: st.connected.Get,
-				Then: func(cx *core.Scope) core.Node {
-					return core.View{Style: syncScreenEnterStyle(cx), Children: []core.Node{connectedRows}}
-				},
+				Then: func(cx *core.Scope) core.Node { return connectedRows },
 			},
 		},
 	}
