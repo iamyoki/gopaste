@@ -220,7 +220,7 @@ func (a *App) placePreviewBesideSidebar() {
 			pw, ph = clip.DefaultPreviewWidth, clip.DefaultPreviewHeight
 		}
 	}
-	sidebarW := core.Points(310)
+	sidebarW := core.Points(clip.DefaultSidebarWidth)
 	if a.sidebarOpen != nil && !a.sidebarOpen.GetUntracked() {
 		sidebarW = 0
 	} else if a.sidebarWidth != nil && a.sidebarWidth.GetUntracked() > 0 {
@@ -515,12 +515,12 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 						StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 					},
 					core.Text{
-						TestID:      "preview-header-title",
-						ContentFunc: func() string { return previewHeaderTitle(cx, key.kind, key.fileName, key.url) },
-						MaxLines:    1,
+						TestID:        "preview-header-title",
+						ContentFunc:   func() string { return previewHeaderTitle(cx, key.kind, key.fileName, key.url) },
+						MaxLines:      1,
 						EllipsizeMode: core.EllipsizeTail,
-						Role:        core.RoleHeader,
-						Style:       typeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
+						Role:          core.RoleHeader,
+						Style:         typeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
 					},
 				)
 			}),

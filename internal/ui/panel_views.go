@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -123,7 +124,6 @@ func (a *App) searchBar(cx *core.Scope) core.Node {
 			ui.Field{
 				TestID:              "search-input",
 				Ref:                 &a.searchRef,
-				AutoFocus:           true,
 				Value:               a.query.Get,
 				OnChange:            func(text string) { a.query.Set(text); a.refresh(false) },
 				OnCompositionChange: func(c core.Composition) { a.composing.Set(c.Composing) },
@@ -228,7 +228,6 @@ func listScrollMask(fadeTop, fadeBottom bool, viewportH float64) *core.Gradient 
 }
 
 func (a *App) flatClipList(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	fadeTop := core.NewSignal(cx, false)
 	fadeBottom := core.NewSignal(cx, false)
 	viewportH := core.NewSignal(cx, 0.0)
@@ -240,6 +239,30 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 			fadeBottom.Set(n >= 8)
 		}
 	})
+	rows := core.List{
+		Ref:           &a.clipListRef,
+		Viewport:      core.ListViewportParent,
+		EstimatedSize: 52,
+		Gap:           spaceSM,
+		Count:         func() int { return len(a.clips.Get()) },
+		Key: func(i int) any {
+			list := a.clips.Get()
+			if i >= 0 && i < len(list) {
+				return list[i].ID
+			}
+			return i
+		},
+		RowType: func(i int) any {
+			list := a.clips.Get()
+			if i < 0 || i >= len(list) {
+				return clipRowShape{}
+			}
+			return a.clipRowShape(list[i])
+		},
+		Row: func(cx *core.Scope, r core.ListRow) core.Node {
+			return a.clipRowNode(cx, r)
+		},
+	}
 	return core.Scroll{
 		TestID: "clip-list",
 		Ref:    &a.clipListScrollRef,
@@ -260,170 +283,383 @@ func (a *App) flatClipList(cx *core.Scope) core.Node {
 			fadeBottom.Set(ch > 0 && vh > 0 && oy+vh < ch-1)
 		},
 		Children: []core.Node{
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				list := a.clips.Get()
-				clear(a.clipRowRefs)
-				children := make([]core.Node, 0, len(list))
-				// Empty and no-match messages render once in the detail pane only;
-				// repeating them in the list column reads like a broken panel.
-				for i, c := range list {
-					id := c.ID
-					preview := rowPreviewText(c)
+			draggableScrollContent(
+				"clip-list-content",
+				core.Edges{Right: spaceSM, Bottom: spaceMD, Left: spaceSM},
+				0,
+				[]core.Node{rows},
+			),
+		},
+	}
+}
 
-					const (
-						rowPadX core.Points = spaceSM
-						rowPadY core.Points = spaceSM
-					)
-					pinWrap := core.View{
-						Style: core.Style{
-							Position:       core.Absolute,
-							Right:          core.Pt(rowPadX),
-							Top:            core.Pt(0),
-							Bottom:         core.Pt(0),
-							AlignItems:     core.AlignCenter,
-							JustifyContent: core.JustifyCenter,
-							ZIndex:         2,
-						},
-						StyleFunc: func() core.Style {
-							if a.isPinned(id) {
-								return core.Style{Opacity: core.Alpha(1)}
-							}
-							return core.Style{
-								Opacity: core.Alpha(0),
-								GroupStyle: &core.GroupStyle{
-									Name:  "clip-row",
-									Hover: &core.Style{Opacity: core.Alpha(1)},
-								},
-							}
-						},
-						Children: []core.Node{
-							ui.IconButton{
-								TestID:   fmt.Sprintf("pin-btn-%d", i),
-								Icon:     lucide.Pin,
-								Size:     22,
-								IconSize: 12,
-								LabelFunc: func() string {
-									if a.isPinned(id) {
-										return locales.Unpin(cx)
-									}
-									return locales.Pin(cx)
-								},
-								Selected: func() bool { return a.isPinned(id) },
-								OnPress:  func() { a.togglePin(id) },
-							},
-						},
-					}
+type clipRowShape struct {
+	Kind         clip.Kind
+	Icon         bool
+	Swatch       bool
+	SwatchAlpha  bool
+	Thumb        bool
+	Preview      bool
+	ImagePreview bool
+	FileDrag     bool
+}
 
-					rowChildren := make([]core.Node, 0, 4)
-					if appIcon := a.appIcons.iconNode(c.SourceID, fmt.Sprintf("clip-app-icon-%d", i), 16); appIcon != nil {
-						rowChildren = append(rowChildren, appIcon)
-					}
-					thumb := a.media.thumbnailNode(c, fmt.Sprintf("clip-thumb-%d", i), core.Pt(32), core.Pt(32), core.Cover)
-					if c.Kind == clip.KindColor {
-						if cv, ok := clip.ParseCSSColor(c.Text); ok {
-							rowChildren = append(rowChildren, colorSwatch(cx, cv, 16, fmt.Sprintf("clip-swatch-%d", i)))
-						}
-					} else if c.Kind == clip.KindImage && thumb != nil {
-						rowChildren = append(rowChildren, thumb)
-					} else if c.Kind == clip.KindVideo && thumb != nil {
-						videoPath := c.FilePath
-						rowChildren = append(rowChildren, core.Dynamic(func(_ *core.Scope) core.Node {
-							if a.media.videoFrame(videoPath) != nil {
-								return thumb
-							}
-							return nil
-						}))
-					}
-					if c.Kind == clip.KindImage && preview != "" {
-						rowChildren = append(rowChildren, core.Text{
-							TestID:   fmt.Sprintf("clip-ocr-text-%d", i),
-							Content:  preview,
-							MaxLines: 2,
-							Style: typeCaption.Merge(core.Style{
-								FlexGrow: 1,
-								MinWidth: core.Pt(0),
-							}),
-							StyleFunc: func() core.Style {
-								if rowPreviewAccent(c) {
-									return core.Style{Color: colors.Accent()}
-								}
-								return core.Style{Color: colors.Muted()}
-							},
-						})
-					} else if preview != "" {
-						rowChildren = append(rowChildren, core.Text{
-							Content:  preview,
-							MaxLines: 2,
-							Style: typeBody.Merge(core.Style{
-								FlexGrow: 1,
-								MinWidth: core.Pt(0),
-							}),
-							StyleFunc: func() core.Style {
-								if rowPreviewAccent(c) {
-									return core.Style{Color: colors.Accent()}
-								}
-								return core.Style{}
-							},
-						})
-					} else {
-						rowChildren = append(rowChildren, core.Spacer())
-					}
-					rowChildren = append(rowChildren, pinWrap)
+func (a *App) clipRowShape(c clip.Clip) clipRowShape {
+	preview := rowPreviewText(c)
+	s := clipRowShape{
+		Kind:         c.Kind,
+		Icon:         strings.TrimSpace(c.SourceID) != "",
+		Preview:      preview != "",
+		ImagePreview: c.Kind == clip.KindImage && preview != "",
+		FileDrag:     hasFileBackedPath(c.Kind),
+	}
+	if c.Kind == clip.KindColor {
+		if cv, ok := clip.ParseCSSColor(c.Text); ok {
+			s.Swatch = true
+			s.SwatchAlpha = cv.HasAlpha()
+		}
+	}
+	switch c.Kind {
+	case clip.KindImage:
+		s.Thumb = clipFilePath(c) != ""
+	case clip.KindVideo:
+		s.Thumb = c.FilePath != "" && a.media != nil
+	}
+	return s
+}
 
-					rowDesktop := core.DesktopViewProps{WindowDrag: core.WindowDragOff}
-					if hasFileBackedPath(c.Kind) {
-						rowDesktop = mergeDragProps(rowDesktop, a.media.dragFilesProps(c))
-					}
-					var rowRef core.Ref
-					a.clipRowRefs[id] = &rowRef
-					row := core.View{
-						TestID:   fmt.Sprintf("clip-row-%d", i),
-						Ref:      &rowRef,
-						Role:     core.RoleButton,
-						Label:    a.clipRowLabel(cx, c, preview),
-						Selected: func() bool { return a.selectedID.Get() == id },
-						Desktop:  rowDesktop,
-						OnPress: func(ev core.PressEvent) {
-							a.selectedID.Set(id)
-							a.blurSearchToPanel()
-							if ev.Clicks >= 2 {
-								a.pasteClip(id)
-							}
-						},
-						Style: core.Style{
-							Position:     core.Relative,
-							Group:        "clip-row",
-							Direction:    core.Row,
-							AlignItems:   core.AlignCenter,
-							Gap:          spaceSM,
-							Padding:      core.Edges{Top: rowPadY, Right: rowPadX, Bottom: rowPadY, Left: rowPadX},
-							CornerRadius: radiusControl,
-							BorderCurve:  core.BorderCurveContinuous,
-							Overflow:     core.Hidden,
-						},
-						StyleFunc: func() core.Style {
-							bg := core.Transparent
-							if a.selectedID.Get() == id {
-								bg = ui.Alpha(colors.Text(), 0.1)
-							}
-							return core.Style{
-								Background: bg,
-								Hover:      &core.Style{Background: ui.Alpha(colors.Text(), 0.06)},
-								Selected:   &core.Style{Background: ui.Alpha(colors.Text(), 0.1)},
-							}
-						},
-						Children: rowChildren,
-					}
-					children = append(children, row)
+func (a *App) clipRowClip(r core.ListRow) (clip.Clip, bool) {
+	i := r.Index()
+	list := a.clips.Get()
+	if i < 0 || i >= len(list) {
+		return clip.Clip{}, false
+	}
+	return list[i], true
+}
+
+func (a *App) clipRowClipUntracked(r core.ListRow) (clip.Clip, bool) {
+	i := r.Index()
+	list := a.clips.GetUntracked()
+	if i < 0 || i >= len(list) {
+		return clip.Clip{}, false
+	}
+	return list[i], true
+}
+
+// clipRowNode builds one recycled core.List cell. Structure is chosen from
+// RowType and every value reads r.Index() reactively, so reusing a cell updates
+// it in place without rebuilding its view subtree.
+func (a *App) clipRowNode(cx *core.Scope, r core.ListRow) core.Node {
+	colors := ui.ColorsOf(cx)
+	c, ok := a.clipRowClip(r)
+	if !ok {
+		return core.View{}
+	}
+	shape := a.clipRowShape(c)
+
+	children := make([]core.Node, 0, 4)
+	if shape.Icon {
+		children = append(children, a.clipRowIcon(r))
+	}
+	if shape.Swatch {
+		children = append(children, a.clipRowSwatch(colors, r, shape.SwatchAlpha))
+	} else if shape.Thumb {
+		children = append(children, a.clipRowThumb(r))
+	}
+	if shape.Preview {
+		children = append(children, a.clipRowPreview(colors, r, shape.ImagePreview))
+	} else {
+		children = append(children, core.Spacer())
+	}
+	children = append(children, a.clipRowPin(cx, r))
+
+	desktop := core.DesktopViewProps{WindowDrag: core.WindowDragOff}
+	if shape.FileDrag {
+		desktop.DragFiles = func() []string {
+			cur, ok := a.clipRowClipUntracked(r)
+			if !ok || a.media == nil {
+				return nil
+			}
+			props := a.media.dragFilesProps(cur)
+			if props.DragFiles == nil {
+				return nil
+			}
+			return props.DragFiles()
+		}
+		desktop.OnDragFilesEnd = func(core.DragOperation) {}
+	}
+
+	return core.View{
+		TestIDFunc: func() string { return fmt.Sprintf("clip-row-%d", r.Index()) },
+		Role:       core.RoleButton,
+		LabelFunc: func() string {
+			cur, ok := a.clipRowClip(r)
+			if !ok {
+				return ""
+			}
+			return a.clipRowLabel(cx, cur, rowPreviewText(cur))
+		},
+		Selected: func() bool {
+			cur, ok := a.clipRowClip(r)
+			return ok && a.selectedID.Get() == cur.ID
+		},
+		Desktop: desktop,
+		OnPress: func(ev core.PressEvent) {
+			cur, ok := a.clipRowClipUntracked(r)
+			if !ok {
+				return
+			}
+			a.selectedID.Set(cur.ID)
+			a.blurSearchToPanel()
+			if ev.Clicks >= 2 {
+				a.pasteClip(cur.ID)
+			}
+		},
+		Style: core.Style{
+			Position:     core.Relative,
+			Group:        "clip-row",
+			Direction:    core.Row,
+			AlignItems:   core.AlignCenter,
+			Gap:          spaceSM,
+			Padding:      core.Edges{Top: spaceSM, Right: spaceSM, Bottom: spaceSM, Left: spaceSM},
+			CornerRadius: radiusControl,
+			BorderCurve:  core.BorderCurveContinuous,
+			Overflow:     core.Hidden,
+		},
+		StyleFunc: func() core.Style {
+			bg := core.Transparent
+			if cur, ok := a.clipRowClip(r); ok && a.selectedID.Get() == cur.ID {
+				bg = ui.Alpha(colors.Text(), 0.1)
+			}
+			return core.Style{
+				Background: bg,
+				Hover:      &core.Style{Background: ui.Alpha(colors.Text(), 0.06)},
+				Selected:   &core.Style{Background: ui.Alpha(colors.Text(), 0.1)},
+			}
+		},
+		Children: children,
+	}
+}
+
+func (a *App) clipRowIcon(r core.ListRow) core.Node {
+	ic := a.appIcons
+	return core.Image{
+		TestIDFunc: func() string { return fmt.Sprintf("clip-app-icon-%d", r.Index()) },
+		ResizeMode: core.Contain,
+		SourceFunc: func() core.ImageSource {
+			c, ok := a.clipRowClip(r)
+			if !ok {
+				return core.ImageSource{}
+			}
+			path := ic.iconPath(c.SourceID)
+			if path == "" {
+				return core.ImageSource{}
+			}
+			return core.ImageSource{URI: path}
+		},
+		StyleFunc: func() core.Style {
+			st := core.Style{Width: core.Pt(16), Height: core.Pt(16), CornerRadius: radiusChip, FlexShrink: core.NoShrink}
+			c, ok := a.clipRowClip(r)
+			if !ok || ic.iconPath(c.SourceID) == "" {
+				st.Display = core.DisplayNone
+			}
+			return st
+		},
+	}
+}
+
+func (a *App) clipRowThumb(r core.ListRow) core.Node {
+	return core.Image{
+		TestIDFunc: func() string { return fmt.Sprintf("clip-thumb-%d", r.Index()) },
+		ResizeMode: core.Cover,
+		SourceFunc: func() core.ImageSource {
+			c, ok := a.clipRowClip(r)
+			if !ok || a.media == nil {
+				return core.ImageSource{}
+			}
+			switch c.Kind {
+			case clip.KindImage:
+				if path := clipFilePath(c); path != "" {
+					return core.ImageSource{URI: a.media.displayPath(c)}
 				}
+			case clip.KindVideo:
+				if c.FilePath != "" {
+					if frame := a.media.videoFrame(c.FilePath); frame != nil {
+						return core.ImageSource{Pixels: frame, Frozen: true}
+					}
+				}
+			}
+			return core.ImageSource{}
+		},
+		StyleFunc: func() core.Style {
+			st := core.Style{Width: core.Pt(32), Height: core.Pt(32), CornerRadius: radiusControl, FlexShrink: core.NoShrink}
+			show := false
+			if c, ok := a.clipRowClip(r); ok && a.media != nil {
+				switch c.Kind {
+				case clip.KindImage:
+					show = clipFilePath(c) != ""
+				case clip.KindVideo:
+					show = c.FilePath != "" && a.media.videoFrame(c.FilePath) != nil
+				}
+			}
+			if !show {
+				st.Display = core.DisplayNone
+			}
+			return st
+		},
+	}
+}
 
-				return draggableScrollContent(
-					"clip-list-content",
-					core.Edges{Right: spaceSM, Bottom: spaceMD, Left: spaceSM},
-					spaceSM,
-					children,
-				)
+func (a *App) clipRowSwatch(colors ui.Colors, r core.ListRow, withAlpha bool) core.Node {
+	tile := core.View{
+		TestIDFunc: func() string { return fmt.Sprintf("clip-swatch-%d", r.Index()) },
+		Style: core.Style{
+			Width:        core.Pt(16),
+			Height:       core.Pt(16),
+			CornerRadius: radiusChip,
+			BorderCurve:  core.BorderCurveContinuous,
+			BorderWidth:  1,
+			Overflow:     core.Hidden,
+			FlexShrink:   core.NoShrink,
+		},
+		StyleFunc: func() core.Style {
+			bg := core.Transparent
+			if c, ok := a.clipRowClip(r); ok {
+				if cv, ok := clip.ParseCSSColor(c.Text); ok {
+					bg = colorToNSGo(cv)
+					if cv.HasAlpha() {
+						bg = colors.Inset()
+					}
+				}
+			}
+			return core.Style{Background: bg, BorderColor: colors.Line()}
+		},
+	}
+	if withAlpha {
+		tile.Children = []core.Node{core.View{
+			Style: core.Style{FlexGrow: 1},
+			StyleFunc: func() core.Style {
+				c, ok := a.clipRowClip(r)
+				if !ok {
+					return core.Style{}
+				}
+				cv, ok := clip.ParseCSSColor(c.Text)
+				if !ok {
+					return core.Style{}
+				}
+				return core.Style{Background: colorToNSGo(cv)}
+			},
+		}}
+	}
+	return tile
+}
+
+func (a *App) clipRowPreview(colors ui.Colors, r core.ListRow, imagePreview bool) core.Node {
+	content := func() string {
+		c, ok := a.clipRowClip(r)
+		if !ok {
+			return ""
+		}
+		return rowPreviewText(c)
+	}
+	if imagePreview {
+		return core.Text{
+			TestIDFunc:  func() string { return fmt.Sprintf("clip-ocr-text-%d", r.Index()) },
+			ContentFunc: content,
+			MaxLines:    2,
+			Style: typeCaption.Merge(core.Style{
+				FlexGrow: 1,
+				MinWidth: core.Pt(0),
 			}),
+			StyleFunc: func() core.Style {
+				c, ok := a.clipRowClip(r)
+				if ok && rowPreviewAccent(c) {
+					return core.Style{Color: colors.Accent()}
+				}
+				return core.Style{Color: colors.Muted()}
+			},
+		}
+	}
+	return core.Text{
+		ContentFunc: content,
+		MaxLines:    2,
+		Style: typeBody.Merge(core.Style{
+			FlexGrow: 1,
+			MinWidth: core.Pt(0),
+		}),
+		StyleFunc: func() core.Style {
+			c, ok := a.clipRowClip(r)
+			if ok && rowPreviewAccent(c) {
+				return core.Style{Color: colors.Accent()}
+			}
+			return core.Style{}
+		},
+	}
+}
+
+func (a *App) clipRowPin(cx *core.Scope, r core.ListRow) core.Node {
+	return core.View{
+		TestIDFunc: func() string { return fmt.Sprintf("pin-btn-%d", r.Index()) },
+		LabelFunc: func() string {
+			c, ok := a.clipRowClip(r)
+			if ok && a.isPinned(c.ID) {
+				return locales.Unpin(cx)
+			}
+			return locales.Pin(cx)
+		},
+		NoFocus: true,
+		Selected: func() bool {
+			c, ok := a.clipRowClip(r)
+			return ok && a.isPinned(c.ID)
+		},
+		OnPress: func(core.PressEvent) {
+			if c, ok := a.clipRowClipUntracked(r); ok {
+				a.togglePin(c.ID)
+			}
+		},
+		Style: core.Style{
+			Position:       core.Absolute,
+			Right:          core.Pt(spaceSM),
+			Top:            core.Pt(0),
+			Bottom:         core.Pt(0),
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			ZIndex:         2,
+		},
+		StyleFunc: func() core.Style {
+			if c, ok := a.clipRowClip(r); ok && a.isPinned(c.ID) {
+				return core.Style{Opacity: core.Alpha(1)}
+			}
+			return core.Style{
+				Opacity: core.Alpha(0),
+				GroupStyle: &core.GroupStyle{
+					Name:  "clip-row",
+					Hover: &core.Style{Opacity: core.Alpha(1)},
+				},
+			}
+		},
+		Children: []core.Node{
+			ui.IconButton{
+				Icon:     lucide.Pin,
+				Size:     22,
+				IconSize: 12,
+				LabelFunc: func() string {
+					c, ok := a.clipRowClip(r)
+					if ok && a.isPinned(c.ID) {
+						return locales.Unpin(cx)
+					}
+					return locales.Pin(cx)
+				},
+				Selected: func() bool {
+					c, ok := a.clipRowClip(r)
+					return ok && a.isPinned(c.ID)
+				},
+				OnPress: func() {
+					if c, ok := a.clipRowClipUntracked(r); ok {
+						a.togglePin(c.ID)
+					}
+				},
+			},
 		},
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -459,9 +460,14 @@ func TestKeyboardNavigationTypeToSearchAndEsc(t *testing.T) {
 	app.Advance(0)
 	panel := app.Surface("id:main-panel")
 
-	// Search input auto-focuses when panel opens.
-	if !panel.Find("id:search-input").Focused {
-		t.Fatal("expected search-input to be auto-focused on panel show")
+	// Opening focuses the selected Clip row rather than search-input, so Space
+	// opens Preview Panel and typing moves focus to search-input via
+	// FocusOnTyping (including IME composition from the first key).
+	if panel.Find("id:search-input").Focused {
+		t.Fatal("expected search-input NOT to be auto-focused on panel show")
+	}
+	if !panel.Find("id:clip-row-0").Props.Selected {
+		t.Fatal("expected clip-row-0 to remain selected on panel show")
 	}
 
 	// Arrow Down moves selection and blurs search to panel focus root.
@@ -485,7 +491,8 @@ func TestKeyboardNavigationTypeToSearchAndEsc(t *testing.T) {
 		t.Fatalf("after Arrow Left (All filter) clip-count = %q, want 2 clips", got)
 	}
 
-	// Type-to-search while panel is focused appends char and refocuses search input.
+	// Typing a printable key while no control is focused hands focus to
+	// search-input through FocusOnTyping and lands the key in the field.
 	panel.Key("a")
 	if !panel.Find("id:search-input").Focused {
 		t.Fatal("expected search-input to refocus on typing a printable char")
@@ -858,6 +865,51 @@ func TestSearchArrowKeysYieldWhenQueryNonEmpty(t *testing.T) {
 	}
 	if got := panel.Find("id:search-input").Text; got != "https" {
 		t.Fatalf("search text after Left/Right = %q, want %q", got, "https")
+	}
+}
+
+func TestClipListVirtualizesLongHistory(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	now := time.Now().UTC()
+	seeds := make([]clip.Clip, 0, 200)
+	for i := range 200 {
+		seeds = append(seeds, clip.Clip{
+			ID:        "v" + strconv.Itoa(i),
+			Kind:      clip.KindText,
+			Hash:      "hv" + strconv.Itoa(i),
+			Text:      "virtualized clip " + strconv.Itoa(i),
+			CreatedAt: now.Add(-time.Duration(i) * time.Second),
+			UpdatedAt: now.Add(-time.Duration(i) * time.Second),
+		})
+	}
+	app := nsgotest.StartApp(t, appWithSeededStore(t, t.TempDir(), seeds), desktopEnv(core.OSWindows))
+	app.HotKey("alt+v")
+	app.Advance(0)
+	panel := app.Surface("id:main-panel")
+
+	if !panel.Exists("id:clip-row-0") {
+		t.Fatal("expected first clip row to be mounted")
+	}
+	if panel.Exists("id:clip-row-199") {
+		t.Fatal("expected far-off clip rows to stay unmounted (core.List virtualization)")
+	}
+	mounted := 0
+	var walk func(*nsgotest.View)
+	walk = func(v *nsgotest.View) {
+		if v == nil {
+			return
+		}
+		if id := v.Props.TestID; strings.HasPrefix(id, "clip-row-") {
+			mounted++
+		}
+		for _, ch := range v.Children {
+			walk(ch)
+		}
+	}
+	walk(panel.Find("id:clip-list"))
+	if mounted == 0 || mounted >= 40 {
+		t.Fatalf("mounted %d clip rows for a 200-Clip history, want a bounded virtualized window", mounted)
 	}
 }
 

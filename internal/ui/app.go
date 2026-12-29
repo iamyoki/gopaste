@@ -6,6 +6,7 @@ package ui
 import (
 	_ "embed"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -97,27 +98,29 @@ type App struct {
 	onSync           func()
 	onSettings       func()
 
-	root                *core.Scope
-	allClips            *core.Signal[[]clip.Clip]
-	clips               *core.Signal[[]clip.Clip]
-	query               *core.Signal[string]
-	composing           *core.Signal[bool]
-	searchFocused       *core.Signal[bool]
-	kind                *core.Signal[clip.Kind]
-	selectedID          *core.Signal[string]
-	sidebarOpen         *core.Signal[bool]
-	sidebarWidth        *core.Signal[core.Points]
-	alwaysOnTop         *core.Signal[bool]
-	menuOpen            *core.Signal[bool]
-	clearConfirmOpen    *core.Signal[bool]
-	previewOpen         *core.Signal[bool]
-	accessibilityDenied *core.Signal[bool]
-	pasteError          *core.Signal[string]
+	root                 *core.Scope
+	allClips             *core.Signal[[]clip.Clip]
+	clips                *core.Signal[[]clip.Clip]
+	query                *core.Signal[string]
+	composing            *core.Signal[bool]
+	searchFocused        *core.Signal[bool]
+	kind                 *core.Signal[clip.Kind]
+	selectedID           *core.Signal[string]
+	sidebarOpen          *core.Signal[bool]
+	sidebarWidth         *core.Signal[core.Points]
+	sidebarWidthDirty    bool
+	sidebarWidthPending  core.Points
+	stopSidebarWidthSave func() bool
+	alwaysOnTop          *core.Signal[bool]
+	menuOpen             *core.Signal[bool]
+	clearConfirmOpen     *core.Signal[bool]
+	previewOpen          *core.Signal[bool]
+	accessibilityDenied  *core.Signal[bool]
+	pasteError           *core.Signal[string]
 
 	searchRef         core.Ref
-	panelFocusRef     core.Ref
 	clipListScrollRef core.Ref
-	clipRowRefs       map[string]*core.Ref
+	clipListRef       core.Ref
 	kindTabRefs       map[clip.Kind]*core.Ref
 	applyingPaste     bool
 	panelWidth        *core.Signal[float32]
@@ -162,14 +165,13 @@ func (a *App) Mount(cx *core.Scope) {
 	a.kind = core.NewSignal[clip.Kind](cx, "")
 	a.selectedID = core.NewSignal(cx, "")
 	a.sidebarOpen = core.NewSignal(cx, true)
-	a.sidebarWidth = core.NewSignal[core.Points](cx, 310)
+	a.sidebarWidth = core.NewSignal[core.Points](cx, core.Points(clip.DefaultSidebarWidth))
 	a.menuOpen = core.NewSignal(cx, false)
 	a.clearConfirmOpen = core.NewSignal(cx, false)
 	a.previewOpen = core.NewSignal(cx, false)
 	a.alwaysOnTop = core.NewSignal(cx, false)
 	a.accessibilityDenied = core.NewSignal(cx, false)
 	a.pasteError = core.NewSignal(cx, "")
-	a.clipRowRefs = make(map[string]*core.Ref)
 	a.kindTabRefs = make(map[clip.Kind]*core.Ref)
 	a.media = newMediaThumbs(cx)
 	a.appIcons = newAppIcons(cx, a.appIconAdapter)
@@ -180,12 +182,15 @@ func (a *App) Mount(cx *core.Scope) {
 
 	a.settingsWriter = newSettingsWriter(a.settingsStore)
 	cx.Cleanup(func() {
+		a.stopSidebarWidthTimer()
+		a.flushSidebarWidth()
 		a.flushPreviewSize()
 		a.settingsWriter.flush()
 	})
 	prefs, settingsFound := a.loadInitialSettings(cx)
 	initW, initH := float32(DefaultMainPanelWidth), float32(DefaultMainPanelHeight)
 	a.initPanelSize(cx, initW, initH)
+	a.sidebarWidth.Set(core.Points(prefs.EffectiveSidebarWidth()))
 	a.initSettingsWithPrefs(cx, prefs, settingsFound)
 	a.initSync(cx)
 
@@ -195,6 +200,8 @@ func (a *App) Mount(cx *core.Scope) {
 		HideOnBlur: false,
 		Material:   core.WindowMaterialPopover,
 		Key:        "gopaste-main",
+		// NSGo 0.8 ignores WindowDrag on non-floating SurfacePanel windows.
+		Floating: true,
 	}
 	// Do not pass panelOpts.Frame here: on Windows 11, NSGo skips placePanel()
 	// (and its SetWindowPos call) whenever panelFramed is true, leaving WS_POPUP
@@ -256,7 +263,7 @@ func (a *App) toggleMainPanel() {
 		a.hidePanels()
 		return
 	}
-	a.showAndFocusSearch()
+	a.showMainPanel()
 }
 
 func (a *App) toggleMainPanelFromTray() {
@@ -281,7 +288,7 @@ func (a *App) toggleMainPanelFromTray() {
 	a.showMainPanelAtBottomRight()
 }
 
-func (a *App) showAndFocusSearch() {
+func (a *App) showMainPanel() {
 	if a.mainPanel == nil {
 		return
 	}
@@ -298,11 +305,10 @@ func (a *App) showAndFocusSearch() {
 		if !isWin32Window(a.mainPanel) {
 			a.mainPanel.Focus()
 		}
-		if a.root != nil {
-			a.root.Run(func() {
-				a.root.AfterFunc(0, func() { a.searchRef.Focus() })
-			})
-		}
+		// Leave no control focused so Space opens Preview Panel and the first
+		// typed key can be handed to search-input by FocusOnTyping before the
+		// input method sees it (Chinese IME composes from the first key).
+		a.searchRef.Blur()
 	})
 }
 
@@ -363,6 +369,18 @@ func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 			}
 			a.cycleKind(1)
 		})
+	})
+	cx.OnKeyWith("backspace", core.KeyOptions{When: core.KeyNotEditing}, func() {
+		if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+			return
+		}
+		q := a.query.GetUntracked()
+		if q != "" {
+			_, size := utf8.DecodeLastRuneInString(q)
+			a.query.Set(q[:len(q)-size])
+			a.refresh(false)
+		}
+		a.searchRef.Focus()
 	})
 	cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
 		if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
@@ -513,7 +531,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 		vis := a.mainPanel.Visible()
 		configureMainPanelWindow(a.mainPanel)
 		if vis && !wasVisible {
-			cx.AfterFunc(0, func() { a.searchRef.Focus() })
+			a.searchRef.Blur()
 		}
 		wasVisible = vis
 	})
@@ -528,14 +546,12 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 	})
 
 	a.registerMainPanelShortcuts(cx)
+	cx.FocusOnTyping(&a.searchRef)
 
 	return core.View{
-		TestID:    "main-panel",
-		Ref:       &a.panelFocusRef,
-		Focusable: func() bool { return true },
-		OnKeyDown: a.handleTypeAnywhere,
-		Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-		Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+		TestID:  "main-panel",
+		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+		Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 		Children: []core.Node{
 			vstack(core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				// SidebarShellInset adds its own 4pt inset around the toggle and
@@ -551,11 +567,11 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 					return ui.SidebarShell{
 						TestID:         "sidebar-shell",
 						Variant:        ui.SidebarShellInset,
-						DefaultWidth:   310,
-						MinWidth:       260,
-						MaxWidth:       420,
+						DefaultWidth:   core.Points(clip.DefaultSidebarWidth),
+						MinWidth:       core.Points(clip.MinSidebarWidth),
+						MaxWidth:       core.Points(clip.MaxSidebarWidth),
 						Width:          a.sidebarWidth.Get,
-						OnWidthChange:  a.sidebarWidth.Set,
+						OnWidthChange:  func(w core.Points) { a.setSidebarWidth(cx, w, false) },
 						Open:           a.sidebarOpen.Get,
 						OnOpenChange:   func(open bool) { a.sidebarOpen.Set(open) },
 						ToggleLabel:    locales.ToggleSidebar(cx),

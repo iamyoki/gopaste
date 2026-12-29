@@ -311,23 +311,34 @@ func TestIMESearchFocusSpaceAndComposition(t *testing.T) {
 	panel := app.Surface("id:main-panel")
 	preview := app.Surface("id:preview-panel")
 
-	// Search retains OS focus on open for IME readiness and shows a visible caret.
-	if !panel.Find("id:search-input").Focused {
-		t.Fatal("expected search-input to remain OS-focused on panel open for IME readiness")
+	// Panel opens with the selected Clip active (search-input idle), so Space
+	// opens Preview Panel without typing into search.
+	if panel.Find("id:search-input").Focused {
+		t.Fatal("expected search-input to be unfocused on panel open")
 	}
-
-	// Blur to the Clip list to capture the idle border, then open Preview with Space.
-	panel.Key("down")
-	panel.Key("up")
 	idleBorder := panel.Find("id:search-bar").Style.BorderColor
-	assertUnfocused(t, panel, idleBorder, "after blurring to list")
+	assertUnfocused(t, panel, idleBorder, "on panel open")
+
+	// Space on the selected Clip opens Preview Panel immediately.
 	panel.Key("space")
 	if act := lastWindowAction(preview.Window()); act != nsgotest.WindowShow && act != nsgotest.WindowOrderFront {
-		t.Fatalf("expected Space on focused Clip list to open preview panel, got %q", act)
+		t.Fatalf("expected Space on selected Clip to open preview panel, got %q", act)
 	}
 	preview.Key("space")
 	if act := lastWindowAction(preview.Window()); act != nsgotest.WindowHide {
 		t.Fatalf("expected second Space to close preview panel, got %q", act)
+	}
+
+	// The first typed key moves focus to search-input and lands in it (IME
+	// composes from that key on).
+	panel.Key("a")
+	if got := panel.Find("id:search-input").Text; got != "a" {
+		t.Fatalf("search text after first typed key = %q, want %q", got, "a")
+	}
+	assertFocused(t, panel, idleBorder, "after first typed key")
+	panel.Key("backspace")
+	if got := panel.Find("id:search-input").Text; got != "" {
+		t.Fatalf("search text after backspace = %q, want empty", got)
 	}
 
 	// Focusing the empty search field shows the active border and caret again.

@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - macOS release builds pass `-sign -` so they keep v0.7's ad-hoc signature under NSGo 0.8's unsigned-by-default packaging.
 - Verified the Windows `WS_POPUP` Acrylic and `TitleBarHidden` shrink workarounds (`internal/ui/backdrop_windows.go`) and the Preview Panel non-activating subclass (`internal/ui/preview_window_windows.go`) are still required in v0.8.0: `nsgo-dev/nsgo#6504` and PR `#6653` remain open, the affected NSGo code is unchanged, and `WindowOptions` has no `NoActivate`.
 
+### Fixed
+- Fixed Main Panel blank-area window dragging after NSGo v0.8.0 by opening it with `PanelOptions.Floating: true` (NSGo 0.8 ignores `WindowDrag` on non-floating panels).
+- Fixed sidebar resize lag by moving the Clip list to a virtualized `core.List` with reactive recycled rows, persisted the remembered sidebar width (debounced save; `Settings.SidebarWidth`), showed the footer restore button when the sidebar width differs from default, and made restore reset the sidebar width too.
+- Changed Main Panel opening focus: the selected Clip row keeps the keyboard context instead of auto-focusing search-input, so Space opens the Preview Panel immediately; the first typed key (including the first key of a Chinese IME composition) moves focus into search-input through NSGo `FocusOnTyping`, and Backspace still edits the query from the list context.
+
 ## [0.4.4] - 2026-12-29
 
 ### Changed

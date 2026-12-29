@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 
+	"gopaste/internal/domain/clip"
 	"gopaste/internal/locales"
 )
 
@@ -363,11 +364,9 @@ func (a *App) showMainPanelAtBottomRight() {
 		if !isWin32Window(a.mainPanel) {
 			a.mainPanel.Focus()
 		}
-		if a.root != nil {
-			a.root.Run(func() {
-				a.root.AfterFunc(0, func() { a.searchRef.Focus() })
-			})
-		}
+		// No search-input focus on show: Space opens Preview Panel and
+		// FocusOnTyping gives the first typed key to search-input.
+		a.searchRef.Blur()
 	}
 	if a.root == nil {
 		showAtFrame(core.DisplayInfo{})
@@ -591,6 +590,58 @@ func (a *App) trackPanelFrameEffect(cx *core.Scope) {
 // canonical default geometry without stale OS frame drift persisted to disk.
 func (a *App) savePanelFrame(_, _, _, _ float32, _ bool) {}
 
+const sidebarWidthSaveDelay = 200 * time.Millisecond
+
+func isSidebarWidthModified(w core.Points) bool {
+	return math.Abs(float64(w-core.Points(clip.DefaultSidebarWidth))) > panelSizeEpsilon
+}
+
+// setSidebarWidth applies a sidebar width change from the resize handle. The
+// persisted value is written after the drag settles (or immediately on reset)
+// so dragging never blocks on settings writes.
+func (a *App) setSidebarWidth(cx *core.Scope, w core.Points, immediate bool) {
+	w = clampPt(roundPt(w), core.Points(clip.MinSidebarWidth), core.Points(clip.MaxSidebarWidth))
+	if a.sidebarWidth != nil {
+		a.sidebarWidth.Set(w)
+	}
+	a.sidebarWidthPending = w
+	a.sidebarWidthDirty = true
+	a.stopSidebarWidthTimer()
+	if immediate || cx == nil {
+		a.flushSidebarWidth()
+		return
+	}
+	a.stopSidebarWidthSave = cx.AfterFunc(sidebarWidthSaveDelay, func() {
+		a.stopSidebarWidthSave = nil
+		a.flushSidebarWidth()
+	})
+}
+
+func (a *App) stopSidebarWidthTimer() {
+	if a.stopSidebarWidthSave != nil {
+		a.stopSidebarWidthSave()
+		a.stopSidebarWidthSave = nil
+	}
+}
+
+func (a *App) flushSidebarWidth() {
+	if !a.sidebarWidthDirty || a.settings == nil {
+		return
+	}
+	a.sidebarWidthDirty = false
+	value := float32(0)
+	if isSidebarWidthModified(a.sidebarWidthPending) {
+		value = float32(a.sidebarWidthPending)
+	}
+	latest := a.settings.prefs.GetUntracked()
+	if latest.SidebarWidth == value {
+		return
+	}
+	latest.SidebarWidth = value
+	a.settings.prefs.Set(latest)
+	a.persistSettingsAsync(latest)
+}
+
 func (a *App) savePanelSize(w, h float32) {
 	var x, y float32
 	moved := false
@@ -643,6 +694,7 @@ func (a *App) restorePanelSize(cx *core.Scope) {
 	prevW, prevH := a.panelWidth.GetUntracked(), a.panelHeight.GetUntracked()
 	a.panelWidth.Set(DefaultMainPanelWidth)
 	a.panelHeight.Set(DefaultMainPanelHeight)
+	a.setSidebarWidth(cx, core.Points(clip.DefaultSidebarWidth), true)
 	if a.panelMoved != nil {
 		a.panelMoved.Set(false)
 	}
@@ -667,7 +719,8 @@ func (a *App) restoreSizeButton(cx *core.Scope) core.Node {
 		When: func() bool {
 			sizeMod := isPanelSizeModified(a.panelWidth.Get(), a.panelHeight.Get())
 			posMod := a.panelMoved != nil && a.panelMoved.Get()
-			return sizeMod || posMod
+			sidebarMod := a.sidebarWidth != nil && isSidebarWidthModified(a.sidebarWidth.Get())
+			return sizeMod || posMod || sidebarMod
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return ui.IconButton{

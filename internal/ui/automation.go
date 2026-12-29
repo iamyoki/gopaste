@@ -36,7 +36,7 @@ func (a *App) registerAutomationTools(cx *core.Scope) {
 			if in.Pin != nil && a.alwaysOnTop != nil {
 				a.alwaysOnTop.Set(*in.Pin)
 			}
-			a.showAndFocusSearch()
+			a.showMainPanel()
 			return map[string]any{
 				"visible":     true,
 				"alwaysOnTop": a.alwaysOnTop != nil && a.alwaysOnTop.GetUntracked(),

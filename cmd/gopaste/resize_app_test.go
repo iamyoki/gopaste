@@ -54,6 +54,9 @@ func TestMainPanelStaysOpenPanelWithEightResizeHandles(t *testing.T) {
 	if cfg.Kind != nsgotest.SurfacePanel {
 		t.Fatalf("main panel Kind = %v, want %v (must stay OpenPanel)", cfg.Kind, nsgotest.SurfacePanel)
 	}
+	if !cfg.Floating {
+		t.Fatal("main panel must request PanelOptions.Floating so NSGo 0.8 WindowDrag moves the panel")
+	}
 	if cfg.Width != ui.DefaultMainPanelWidth || cfg.Height != ui.DefaultMainPanelHeight {
 		t.Fatalf("default main panel size = %vx%v, want %vx%v", cfg.Width, cfg.Height, ui.DefaultMainPanelWidth, ui.DefaultMainPanelHeight)
 	}
@@ -226,6 +229,69 @@ func TestMainPanelResizeClampsAndHandlesEdges(t *testing.T) {
 	saved, found := readSettings(t, dataDir)
 	if found && (saved.PanelWidth != 0 || saved.PanelHeight != 0) {
 		t.Fatalf("expected persisted panel size cleared to 0x0, got %vx%v", saved.PanelWidth, saved.PanelHeight)
+	}
+}
+
+func TestSidebarWidthPersistsRestoresAndShowsResetButton(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	dataDir := t.TempDir()
+	t.Run("drag resizes live shows restore button and persists width", func(t *testing.T) {
+		app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
+		app.HotKey("alt+v")
+		app.Advance(0)
+		panel := app.Surface("id:main-panel")
+		if panel.Exists("id:restore-size-btn") {
+			t.Fatal("restore-size-btn should be hidden initially")
+		}
+
+		steps := make([]core.Point, 31)
+		for i := range steps {
+			steps[i] = core.Point{X: core.Points(i * 2), Y: 0}
+		}
+		panel.Pan("label:Resize sidebar", steps...)
+		app.Settle()
+
+		if got := panel.Find("id:sidebar-slot").Bounds().Size.Width; math.Abs(float64(got-(clip.DefaultSidebarWidth+60))) > 0.5 {
+			t.Fatalf("sidebar width after drag = %v, want %v", got, clip.DefaultSidebarWidth+60)
+		}
+		if !panel.Exists("id:restore-size-btn") {
+			t.Fatal("restore-size-btn should appear after resizing the sidebar")
+		}
+		app.Advance(300 * time.Millisecond)
+	})
+
+	saved, found := readSettings(t, dataDir)
+	if !found || math.Abs(float64(saved.SidebarWidth-(clip.DefaultSidebarWidth+60))) > 0.5 {
+		t.Fatalf("persisted SidebarWidth = %v (found=%v), want %v", saved.SidebarWidth, found, clip.DefaultSidebarWidth+60)
+	}
+
+	t.Run("restart restores width and reset clears it", func(t *testing.T) {
+		app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
+		app.HotKey("alt+v")
+		app.Advance(0)
+		panel := app.Surface("id:main-panel")
+
+		if got := panel.Find("id:sidebar-slot").Bounds().Size.Width; math.Abs(float64(got-(clip.DefaultSidebarWidth+60))) > 0.5 {
+			t.Fatalf("restored sidebar width = %v, want %v", got, clip.DefaultSidebarWidth+60)
+		}
+		if !panel.Exists("id:restore-size-btn") {
+			t.Fatal("restore-size-btn should show when a remembered sidebar width differs from default")
+		}
+		panel.Press("id:restore-size-btn")
+		app.Settle()
+
+		if got := panel.Find("id:sidebar-slot").Bounds().Size.Width; math.Abs(float64(got-clip.DefaultSidebarWidth)) > 0.5 {
+			t.Fatalf("sidebar width after reset = %v, want %v", got, clip.DefaultSidebarWidth)
+		}
+		if panel.Exists("id:restore-size-btn") {
+			t.Fatal("restore-size-btn should hide after resetting the sidebar width")
+		}
+	})
+
+	saved, found = readSettings(t, dataDir)
+	if !found || math.Abs(float64(saved.SidebarWidth)) > 0.5 {
+		t.Fatalf("persisted SidebarWidth after reset = %v (found=%v), want 0", saved.SidebarWidth, found)
 	}
 }
 

@@ -244,7 +244,7 @@ Icon-only trash button anchored on the left of the detail footer with tooltip.
 - Colors: Transparent idle with `Muted Ink` glyph; shifts to `Crimson Down` glyph on `14%` `Crimson Down` tint on hover (`22%` on active).
 
 ### Search Bar
-Single-line well keeping OS focus ready for immediate typing and IME composition.
+Single-line well; when Main Panel opens, focus rests on the selected Clip row so Space opens Preview Panel and the first typed key moves into the search field (IME composes from that key); the caret stays hidden until focus is in the field.
 - Shape: `34px` height, `0 8px` padding, `8px` gap, `8px` continuous radius, `1px` border, `15px` muted search icon, optional `20×20px` clear button when non-empty, inside `8pt` sidebar padding (`4pt` compensated for the inset shell).
 - Typography: `typeBody` (`13px` / `400`).
 - Colors: `Input Well` fill, `Border Edge` idle border switching to `Electric Utility Blue` on focus with a visible caret; the caret only hides when focus leaves the search field.

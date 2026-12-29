@@ -23,6 +23,12 @@ const (
 	MinPreviewWidth = 520
 	// MinPreviewHeight is the minimum allowed Preview Panel height in points.
 	MinPreviewHeight = 400
+	// DefaultSidebarWidth is the default sidebar width in points.
+	DefaultSidebarWidth = 310
+	// MinSidebarWidth is the minimum allowed sidebar width in points.
+	MinSidebarWidth = 260
+	// MaxSidebarWidth is the maximum allowed sidebar width in points.
+	MaxSidebarWidth = 420
 )
 
 var (
@@ -36,7 +42,8 @@ var (
 
 // Settings stores user-configurable GoPaste preferences.
 // PanelWidth/PanelHeight store main panel size in float32 points (0 = default),
-// and PreviewWidth/PreviewHeight store Preview Panel size in integer points (0 = default).
+// PreviewWidth/PreviewHeight store Preview Panel size in integer points (0 = default),
+// and SidebarWidth stores the sidebar width in float32 points (0 = default).
 // Existing JSON keys are preserved for backwards compatibility.
 type Settings struct {
 	HotKey              string  `json:"hot_key"`
@@ -53,8 +60,25 @@ type Settings struct {
 	PanelMoved          bool    `json:"panel_moved,omitempty"`
 	PreviewWidth        int     `json:"preview_width,omitempty"`
 	PreviewHeight       int     `json:"preview_height,omitempty"`
+	SidebarWidth        float32 `json:"sidebar_width,omitempty"`
 	PromoteOnApply      bool    `json:"promote_on_apply,omitempty"`
 	KeepFocusOnApply    bool    `json:"keep_focus_on_apply,omitempty"`
+}
+
+// EffectiveSidebarWidth returns the remembered sidebar width clamped to its
+// bounds, falling back to DefaultSidebarWidth when unset.
+func (s Settings) EffectiveSidebarWidth() float32 {
+	w := s.SidebarWidth
+	if w <= 0 {
+		return DefaultSidebarWidth
+	}
+	if w < MinSidebarWidth {
+		return MinSidebarWidth
+	}
+	if w > MaxSidebarWidth {
+		return MaxSidebarWidth
+	}
+	return w
 }
 
 // PreviewSize returns the remembered Preview Panel size clamped to minimum

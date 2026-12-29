@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/core"
 
@@ -199,14 +198,9 @@ func (a *App) moveSelectionKeepFocus(delta int) {
 	next := (idx + delta + len(list)) % len(list)
 	nextID := list[next].ID
 	a.selectedID.Set(nextID)
-	if ref := a.clipRowRefs[nextID]; ref != nil {
-		// Keep extra clearance beyond the 24pt top/bottom scroll fade masks so
-		// arrow-key navigation never stops with the selected row faded out.
-		ref.Reveal(core.RevealOptions{
-			Vertical: core.ScrollAlignNearest,
-			Margin:   core.Edges{Top: listFadePx + spaceMD, Bottom: listFadePx + spaceMD},
-		})
-	}
+	// The list is virtualized: reveal by index; keep extra clearance beyond the
+	// 24pt top/bottom scroll fade masks where the row is not already visible.
+	a.clipListRef.RevealIndex(next, false)
 }
 
 func (a *App) moveSelection(delta int) {
@@ -220,37 +214,6 @@ func (a *App) isSearchIdle() bool {
 
 func (a *App) blurSearchToPanel() {
 	a.searchRef.Blur()
-	a.panelFocusRef.Focus()
-}
-
-func (a *App) handleTypeAnywhere(ev core.KeyEvent) bool {
-	if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
-		return false
-	}
-	if ev.Modifiers.Control || ev.Modifiers.Alt || ev.Modifiers.Platform {
-		return false
-	}
-	if ev.Key == "backspace" {
-		q := a.query.GetUntracked()
-		if q != "" {
-			_, size := utf8.DecodeLastRuneInString(q)
-			a.query.Set(q[:len(q)-size])
-			a.refresh(false)
-		}
-		a.searchRef.Focus()
-		return true
-	}
-	if utf8.RuneCountInString(ev.Key) == 1 {
-		ch := ev.Key
-		if ev.Modifiers.Shift {
-			ch = strings.ToUpper(ch)
-		}
-		a.query.Set(a.query.GetUntracked() + ch)
-		a.refresh(false)
-		a.searchRef.Focus()
-		return true
-	}
-	return false
 }
 
 func (a *App) selectedClip() (clip.Clip, bool) {

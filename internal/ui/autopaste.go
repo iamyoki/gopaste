@@ -268,7 +268,7 @@ func (a *App) pasteClip(id string) {
 								})
 							}
 							if a.query != nil && a.query.GetUntracked() == "" {
-								a.panelFocusRef.Focus()
+								a.searchRef.Blur()
 							}
 						})
 					} else {
