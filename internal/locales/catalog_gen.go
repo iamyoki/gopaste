@@ -552,7 +552,7 @@ Moves the applied clip to the top of history
 Keep panel focused after Apply
 Keeps the panel open and refocused after applying for consecutive pastes
 Take over Win+V
-Open GoPaste instead of Windows clipboard history while running. Still handled by Windows when an elevated window is focused.
+Replaces clipboard history; elevated apps stay with Windows
 Couldn't take over Win+V. Keeping previous shortcut.
 Retention
 
@@ -742,7 +742,7 @@ OCR Text
 应用后保持聚焦面板
 开启后，应用完成不会自动隐藏并回到面板，方便连续操作
 接管 Win+V
-运行期间用 Win+V 打开 GoPaste 代替 Windows 剪贴板历史；管理员窗口在前台时仍由 Windows 响应。
+替代系统剪贴板历史，管理员窗口仍由系统响应
 无法接管 Win+V，已保留原快捷键。
 留存策略
 
@@ -1746,7 +1746,7 @@ func SettingsWinVLabel(cx *core.Scope) string { return textFor(cx, textSettingsW
 // SettingsWinVLabel is the package's SettingsWinVLabel in the language of msgs.
 func (msgs Messages) SettingsWinVLabel() string { return msgs.text(textSettingsWinVLabel) }
 
-// SettingsWinVDetail says "Open GoPaste instead of Windows clipboard history while running. Still handled by Windows when an elevated window is focused."
+// SettingsWinVDetail says "Replaces clipboard history; elevated apps stay with Windows"
 // in the language the app shows under cx.
 func SettingsWinVDetail(cx *core.Scope) string { return textFor(cx, textSettingsWinVDetail) }
 
