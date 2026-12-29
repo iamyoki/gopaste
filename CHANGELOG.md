@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Fixed GitHub Authorization connection being rejected when the user owns or the token can access other repositories: the connect flow now takes the explicit `owner/repo` repository address and verifies only that repository instead of listing and probing every visible repository.
+- Fixed connecting to a newly created empty GitHub repository: an empty repository rejects Git Data blob writes with HTTP 409, so the connection check now bootstraps its first commit through the Contents API (README) before syncing.
 - Refined the GitHub connect flow into a three-step setup screen with inline repository-access instructions, an empty-token-disabled Connect button, in-button connecting spinner, private-repository default on creation, animated screen/layout transitions, and removal of the old first-screen title/guide while configuring.
 
 ## [0.5.1] - 2026-12-29

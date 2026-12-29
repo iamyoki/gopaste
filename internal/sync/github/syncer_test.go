@@ -465,6 +465,36 @@ func TestSyncerValidateAuthorizationSelectedRepo(t *testing.T) {
 	if _, err := ro.ValidateAuthorization(context.Background(), "gho_tok", "alice/gopaste-sync"); err == nil {
 		t.Fatal("expected write check failure for read-only authorization")
 	}
+
+	// An empty repository answers 409 on Git Data blob creation; the first
+	// commit is created through the Contents API instead.
+	var initialized bool
+	emptyRepo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/alice/gopaste-sync":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"name": "gopaste-sync", "full_name": "alice/gopaste-sync", "private": true, "default_branch": "main",
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/alice/gopaste-sync/git/blobs":
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{"message": "Git Repository is empty."})
+		case r.Method == http.MethodPut && r.URL.Path == "/repos/alice/gopaste-sync/contents/README.md":
+			initialized = true
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"content": map[string]any{"path": "README.md"}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer emptyRepo.Close()
+	er := NewSyncerWithConfig(nil, nil, Config{APIBaseURL: emptyRepo.URL})
+	if _, err := er.ValidateAuthorization(context.Background(), "gho_tok", "alice/gopaste-sync"); err != nil {
+		t.Fatalf("ValidateAuthorization empty repo: %v", err)
+	}
+	if !initialized {
+		t.Fatal("expected empty repository to be initialized through Contents API")
+	}
 }
 func TestSyncerEncryptedAndPlaintextRoundTrip(t *testing.T) {
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)

@@ -516,7 +516,33 @@ func (s *Syncer) verifyContentsWrite(ctx context.Context, token string, repo Rep
 	if status == http.StatusCreated || status == http.StatusOK {
 		return nil
 	}
+	if status == http.StatusConflict {
+		// Git Data API rejects blob creation on an empty repository; bootstrap
+		// the first commit through the Contents API instead, which also proves
+		// write access.
+		return s.initializeEmptyRepo(ctx, token, owner, name, repo)
+	}
 	return fmt.Errorf("github sync: repository write check HTTP %d: %s", status, strings.TrimSpace(string(raw)))
+}
+
+func (s *Syncer) initializeEmptyRepo(ctx context.Context, token, owner, name string, repo RepoInfo) error {
+	branch := strings.TrimSpace(repo.DefaultBranch)
+	if branch == "" {
+		branch = s.cfg.Branch
+	}
+	payload := map[string]any{
+		"message": "chore: initialize GoPaste sync repository",
+		"content": base64.StdEncoding.EncodeToString([]byte("GoPaste sync repository\n")),
+		"branch":  branch,
+	}
+	status, raw, err := s.apiRequest(ctx, http.MethodPut, s.repoBasePath(owner, name)+"/contents/README.md", token, payload)
+	if err != nil {
+		return fmt.Errorf("github sync: initialize empty repository: %w", err)
+	}
+	if status == http.StatusCreated || status == http.StatusOK {
+		return nil
+	}
+	return fmt.Errorf("github sync: initialize empty repository HTTP %d: %s", status, strings.TrimSpace(string(raw)))
 }
 
 type gitTreeEntry struct {
