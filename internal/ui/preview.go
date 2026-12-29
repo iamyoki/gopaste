@@ -334,7 +334,6 @@ func (a *App) closePreviewPanelWithFocus(restoreFocus bool) {
 
 func (a *App) previewPanelView(cx *core.Scope) core.Node {
 	base.SetScrollbarTheme(cx, ui.ScrollbarTheme(cx))
-	colors := ui.ColorsOf(cx)
 	cx.Effect(func() {
 		if cx.Env().OS() == core.OSMacOS || a.alwaysOnTop.Get() {
 			desktop.SetWindowLevel(cx, desktop.WindowLevelFloating)
@@ -438,10 +437,8 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 			Padding:        core.Symmetric(0, spaceMD),
 			Gap:            spaceSM,
 			Borders:        core.Edges{Bottom: 1},
+			BorderColor:    ui.ColorLine,
 			FlexShrink:     core.NoShrink,
-		},
-		StyleFunc: func() core.Style {
-			return core.Style{BorderColor: colors.Line()}
 		},
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
@@ -455,9 +452,8 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 				}
 				return hstack(core.Style{Gap: spaceXS, FlexGrow: 1, MinWidth: core.Pt(0)},
 					core.Icon{
-						SVG:       kindIcon(key.kind)(),
-						Style:     core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: core.NoShrink},
-						StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+						SVG:   kindIcon(key.kind)(),
+						Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: core.NoShrink, Color: core.ColorTextMuted},
 					},
 					core.Text{
 						TestID:        "preview-header-title",
@@ -520,14 +516,10 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 	return core.View{
 		TestID: "preview-panel",
 		Style: core.Style{
-			FlexGrow: 1,
-			MinWidth: core.Pt(0),
-		},
-		StyleFunc: func() core.Style {
-			return core.Style{
-				Background: colors.Background().Faded(0.94),
-				Color:      colors.Text(),
-			}
+			FlexGrow:   1,
+			MinWidth:   core.Pt(0),
+			Background: core.ColorBackground.Faded(0.94),
+			Color:      core.ColorText,
 		},
 		Children: []core.Node{
 			header,
@@ -545,8 +537,7 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 								Children: []core.Node{
 									core.Text{
 										ContentFunc: func() string { return locales.EmptyHistory(cx) },
-										Style:       typeBody,
-										StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+										Style:       typeBody.Merge(core.Style{Color: core.ColorTextMuted}),
 									},
 								},
 							}
@@ -558,8 +549,7 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 								Children: []core.Node{
 									core.Text{
 										ContentFunc: func() string { return locales.EmptyHistory(cx) },
-										Style:       typeBody,
-										StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+										Style:       typeBody.Merge(core.Style{Color: core.ColorTextMuted}),
 									},
 								},
 							}
@@ -580,13 +570,6 @@ func previewLinkHost(rawURL string) string {
 	return u.Host
 }
 
-func previewLinkColor(cx *core.Scope, colors ui.Colors) core.Color {
-	if cx.Dark() {
-		return core.RGB(0x4da3ff)
-	}
-	return colors.Accent()
-}
-
 func previewHeaderTitle(cx *core.Scope, kind clip.Kind, fileName, rawURL string) string {
 	if fileName != "" {
 		return fileName
@@ -603,23 +586,19 @@ func previewHeaderTitle(cx *core.Scope, kind clip.Kind, fileName, rawURL string)
 	return locales.PreviewTitle(cx)
 }
 
-func previewStageCard(colors ui.Colors, drag core.DesktopViewProps, padding core.Edges, style core.Style, children ...core.Node) core.Node {
+func previewStageCard(drag core.DesktopViewProps, padding core.Edges, style core.Style, children ...core.Node) core.Node {
 	base := core.Style{
 		CornerRadius: radiusCard,
 		BorderCurve:  core.BorderCurveContinuous,
 		BorderWidth:  1,
+		Background:   ui.ColorInset,
+		BorderColor:  ui.ColorLine,
 		Overflow:     core.Hidden,
 		Padding:      padding,
 	}.Merge(style)
 	return core.View{
-		Desktop: drag,
-		Style:   base,
-		StyleFunc: func() core.Style {
-			return core.Style{
-				Background:  colors.Inset(),
-				BorderColor: colors.Line(),
-			}
-		},
+		Desktop:  drag,
+		Style:    base,
 		Children: children,
 	}
 }
@@ -704,9 +683,8 @@ func (a *App) previewContentNode(cx *core.Scope, c clip.Clip) core.Node {
 }
 
 func (a *App) previewTextNode(cx *core.Scope, c clip.Clip) core.Node {
-	colors := ui.ColorsOf(cx)
 	text := c.Text
-	stage := previewStageCard(colors, core.DesktopViewProps{WindowDrag: core.WindowDragOff}, core.Edges{}, ui.FillRest,
+	stage := previewStageCard(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, core.Edges{}, ui.FillRest,
 		core.Scroll{
 			Style: ui.FillRest,
 			Children: []core.Node{
@@ -735,7 +713,6 @@ func (a *App) previewTextNode(cx *core.Scope, c clip.Clip) core.Node {
 }
 
 func (a *App) previewLinkNode(cx *core.Scope, c clip.Clip) core.Node {
-	colors := ui.ColorsOf(cx)
 	linkURL := c.URL
 	if linkURL == "" {
 		linkURL = c.Text
@@ -743,12 +720,12 @@ func (a *App) previewLinkNode(cx *core.Scope, c clip.Clip) core.Node {
 	stage := core.Scroll{
 		Style: ui.FillRest,
 		Children: []core.Node{
-			previewStageCard(colors, core.DesktopViewProps{WindowDrag: core.WindowDragOff}, core.All(spaceLG), core.Style{Gap: spaceSM},
+			previewStageCard(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, core.All(spaceLG), core.Style{Gap: spaceSM},
 				ui.Link{
 					TestID: "preview-link",
 					Text:   linkURL,
 					Href:   linkURL,
-					Style:  typeBody.Merge(core.Style{Color: previewLinkColor(cx, colors)}),
+					Style:  typeBody,
 				},
 			),
 		},
@@ -768,7 +745,6 @@ func (a *App) previewLinkNode(cx *core.Scope, c clip.Clip) core.Node {
 }
 
 func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
-	colors := ui.ColorsOf(cx)
 	clipID := c.ID
 	imgPath := a.media.displayPath(c)
 	initialBlocks := c.OCRBlocks
@@ -832,8 +808,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 		core.Text{
 			TestID:      "preview-zoom-level",
 			ContentFunc: func() string { return fmt.Sprintf("%d%%", a.preview.zoomPercent()) },
-			Style:       typeCaption.Merge(core.Style{MinWidth: core.Pt(42), TextAlign: core.TextAlignCenter}),
-			StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+			Style:       typeCaption.Merge(core.Style{MinWidth: core.Pt(42), TextAlign: core.TextAlignCenter, Color: core.ColorTextMuted}),
 		},
 		ui.IconButton{
 			TestID:    "preview-zoom-in",
@@ -1085,11 +1060,11 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 								Top:         core.Pt(core.Points(top)),
 								Width:       core.Pt(core.Points(w)),
 								Height:      core.Pt(core.Points(h)),
-								Background:  colors.Surface().Faded(0.88),
-								BorderColor: colors.Accent().Faded(0.32),
+								Background:  core.ColorSurface.Faded(0.88),
+								BorderColor: core.ColorAccent.Faded(0.32),
 								Hover: &core.Style{
-									Background:  colors.Surface().Faded(0.94),
-									BorderColor: colors.Accent().Faded(0.60),
+									Background:  core.ColorSurface.Faded(0.94),
+									BorderColor: core.ColorAccent.Faded(0.60),
 								},
 							}
 						},
@@ -1133,8 +1108,8 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 									return core.Style{
 										FontSize:       core.Points(fs),
 										LineHeight:     core.Points(lh),
-										Color:          colors.Text(),
-										SelectionColor: colors.Accent().Faded(0.38),
+										Color:          core.ColorText,
+										SelectionColor: core.ColorAccent.Faded(0.38),
 										Cursor:         core.CursorText,
 									}
 								},
@@ -1180,6 +1155,8 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 			CornerRadius:   radiusCard,
 			BorderCurve:    core.BorderCurveContinuous,
 			BorderWidth:    1,
+			Background:     ui.ColorInset,
+			BorderColor:    ui.ColorLine,
 			Overflow:       core.Hidden,
 			AlignItems:     core.AlignCenter,
 			JustifyContent: core.JustifyCenter,
@@ -1192,9 +1169,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 				cur = core.CursorGrabbing
 			}
 			return core.Style{
-				Background:  colors.Inset(),
-				BorderColor: colors.Line(),
-				Cursor:      cur,
+				Cursor: cur,
 			}
 		},
 		PanActivation: core.PanActivation{ActiveOffsetX: 1, ActiveOffsetY: 1},
@@ -1234,11 +1209,10 @@ func (a *App) previewOCRCard(cx *core.Scope, c clip.Clip) core.Node {
 }
 
 func (a *App) previewVideoNode(cx *core.Scope, c clip.Clip) core.Node {
-	colors := ui.ColorsOf(cx)
 	stage := core.Scroll{
 		Style: ui.FillRest,
 		Children: []core.Node{
-			previewStageCard(colors, a.media.dragFilesProps(c), core.Edges{}, core.Style{FlexShrink: core.NoShrink},
+			previewStageCard(a.media.dragFilesProps(c), core.Edges{}, core.Style{FlexShrink: core.NoShrink},
 				core.Video{
 					TestID:     "preview-video",
 					Source:     c.FilePath,
@@ -1261,9 +1235,7 @@ func (a *App) previewVideoNode(cx *core.Scope, c clip.Clip) core.Node {
 }
 
 func (a *App) previewAudioNode(cx *core.Scope, c clip.Clip) core.Node {
-	colors := ui.ColorsOf(cx)
-
-	playerCard := previewStageCard(colors, a.media.dragFilesProps(c), core.All(spaceXL), core.Style{Gap: spaceSM},
+	playerCard := previewStageCard(a.media.dragFilesProps(c), core.All(spaceXL), core.Style{Gap: spaceSM},
 		core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceSM},
 			Children: []core.Node{
@@ -1291,8 +1263,7 @@ func (a *App) previewAudioNode(cx *core.Scope, c clip.Clip) core.Node {
 					ContentFunc: func() string {
 						return formatPlaybackDuration(a.preview.audioPos.Get()) + " / " + formatPlaybackDuration(a.preview.audioDur.Get())
 					},
-					Style:     typeCaption,
-					StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+					Style: typeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 				},
 			},
 		},
@@ -1312,8 +1283,7 @@ func (a *App) previewAudioNode(cx *core.Scope, c clip.Clip) core.Node {
 						}
 						return locales.PreviewAudioError(cx)
 					},
-					Style:     typeCaption,
-					StyleFunc: func() core.Style { return core.Style{Color: colors.Warn()} },
+					Style: typeCaption.Merge(core.Style{Color: core.ColorWarning}),
 				}
 			},
 		},
@@ -1352,16 +1322,14 @@ func (a *App) quickLookFile(cx *core.Scope, path string) bool {
 }
 
 func (a *App) previewFileNode(cx *core.Scope, c clip.Clip) core.Node {
-	colors := ui.ColorsOf(cx)
 	fileLabel := c.FileName
 	if fileLabel == "" {
 		fileLabel = c.FilePath
 	}
-	fileCard := previewStageCard(colors, a.media.dragFilesProps(c), core.All(spaceXL), core.Style{AlignItems: core.AlignCenter, Gap: spaceSM},
+	fileCard := previewStageCard(a.media.dragFilesProps(c), core.All(spaceXL), core.Style{AlignItems: core.AlignCenter, Gap: spaceSM},
 		core.Icon{
-			SVG:       lucide.File(),
-			Style:     core.Style{Width: core.Pt(40), Height: core.Pt(40)},
-			StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+			SVG:   lucide.File(),
+			Style: core.Style{Width: core.Pt(40), Height: core.Pt(40), Color: core.ColorTextMuted},
 		},
 		core.Text{
 			TestID:     "preview-file-name",

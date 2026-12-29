@@ -89,7 +89,6 @@ func (a *App) kindIconToolbar(cx *core.Scope) core.Node {
 }
 
 func (a *App) searchBar(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	focused := core.NewSignal(cx, false)
 
 	return core.View{
@@ -103,23 +102,22 @@ func (a *App) searchBar(cx *core.Scope) core.Node {
 			CornerRadius: radiusControl,
 			BorderCurve:  core.BorderCurveContinuous,
 			BorderWidth:  1,
+			Background:   ui.ColorField,
 			FlexShrink:   core.NoShrink,
 		},
 		StyleFunc: func() core.Style {
-			border := colors.FieldBorder()
+			border := ui.ColorFieldBorder
 			if focused.Get() {
-				border = colors.Accent()
+				border = core.ColorAccent
 			}
 			return core.Style{
-				Background:  colors.Field(),
 				BorderColor: border,
 			}
 		},
 		Children: []core.Node{
 			core.Icon{
-				SVG:       lucide.Search(),
-				Style:     core.Style{Width: core.Pt(15), Height: core.Pt(15), FlexShrink: core.NoShrink},
-				StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+				SVG:   lucide.Search(),
+				Style: core.Style{Width: core.Pt(15), Height: core.Pt(15), FlexShrink: core.NoShrink, Color: core.ColorTextMuted},
 			},
 			ui.Field{
 				TestID:              "search-input",
@@ -350,7 +348,6 @@ func (a *App) clipRowClipUntracked(r core.ListRow) (clip.Clip, bool) {
 // RowType and every value reads r.Index() reactively, so reusing a cell updates
 // it in place without rebuilding its view subtree.
 func (a *App) clipRowNode(cx *core.Scope, r core.ListRow) core.Node {
-	colors := ui.ColorsOf(cx)
 	c, ok := a.clipRowClip(r)
 	if !ok {
 		return core.View{}
@@ -362,12 +359,12 @@ func (a *App) clipRowNode(cx *core.Scope, r core.ListRow) core.Node {
 		children = append(children, a.clipRowIcon(r))
 	}
 	if shape.Swatch {
-		children = append(children, a.clipRowSwatch(colors, r, shape.SwatchAlpha))
+		children = append(children, a.clipRowSwatch(r, shape.SwatchAlpha))
 	} else if shape.Thumb {
 		children = append(children, a.clipRowThumb(r))
 	}
 	if shape.Preview {
-		children = append(children, a.clipRowPreview(colors, r, shape.ImagePreview))
+		children = append(children, a.clipRowPreview(r, shape.ImagePreview))
 	} else {
 		children = append(children, core.Spacer())
 	}
@@ -429,12 +426,12 @@ func (a *App) clipRowNode(cx *core.Scope, r core.ListRow) core.Node {
 		StyleFunc: func() core.Style {
 			bg := core.Transparent
 			if cur, ok := a.clipRowClip(r); ok && a.selectedID.Get() == cur.ID {
-				bg = ui.Alpha(colors.Text(), 0.1)
+				bg = ui.Alpha(core.ColorText, 0.1)
 			}
 			return core.Style{
 				Background: bg,
-				Hover:      &core.Style{Background: ui.Alpha(colors.Text(), 0.06)},
-				Selected:   &core.Style{Background: ui.Alpha(colors.Text(), 0.1)},
+				Hover:      &core.Style{Background: ui.Alpha(core.ColorText, 0.06)},
+				Selected:   &core.Style{Background: ui.Alpha(core.ColorText, 0.1)},
 			}
 		},
 		Children: children,
@@ -510,7 +507,7 @@ func (a *App) clipRowThumb(r core.ListRow) core.Node {
 	}
 }
 
-func (a *App) clipRowSwatch(colors ui.Colors, r core.ListRow, withAlpha bool) core.Node {
+func (a *App) clipRowSwatch(r core.ListRow, withAlpha bool) core.Node {
 	tile := core.View{
 		TestIDFunc: func() string { return fmt.Sprintf("clip-swatch-%d", r.Index()) },
 		Style: core.Style{
@@ -519,6 +516,7 @@ func (a *App) clipRowSwatch(colors ui.Colors, r core.ListRow, withAlpha bool) co
 			CornerRadius: radiusChip,
 			BorderCurve:  core.BorderCurveContinuous,
 			BorderWidth:  1,
+			BorderColor:  ui.ColorLine,
 			Overflow:     core.Hidden,
 			FlexShrink:   core.NoShrink,
 		},
@@ -528,11 +526,11 @@ func (a *App) clipRowSwatch(colors ui.Colors, r core.ListRow, withAlpha bool) co
 				if cv, ok := clip.ParseCSSColor(c.Text); ok {
 					bg = colorToNSGo(cv)
 					if cv.HasAlpha() {
-						bg = colors.Inset()
+						bg = ui.ColorInset
 					}
 				}
 			}
-			return core.Style{Background: bg, BorderColor: colors.Line()}
+			return core.Style{Background: bg}
 		},
 	}
 	if withAlpha {
@@ -554,7 +552,7 @@ func (a *App) clipRowSwatch(colors ui.Colors, r core.ListRow, withAlpha bool) co
 	return tile
 }
 
-func (a *App) clipRowPreview(colors ui.Colors, r core.ListRow, imagePreview bool) core.Node {
+func (a *App) clipRowPreview(r core.ListRow, imagePreview bool) core.Node {
 	content := func() string {
 		c, ok := a.clipRowClip(r)
 		if !ok {
@@ -574,9 +572,9 @@ func (a *App) clipRowPreview(colors ui.Colors, r core.ListRow, imagePreview bool
 			StyleFunc: func() core.Style {
 				c, ok := a.clipRowClip(r)
 				if ok && rowPreviewAccent(c) {
-					return core.Style{Color: colors.Accent()}
+					return core.Style{Color: core.ColorAccent}
 				}
-				return core.Style{Color: colors.Muted()}
+				return core.Style{Color: core.ColorTextMuted}
 			},
 		}
 	}
@@ -590,7 +588,7 @@ func (a *App) clipRowPreview(colors ui.Colors, r core.ListRow, imagePreview bool
 		StyleFunc: func() core.Style {
 			c, ok := a.clipRowClip(r)
 			if ok && rowPreviewAccent(c) {
-				return core.Style{Color: colors.Accent()}
+				return core.Style{Color: core.ColorAccent}
 			}
 			return core.Style{}
 		},
@@ -665,7 +663,6 @@ func (a *App) clipRowPin(cx *core.Scope, r core.ListRow) core.Node {
 }
 
 func (a *App) detailPane(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		c, ok := a.selectedClip()
 		if !ok {
@@ -677,7 +674,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 				Style:   core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 				Children: []core.Node{
-					core.Text{Content: emptyText, Style: typeBody, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
+					core.Text{Content: emptyText, Style: typeBody.Merge(core.Style{Color: core.ColorTextMuted})},
 				},
 			}
 		}
@@ -773,13 +770,13 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 								},
 							}
 						}
-						return detailMediaPlaceholder(cx, colors, videoClip)
+						return detailMediaPlaceholder(cx, videoClip)
 					})
 				} else {
-					previewTrigger = detailMediaPlaceholder(cx, colors, c)
+					previewTrigger = detailMediaPlaceholder(cx, c)
 				}
 			case clip.KindAudio:
-				previewTrigger = detailMediaPlaceholder(cx, colors, c)
+				previewTrigger = detailMediaPlaceholder(cx, c)
 			}
 			if previewTrigger != nil {
 				mediaChildren = append(mediaChildren, core.View{
@@ -832,12 +829,12 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 		})
 
 		metaRows := []core.Node{
-			metaRow(cx, locales.MetaKind(cx), kindBadgeLabel(cx, c.Kind), true),
+			metaRow(locales.MetaKind(cx), kindBadgeLabel(cx, c.Kind), true),
 		}
 		if src := a.resolveSourceName(c.SourceID, c.Source); src != "" {
-			metaRows = append(metaRows, metaRow(cx, locales.MetaSource(cx), src, false))
+			metaRows = append(metaRows, metaRow(locales.MetaSource(cx), src, false))
 		}
-		metaRows = append(metaRows, metaRow(cx, locales.MetaTime(cx), formatRelativeTime(cx, c.UpdatedAt), false))
+		metaRows = append(metaRows, metaRow(locales.MetaTime(cx), formatRelativeTime(cx, c.UpdatedAt), false))
 		if syncRow := a.syncMetaRowNode(cx, c); syncRow != nil {
 			metaRows = append(metaRows, syncRow)
 		}
@@ -857,9 +854,9 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				JustifyContent: core.JustifySpaceBetween,
 				Padding:        core.Symmetric(spaceSM, spaceMD),
 				Borders:        core.Edges{Top: 1},
+				BorderColor:    ui.ColorLine,
 				FlexShrink:     core.NoShrink,
 			},
-			StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
 			Children: []core.Node{
 				ui.Tooltip{
 					TextFunc: func() string { return locales.Delete(cx) },
@@ -875,20 +872,16 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 							JustifyContent: core.JustifyCenter,
 							CornerRadius:   radiusControl,
 							Background:     core.Transparent,
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{
-								Color: colors.Muted(),
-								Hover: &core.Style{
-									Background: colors.Down().Faded(0.14),
-									Color:      colors.Down(),
-								},
-								Active: &core.Style{
-									Background: colors.Down().Faded(0.22),
-									Color:      colors.Down(),
-								},
-								FocusVisible: ui.FocusRing(-2),
-							}
+							Color:          core.ColorTextMuted,
+							Hover: &core.Style{
+								Background: ui.ColorDown.Faded(0.14),
+								Color:      ui.ColorDown,
+							},
+							Active: &core.Style{
+								Background: ui.ColorDown.Faded(0.22),
+								Color:      ui.ColorDown,
+							},
+							FocusVisible: ui.FocusRing(-2),
 						},
 						Children: []core.Node{
 							core.Icon{
@@ -927,8 +920,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 	})
 }
 
-func shortcutKeycap(cx *core.Scope, primary bool, icons ...func() *core.SVG) core.Node {
-	colors := ui.ColorsOf(cx)
+func shortcutKeycap(primary bool, icons ...func() *core.SVG) core.Node {
 	kids := make([]core.Node, 0, len(icons))
 	for _, iconFn := range icons {
 		kids = append(kids, core.Icon{
@@ -936,17 +928,15 @@ func shortcutKeycap(cx *core.Scope, primary bool, icons ...func() *core.SVG) cor
 			Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)},
 		})
 	}
+	fg := core.ColorTextMuted
+	if primary {
+		fg = core.ColorAccentText.Faded(0.8)
+	}
 	return core.View{
 		Style: core.Style{
 			Direction:  core.Row,
 			AlignItems: core.AlignCenter,
-			// Gap:        2,
-		},
-		StyleFunc: func() core.Style {
-			if primary {
-				return core.Style{Color: colors.OnAccent().Faded(0.8)}
-			}
-			return core.Style{Color: colors.Muted()}
+			Color:      fg,
 		},
 		Children: kids,
 	}
@@ -960,46 +950,39 @@ func shortcutActionButton(
 	withShift bool,
 	onPress func(),
 ) core.Node {
-	colors := ui.ColorsOf(cx)
 	capIcons := []func() *core.SVG{lucide.CornerDownLeft}
 	if withShift {
 		capIcons = []func() *core.SVG{lucide.ArrowBigUp, lucide.CornerDownLeft}
+	}
+	btnStyle := core.Style{
+		Direction:    core.Row,
+		AlignItems:   core.AlignCenter,
+		Gap:          spaceXS,
+		Height:       core.Pt(28),
+		Padding:      core.Symmetric(0, spaceMD),
+		CornerRadius: radiusControl,
+		BorderCurve:  core.BorderCurveContinuous,
+		BorderWidth:  1,
+		Background:   core.Transparent,
+		BorderColor:  ui.ColorLine,
+		Color:        core.ColorText,
+		Hover:        &core.Style{Background: core.ColorText.Faded(0.06)},
+		Active:       &core.Style{Background: core.ColorText.Faded(0.1)},
+		FocusVisible: ui.FocusRing(0),
+	}
+	if primary {
+		btnStyle.Background = core.ColorAccent
+		btnStyle.BorderColor = core.ColorAccent
+		btnStyle.Color = core.ColorAccentText
+		btnStyle.Hover = &core.Style{Background: core.ColorAccent.Faded(0.88)}
+		btnStyle.Active = &core.Style{Background: core.ColorAccent.Faded(0.78)}
 	}
 	return base.Button{
 		TestID:    testID,
 		LabelFunc: func() string { return labelFn(cx) },
 		Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 		OnPress:   func(core.PressEvent) { onPress() },
-		Style: core.Style{
-			Direction:    core.Row,
-			AlignItems:   core.AlignCenter,
-			Gap:          spaceXS,
-			Height:       core.Pt(28),
-			Padding:      core.Symmetric(0, spaceMD),
-			CornerRadius: radiusControl,
-			BorderCurve:  core.BorderCurveContinuous,
-			BorderWidth:  1,
-		},
-		StyleFunc: func() core.Style {
-			if primary {
-				return core.Style{
-					Background:   colors.Accent(),
-					BorderColor:  colors.Accent(),
-					Color:        colors.OnAccent(),
-					Hover:        &core.Style{Background: colors.Accent().Faded(0.88)},
-					Active:       &core.Style{Background: colors.Accent().Faded(0.78)},
-					FocusVisible: ui.FocusRing(0),
-				}
-			}
-			return core.Style{
-				Background:   core.Transparent,
-				BorderColor:  colors.Line(),
-				Color:        colors.Text(),
-				Hover:        &core.Style{Background: colors.Text().Faded(0.06)},
-				Active:       &core.Style{Background: colors.Text().Faded(0.1)},
-				FocusVisible: ui.FocusRing(0),
-			}
-		},
+		Style:     btnStyle,
 		Children: []core.Node{
 			// core.Icon{
 			// 	SVG:   icon(),
@@ -1012,13 +995,12 @@ func shortcutActionButton(
 					FontWeight: typeLabel.FontWeight,
 				},
 			},
-			shortcutKeycap(cx, primary, capIcons...),
+			shortcutKeycap(primary, capIcons...),
 		},
 	}
 }
 
-func metaRow(cx *core.Scope, key, val string, first bool) core.Node {
-	colors := ui.ColorsOf(cx)
+func metaRow(key, val string, first bool) core.Node {
 	borders := core.Edges{Top: 1}
 	if first {
 		borders = core.Edges{}
@@ -1030,16 +1012,16 @@ func metaRow(cx *core.Scope, key, val string, first bool) core.Node {
 			JustifyContent: core.JustifySpaceBetween,
 			Padding:        core.Symmetric(spaceSM, 0),
 			Borders:        borders,
+			BorderColor:    ui.ColorLine,
 		},
-		StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
 		Children: []core.Node{
-			core.Text{Content: key, Style: typeCaption, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
-			metaValueText(colors, core.Text{Content: val}),
+			core.Text{Content: key, Style: typeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
+			metaValueText(core.Text{Content: val}),
 		},
 	}
 }
 
-func detailMediaPlaceholder(cx *core.Scope, colors ui.Colors, c clip.Clip) core.Node {
+func detailMediaPlaceholder(cx *core.Scope, c clip.Clip) core.Node {
 	label := c.FileName
 	if label == "" {
 		label = kindBadgeLabel(cx, c.Kind)
@@ -1055,21 +1037,19 @@ func detailMediaPlaceholder(cx *core.Scope, colors ui.Colors, c clip.Clip) core.
 			Height:         core.Pt(110),
 			CornerRadius:   radiusControl,
 			BorderCurve:    core.BorderCurveContinuous,
+			Background:     ui.ColorInset,
 			Padding:        core.All(spaceLG),
 		},
-		StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} },
 		Children: []core.Node{
 			core.Icon{
-				SVG:       kindIcon(c.Kind)(),
-				Style:     core.Style{Width: core.Pt(24), Height: core.Pt(24), FlexShrink: core.NoShrink},
-				StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+				SVG:   kindIcon(c.Kind)(),
+				Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), FlexShrink: core.NoShrink, Color: core.ColorTextMuted},
 			},
 			core.Text{
 				Content:       label,
 				MaxLines:      1,
 				EllipsizeMode: core.EllipsizeTail,
-				Style:         typeBody,
-				StyleFunc:     func() core.Style { return core.Style{Color: colors.Text()} },
+				Style:         typeBody.Merge(core.Style{Color: core.ColorText}),
 			},
 		},
 	}

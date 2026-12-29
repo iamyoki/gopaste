@@ -288,7 +288,6 @@ func (a *App) pasteSelected() {
 }
 
 func (a *App) accessibilityBanner(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	return core.View{
 		Style: core.Style{FlexShrink: core.NoShrink},
 		Children: []core.Node{
@@ -305,18 +304,13 @@ func (a *App) accessibilityBanner(cx *core.Scope) core.Node {
 							Padding:      core.Symmetric(spaceSM, spaceMD),
 							CornerRadius: radiusControl,
 							BorderWidth:  1,
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{
-								Background:  colors.Inset(),
-								BorderColor: colors.Warn(),
-							}
+							Background:   ui.ColorInset,
+							BorderColor:  core.ColorWarning,
 						},
 						Children: []core.Node{
 							core.Text{
 								ContentFunc: func() string { return locales.AccessibilityDeniedBanner(cx) },
-								Style:       typeCaption.Merge(core.Style{FlexGrow: 1}),
-								StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+								Style:       typeCaption.Merge(core.Style{FlexGrow: 1, Color: core.ColorText}),
 							},
 							ui.Button{
 								TestID:   "open-accessibility-settings",
@@ -358,18 +352,13 @@ func (a *App) accessibilityBanner(cx *core.Scope) core.Node {
 							Padding:      core.Symmetric(spaceSM, spaceMD),
 							CornerRadius: radiusControl,
 							BorderWidth:  1,
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{
-								Background:  colors.Inset(),
-								BorderColor: colors.Down(),
-							}
+							Background:   ui.ColorInset,
+							BorderColor:  ui.ColorDown,
 						},
 						Children: []core.Node{
 							core.Text{
 								ContentFunc: a.pasteError.Get,
-								Style:       typeCaption.Merge(core.Style{FlexGrow: 1}),
-								StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+								Style:       typeCaption.Merge(core.Style{FlexGrow: 1, Color: core.ColorText}),
 							},
 							ui.IconButton{
 								TestID:    "dismiss-paste-error-banner",

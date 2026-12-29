@@ -420,7 +420,6 @@ func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 func (a *App) mainPanelView(cx *core.Scope) core.Node {
 	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto, System: ui.SystemAuto})
 	base.SetScrollbarTheme(cx, ui.ScrollbarTheme(cx))
-	colors := ui.ColorsOf(cx)
 
 	cx.Effect(func() {
 		if cx.Env().OS() == core.OSMacOS || a.alwaysOnTop.Get() {
@@ -595,8 +594,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 											}
 											return locales.ClipCount(cx, strconv.Itoa(n))
 										},
-										Style:     typeCaption,
-										StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+										Style: typeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 									},
 									a.footerSyncStatusNode(cx),
 									core.Spacer(),
@@ -666,8 +664,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 										Content:       metaText,
 										MaxLines:      1,
 										EllipsizeMode: core.EllipsizeTail,
-										Style:         typeCaption,
-										StyleFunc:     func() core.Style { return core.Style{Color: colors.Muted()} },
+										Style:         typeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 									},
 								)
 								return hstack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: spaceSM}, headerChildren...)

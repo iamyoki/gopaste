@@ -938,3 +938,56 @@ func TestAlwaysOnTopPreservesSelectionOnNewCapture(t *testing.T) {
 		t.Fatalf("expected selection preserved on 'older-reading', copied %q", app.Clipboard)
 	}
 }
+
+func TestSemanticColorsRestyleOnAppearanceAndAccentChange(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	now := time.Now().UTC()
+	seeds := []clip.Clip{
+		{ID: "l1", Kind: clip.KindLink, Hash: "h-l1", Text: "https://example.com/theme", URL: "https://example.com/theme", CreatedAt: now, UpdatedAt: now},
+	}
+	app := nsgotest.StartApp(t, appWithSeededStore(t, t.TempDir(), seeds), desktopEnv(core.OSWindows))
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+
+	// Open Preview Panel on the link clip so both windows are live simultaneously.
+	panel.Press("id:clip-row-0")
+	panel.Key("space")
+	preview := app.Surface("id:preview-panel")
+	if preview == nil {
+		t.Fatal("expected preview-panel to open")
+	}
+
+	lightCount := panel.Find("id:clip-count").TextStyle.Color
+	lightPasteBg := panel.Find("id:paste-btn").Style.Background
+	lightPreviewBg := preview.Find("id:preview-panel").Style.Background
+	lightPreviewLink := preview.Find("id:preview-link >> text:https://example.com/theme").TextStyle.Color
+
+	// Switch to Dark mode in place without reopening either surface.
+	app.SetEnvironment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, Dark: true})
+	darkCount := panel.Find("id:clip-count").TextStyle.Color
+	darkPreviewBg := preview.Find("id:preview-panel").Style.Background
+	darkPreviewLink := preview.Find("id:preview-link >> text:https://example.com/theme").TextStyle.Color
+
+	if darkCount == lightCount {
+		t.Fatalf("expected clip-count color to restyle in dark mode, stayed %v", darkCount)
+	}
+	if darkPreviewBg == lightPreviewBg {
+		t.Fatalf("expected preview-panel background to restyle in dark mode, stayed %v", darkPreviewBg)
+	}
+	if darkPreviewLink == lightPreviewLink {
+		t.Fatalf("expected preview-link color to restyle in dark mode, stayed %v", darkPreviewLink)
+	}
+
+	// Switch system accent color in place.
+	customAccent := core.RGB(0xff3b30)
+	app.SetAccentColor(customAccent)
+	accentPasteBg := panel.Find("id:paste-btn").Style.Background
+	accentPreviewLink := preview.Find("id:preview-link >> text:https://example.com/theme").TextStyle.Color
+	if accentPasteBg == lightPasteBg || accentPasteBg != customAccent {
+		t.Fatalf("expected paste-btn background to follow accent %v, got %v (was %v)", customAccent, accentPasteBg, lightPasteBg)
+	}
+	if accentPreviewLink != customAccent {
+		t.Fatalf("expected preview-link color to follow accent %v, got %v", customAccent, accentPreviewLink)
+	}
+}
