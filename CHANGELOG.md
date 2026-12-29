@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-29
+
 ### Changed
 - Added `go fmt ./...` to `task check` and a formatting check to CI, and formatted the existing Go files that were not gofmt-clean.
 - Split CI and Release into [`.github/workflows/test.yml`](.github/workflows/test.yml) (push/PR checks and tests) and [`.github/workflows/release.yml`](.github/workflows/release.yml) (tag-triggered lightweight `nsgo check`/`go fmt`/tag validation plus dual-platform release build & publish) to eliminate duplicate test runs and runner contention during releases.
@@ -190,7 +192,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/iamyoki/gopaste/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/iamyoki/gopaste/compare/v0.4.4...v0.5.0
 [0.4.4]: https://github.com/iamyoki/gopaste/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/iamyoki/gopaste/compare/v0.4.2...v0.4.3
