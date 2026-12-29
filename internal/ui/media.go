@@ -34,41 +34,43 @@ const (
 // durations, image pixel dimensions, sniffed image formats, and file stat metadata.
 // All map fields are accessed exclusively on the NSGo engine goroutine.
 type mediaThumbs struct {
-	root        *core.Scope
-	ctx         context.Context
-	sem         chan struct{}
-	version     *core.Signal[int]
-	frames      map[string]*image.RGBA
-	durations   map[string]time.Duration
-	pending     map[string]bool
-	failed      map[string]bool
-	dims        map[string]image.Point
-	imgFormats  map[string]string
-	dimsPending map[string]bool
-	dimsFailed  map[string]bool
-	sizes       map[string]int64
-	missing     map[string]bool
-	statPending map[string]bool
-	dragExports map[string]string
+	root          *core.Scope
+	ctx           context.Context
+	sem           chan struct{}
+	version       *core.Signal[int]
+	frames        map[string]*image.RGBA
+	durations     map[string]time.Duration
+	pending       map[string]bool
+	failed        map[string]bool
+	dims          map[string]image.Point
+	imgFormats    map[string]string
+	dimsPending   map[string]bool
+	dimsFailed    map[string]bool
+	sizes         map[string]int64
+	missing       map[string]bool
+	statPending   map[string]bool
+	dragExportDir string
+	dragExports   map[string]dragExportEntry
 }
 
-func newMediaThumbs(root *core.Scope) *mediaThumbs {
+func newMediaThumbs(root *core.Scope, dragExportDir string) *mediaThumbs {
 	return &mediaThumbs{
-		root:        root,
-		ctx:         root.Context(),
-		sem:         make(chan struct{}, mediaMaxAsyncWorkers),
-		version:     core.NewSignal(root, 0),
-		frames:      make(map[string]*image.RGBA),
-		durations:   make(map[string]time.Duration),
-		pending:     make(map[string]bool),
-		failed:      make(map[string]bool),
-		dims:        make(map[string]image.Point),
-		imgFormats:  make(map[string]string),
-		dimsPending: make(map[string]bool),
-		dimsFailed:  make(map[string]bool),
-		sizes:       make(map[string]int64),
-		missing:     make(map[string]bool),
-		statPending: make(map[string]bool),
+		root:          root,
+		ctx:           root.Context(),
+		sem:           make(chan struct{}, mediaMaxAsyncWorkers),
+		version:       core.NewSignal(root, 0),
+		frames:        make(map[string]*image.RGBA),
+		durations:     make(map[string]time.Duration),
+		pending:       make(map[string]bool),
+		failed:        make(map[string]bool),
+		dims:          make(map[string]image.Point),
+		imgFormats:    make(map[string]string),
+		dimsPending:   make(map[string]bool),
+		dimsFailed:    make(map[string]bool),
+		sizes:         make(map[string]int64),
+		missing:       make(map[string]bool),
+		statPending:   make(map[string]bool),
+		dragExportDir: dragExportDir,
 	}
 }
 

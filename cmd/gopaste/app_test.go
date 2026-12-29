@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,7 +80,10 @@ func appWithSeededStore(t *testing.T, dataDir string, seeds []clip.Clip, opts ..
 			Paster:    platform.NewPaster(),
 			Now:       cx.WallTime,
 		})
-		allOpts := append([]ui.AppOption{ui.WithClipboard(cb)}, opts...)
+		allOpts := append([]ui.AppOption{
+			ui.WithClipboard(cb),
+			ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")),
+		}, opts...)
 		ui.NewApp(svc, allOpts...).Mount(cx)
 	}
 }

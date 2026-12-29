@@ -13,7 +13,12 @@ import (
 	"gopaste/internal/domain/clip"
 )
 
-const dragExportDirName = "drag-export"
+const dragExportDirName = "gopaste-drag-export"
+
+type dragExportEntry struct {
+	clipID string
+	path   string
+}
 
 // dragExportSupportedKind reports whether a Clip without a file of its own can
 // still be dragged out as a generated file. NSGo 0.8 only drags files out to
@@ -100,6 +105,13 @@ func clipExportHash(c clip.Clip) string {
 	return sanitizeDragFileStem(h, 8)
 }
 
+func (m *mediaThumbs) exportDir() string {
+	if m != nil && strings.TrimSpace(m.dragExportDir) != "" {
+		return m.dragExportDir
+	}
+	return filepath.Join(os.TempDir(), dragExportDirName)
+}
+
 // exportDragFile writes a cached file for a Text, Link or Color Clip and
 // returns its absolute path. The clip's content hash is in the filename, so a
 // repeated DragFiles evaluation is cheap and returns the same path.
@@ -110,10 +122,13 @@ func (m *mediaThumbs) exportDragFile(c clip.Clip) string {
 	key := string(c.Kind) + ":" + c.ID + ":" + clipExportHash(c)
 	if m != nil {
 		if m.dragExports == nil {
-			m.dragExports = make(map[string]string)
+			m.dragExports = make(map[string]dragExportEntry)
 		}
-		if path, ok := m.dragExports[key]; ok {
-			return path
+		if entry, ok := m.dragExports[key]; ok {
+			if info, err := os.Stat(entry.path); err == nil && !info.IsDir() {
+				return entry.path
+			}
+			delete(m.dragExports, key)
 		}
 	}
 
@@ -152,14 +167,7 @@ func (m *mediaThumbs) exportDragFile(c clip.Clip) string {
 		return ""
 	}
 
-	dir := ""
-	if m != nil && m.root != nil {
-		dir = strings.TrimSpace(m.root.CacheDir())
-	}
-	if dir == "" {
-		dir = os.TempDir()
-	}
-	dir = filepath.Join(dir, dragExportDirName)
+	dir := m.exportDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return ""
 	}
@@ -169,7 +177,81 @@ func (m *mediaThumbs) exportDragFile(c clip.Clip) string {
 		return ""
 	}
 	if m != nil {
-		m.dragExports[key] = path
+		m.dragExports[key] = dragExportEntry{clipID: c.ID, path: path}
 	}
 	return path
+}
+
+// removeDragExportsForClip evicts cached drag-export entries for id and
+// removes their files from disk unless another live entry references them.
+func (m *mediaThumbs) removeDragExportsForClip(id string) {
+	if m == nil || id == "" || len(m.dragExports) == 0 {
+		return
+	}
+	var dropped []string
+	for key, entry := range m.dragExports {
+		if entry.clipID == id {
+			dropped = append(dropped, entry.path)
+			delete(m.dragExports, key)
+		}
+	}
+	m.removeUnreferencedDragFiles(dropped)
+}
+
+// pruneDragExports evicts cached drag-export entries whose Clips are no longer
+// present in live and removes any now-unreferenced files from disk.
+func (m *mediaThumbs) pruneDragExports(live []clip.Clip) {
+	if m == nil || len(m.dragExports) == 0 {
+		return
+	}
+	liveIDs := make(map[string]struct{}, len(live))
+	for _, c := range live {
+		liveIDs[c.ID] = struct{}{}
+	}
+	var dropped []string
+	for key, entry := range m.dragExports {
+		if _, ok := liveIDs[entry.clipID]; !ok {
+			dropped = append(dropped, entry.path)
+			delete(m.dragExports, key)
+		}
+	}
+	m.removeUnreferencedDragFiles(dropped)
+}
+
+func (m *mediaThumbs) removeUnreferencedDragFiles(paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	stillUsed := make(map[string]struct{}, len(m.dragExports))
+	for _, entry := range m.dragExports {
+		stillUsed[entry.path] = struct{}{}
+	}
+	removed := make(map[string]struct{}, len(paths))
+	for _, path := range paths {
+		if _, keep := stillUsed[path]; keep {
+			continue
+		}
+		if _, done := removed[path]; done {
+			continue
+		}
+		removed[path] = struct{}{}
+		_ = os.Remove(path)
+	}
+}
+
+// clearDragExports drops all cached drag-export entries and removes every item
+// inside the drag-export temp directory (including orphans from prior sessions).
+func (m *mediaThumbs) clearDragExports() {
+	if m == nil {
+		return
+	}
+	clear(m.dragExports)
+	dir := m.exportDir()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		_ = os.RemoveAll(filepath.Join(dir, entry.Name()))
+	}
 }

@@ -376,7 +376,7 @@ func (a *App) clipRowNode(cx *core.Scope, r core.ListRow) core.Node {
 	desktop := core.DesktopViewProps{WindowDrag: core.WindowDragOff}
 	if shape.FileDrag {
 		desktop.DragFiles = func() []string {
-			cur, ok := a.clipRowClipUntracked(r)
+			cur, ok := a.clipRowClip(r)
 			if !ok || a.media == nil {
 				return nil
 			}

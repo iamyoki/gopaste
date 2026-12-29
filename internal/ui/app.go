@@ -69,6 +69,15 @@ func WithSourceNameResolver(fn func(sourceID, fallback string) string) AppOption
 	}
 }
 
+// WithDragExportDir overrides the directory where Text, Link, and Color Clips
+// materialize temporary files for external drag-out (defaults to
+// filepath.Join(os.TempDir(), "gopaste-drag-export")).
+func WithDragExportDir(dir string) AppOption {
+	return func(a *App) {
+		a.dragExportDir = dir
+	}
+}
+
 // App holds GoPaste's UI state and desktop surfaces.
 type App struct {
 	svc              *clip.Service
@@ -91,6 +100,7 @@ type App struct {
 	syncSched        syncSchedule
 	sync             *syncController
 	media            *mediaThumbs
+	dragExportDir    string
 	appIcons         *appIcons
 	ocr              *ocrState
 	preview          *previewState
@@ -170,7 +180,8 @@ func (a *App) Mount(cx *core.Scope) {
 	a.accessibilityDenied = core.NewSignal(cx, false)
 	a.pasteError = core.NewSignal(cx, "")
 	a.kindTabRefs = make(map[clip.Kind]*core.Ref)
-	a.media = newMediaThumbs(cx)
+	a.media = newMediaThumbs(cx, a.dragExportDir)
+	a.media.clearDragExports()
 	a.appIcons = newAppIcons(cx, a.appIconAdapter)
 	a.ocr = newOCRState(a, cx)
 	a.preview = newPreviewState(cx, a.quickLookFn)
