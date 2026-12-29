@@ -117,7 +117,7 @@ func dibToPNG(data []byte) ([]byte, error) {
 		dst := img.Pix[y*img.Stride : y*img.Stride+width*4]
 		switch {
 		case bitCount == 24:
-			for x := 0; x < width; x++ {
+			for x := range width {
 				src, dstOff := x*3, x*4
 				dst[dstOff] = row[src+2]
 				dst[dstOff+1] = row[src+1]
@@ -125,7 +125,7 @@ func dibToPNG(data []byte) ([]byte, error) {
 				dst[dstOff+3] = 255
 			}
 		case bitCount == 32 && compression == dibBiRGB:
-			for x := 0; x < width; x++ {
+			for x := range width {
 				off := x * 4
 				b, g, r, a := row[off], row[off+1], row[off+2], row[off+3]
 				dst[off] = r
@@ -137,7 +137,7 @@ func dibToPNG(data []byte) ([]byte, error) {
 				}
 			}
 		case bitCount == 32:
-			for x := 0; x < width; x++ {
+			for x := range width {
 				off := x * 4
 				value := binary.LittleEndian.Uint32(row[off : off+4])
 				dst[off] = red.extract(value)
@@ -150,7 +150,7 @@ func dibToPNG(data []byte) ([]byte, error) {
 				}
 			}
 		case bitCount == 16:
-			for x := 0; x < width; x++ {
+			for x := range width {
 				off := x * 4
 				value := uint32(binary.LittleEndian.Uint16(row[x*2 : x*2+2]))
 				dst[off] = red.extract(value)
@@ -164,7 +164,7 @@ func dibToPNG(data []byte) ([]byte, error) {
 			}
 		default:
 			indexMask := (1 << bitCount) - 1
-			for x := 0; x < width; x++ {
+			for x := range width {
 				off := x * 4
 				bitIndex := x * bitCount
 				shift := uint(8 - bitCount - (bitIndex & 7))

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -91,9 +92,9 @@ func lastWindowAction(reqs []nsgotest.WindowRequest) nsgotest.WindowAction {
 }
 
 func lastWindowRequestOf(reqs []nsgotest.WindowRequest, action nsgotest.WindowAction) (nsgotest.WindowRequest, bool) {
-	for i := len(reqs) - 1; i >= 0; i-- {
-		if reqs[i].Action == action {
-			return reqs[i], true
+	for _, req := range slices.Backward(reqs) {
+		if req.Action == action {
+			return req, true
 		}
 	}
 	return nsgotest.WindowRequest{}, false

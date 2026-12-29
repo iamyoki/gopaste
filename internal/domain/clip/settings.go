@@ -3,6 +3,7 @@ package clip
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -215,10 +216,8 @@ func isValidHotKey(key string) bool {
 	if len(parts) < 2 {
 		return false
 	}
-	for _, p := range parts {
-		if p == "" {
-			return false
-		}
+	if slices.Contains(parts, "") {
+		return false
 	}
 	// All leading tokens must be modifiers and the final token must be a trigger key.
 	for _, p := range parts[:len(parts)-1] {

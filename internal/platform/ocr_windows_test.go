@@ -121,8 +121,8 @@ func makeTextPNG(t *testing.T, word string) []byte {
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
 	white := color.RGBA{R: 255, G: 255, B: 255, A: 255}
 	black := color.RGBA{R: 0, G: 0, B: 0, A: 255}
-	for y := 0; y < height; y++ {
-		for x := 0; x < width; x++ {
+	for y := range height {
+		for x := range width {
 			img.SetRGBA(x, y, white)
 		}
 	}
@@ -137,8 +137,8 @@ func makeTextPNG(t *testing.T, word string) []byte {
 				if row[rx] != '1' {
 					continue
 				}
-				for sy := 0; sy < scale; sy++ {
-					for sx := 0; sx < scale; sx++ {
+				for sy := range scale {
+					for sx := range scale {
 						img.SetRGBA(ox+rx*scale+sx, margin+ry*scale+sy, black)
 					}
 				}
@@ -217,8 +217,8 @@ func TestPreprocessForWinRTOCR(t *testing.T) {
 
 	t.Run("dark small PNG is inverted and upscaled 2x", func(t *testing.T) {
 		src := image.NewRGBA(image.Rect(0, 0, 10, 8))
-		for y := 0; y < 8; y++ {
-			for x := 0; x < 10; x++ {
+		for y := range 8 {
+			for x := range 10 {
 				src.SetRGBA(x, y, color.RGBA{R: 20, G: 20, B: 20, A: 255})
 			}
 		}

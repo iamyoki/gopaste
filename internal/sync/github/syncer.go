@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -680,9 +681,7 @@ func cloneDeletedMap(src map[string]time.Time) map[string]time.Time {
 		return nil
 	}
 	out := make(map[string]time.Time, len(src))
-	for k, v := range src {
-		out[k] = v
-	}
+	maps.Copy(out, src)
 	return out
 }
 

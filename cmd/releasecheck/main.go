@@ -133,7 +133,7 @@ func checkRelease(opt options) (result, error) {
 }
 
 func parseNSGoVersion(content string) (string, error) {
-	for _, raw := range strings.Split(content, "\n") {
+	for raw := range strings.SplitSeq(content, "\n") {
 		line := strings.TrimRight(raw, "\r")
 		if line == "" || strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "#") {
 			continue
