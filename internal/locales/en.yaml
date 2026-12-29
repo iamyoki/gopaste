@@ -196,11 +196,11 @@ syncDisconnectedTitle: Sync clipboard
 syncDisconnectedDetail: Connect GitHub to sync across devices
 syncStepCreateRepo: Create repository
 syncStepAuthorizeRepo: Authorize repository
-syncStepPasteToken: Paste token
-syncAuthorizeGuideDetail: "On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the token. Do not choose All repositories."
+syncStepPasteAuth: Paste authorization
+syncAuthorizeGuideDetail: "On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the authorization. Do not choose All repositories."
 syncCreateRepoButton: Create private repository on GitHub
 syncAuthorizeButton: Choose repository & authorize
-syncTokenPlaceholder: Paste GitHub token
+syncTokenPlaceholder: Paste GitHub authorization
 syncConnecting: Connecting…
 syncRepoPrivateChip: Private
 syncRepoPublicChip: Public

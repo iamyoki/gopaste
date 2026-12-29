@@ -24,6 +24,8 @@ var (
 	ErrInvalidHotKey = errors.New("clip: invalid global shortcut")
 	// ErrInvalidRetention indicates retention limits are not positive integers.
 	ErrInvalidRetention = errors.New("clip: retention limits must be non-negative")
+	// ErrInvalidSyncRepoFullName indicates a persisted Sync Repository full name is malformed.
+	ErrInvalidSyncRepoFullName = errors.New("clip: invalid sync repository full name")
 )
 
 // Settings stores user-configurable GoPaste preferences.
@@ -31,17 +33,18 @@ var (
 // and sidebar open state are kept in memory only and reset to defaults on every
 // launch. Existing JSON keys are preserved for backwards compatibility.
 type Settings struct {
-	HotKey               string `json:"hot_key"`
-	MaxItems             int    `json:"max_items"`
-	MaxDays              int    `json:"max_days"`
-	RetentionConfigured  bool   `json:"retention_configured,omitempty"`
-	LaunchAtLogin        bool   `json:"launch_at_login"`
-	EncryptionEnabled    *bool  `json:"encryption_enabled,omitempty"`
-	SyncRepoFullName     string `json:"sync_repo_full_name,omitempty"`
-	SyncRepoPrivate      *bool  `json:"sync_repo_private,omitempty"`
-	NotificationsEnabled *bool  `json:"notifications_enabled,omitempty"`
-	PromoteOnApply       bool   `json:"promote_on_apply,omitempty"`
-	KeepFocusOnApply     bool   `json:"keep_focus_on_apply,omitempty"`
+	HotKey                      string `json:"hot_key"`
+	MaxItems                    int    `json:"max_items"`
+	MaxDays                     int    `json:"max_days"`
+	RetentionConfigured         bool   `json:"retention_configured,omitempty"`
+	LaunchAtLogin               bool   `json:"launch_at_login"`
+	EncryptionEnabled           *bool  `json:"encryption_enabled,omitempty"`
+	SyncRepoFullName            string `json:"sync_repo_full_name,omitempty"`
+	SyncRepoPrivate             *bool  `json:"sync_repo_private,omitempty"`
+	NotificationsEnabled        *bool  `json:"notifications_enabled,omitempty"`
+	NotificationPermissionAsked bool   `json:"notification_permission_asked,omitempty"`
+	PromoteOnApply              bool   `json:"promote_on_apply,omitempty"`
+	KeepFocusOnApply            bool   `json:"keep_focus_on_apply,omitempty"`
 }
 
 // IsEncryptionEnabled returns whether client-side Sync Snapshot encryption is
@@ -200,6 +203,12 @@ func (s Settings) Validate() error {
 	}
 	if !s.RetentionConfigured && (s.MaxItems == 0 || s.MaxDays == 0) {
 		return ErrInvalidRetention
+	}
+	if full := strings.TrimSpace(s.SyncRepoFullName); full != "" {
+		owner, name, ok := strings.Cut(full, "/")
+		if !ok || strings.TrimSpace(owner) == "" || strings.TrimSpace(name) == "" || strings.Contains(name, "/") {
+			return ErrInvalidSyncRepoFullName
+		}
 	}
 	return nil
 }

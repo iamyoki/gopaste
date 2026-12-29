@@ -275,7 +275,7 @@ func TestAutoPasteAccessibilityDeniedDegradesGracefully(t *testing.T) {
 	}
 }
 
-func TestAutoPasteNonAccessibilityErrorShowsBanner(t *testing.T) {
+func TestAutoPasteNonAccessibilityErrorNotifies(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
 	paster := &fakePaster{err: errors.New("SendInput denied by UIPI")}
@@ -633,7 +633,7 @@ type fakeElevatedFocusRestorer struct {
 
 func (f *fakeElevatedFocusRestorer) IsTargetElevated() bool { return f.elevated }
 
-func TestApplyElevatedTargetSkipsPasterAndShowsBanner(t *testing.T) {
+func TestApplyElevatedTargetSkipsPasterAndNotifies(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
 	focus := &fakeElevatedFocusRestorer{

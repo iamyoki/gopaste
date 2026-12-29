@@ -106,7 +106,6 @@ func (a *App) initSync(cx *core.Scope) {
 		svc:            a.svc,
 		syncer:         a.syncer,
 		secrets:        a.secrets,
-		clipboard:      a.clipboard,
 		schedule:       a.syncSched,
 		initialEncOn:   encOn,
 		initialRepo:    repoFullName,
@@ -384,15 +383,15 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 			core.View{
 				Style: core.Style{Gap: spaceSM},
 				Children: []core.Node{
-					syncStepHeading(cx, 3, locales.SyncStepPasteToken),
+					syncStepHeading(cx, 3, locales.SyncStepPasteAuth),
 					ui.Field{
-						TestID:          "settings-sync-token",
-						Value:           st.tokenDraft.Get,
+						TestID:          "settings-sync-auth",
+						Value:           st.authDraft.Get,
 						Masked:          true,
 						Disabled:        st.connecting.Get,
 						PlaceholderFunc: func() string { return locales.SyncTokenPlaceholder(cx) },
 						Style:           core.Style{Padding: core.Symmetric(spaceXS, spaceSM)},
-						OnChange:        st.tokenDraft.Set,
+						OnChange:        st.authDraft.Set,
 					},
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: spaceXS},
@@ -410,7 +409,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 								TestID:        "settings-sync-submit",
 								TextFunc:      func() string { return locales.SyncConnectButton(cx) },
 								Variant:       ui.ButtonPrimary,
-								Disabled:      func() bool { return strings.TrimSpace(st.tokenDraft.Get()) == "" },
+								Disabled:      func() bool { return strings.TrimSpace(st.authDraft.Get()) == "" },
 								Busy:          st.connecting.Get,
 								BusyLabelFunc: func() string { return locales.SyncConnecting(cx) },
 								OnPress:       st.connect,

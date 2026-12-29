@@ -94,7 +94,6 @@ type syncControllerOptions struct {
 	svc            *clip.Service
 	syncer         clip.SyncClient
 	secrets        clip.Secrets
-	clipboard      clip.Clipboard
 	schedule       syncSchedule
 	initialEncOn   bool
 	initialRepo    string
@@ -113,7 +112,6 @@ type syncController struct {
 	svc            *clip.Service
 	syncer         clip.SyncClient
 	secrets        clip.Secrets
-	clipboard      clip.Clipboard
 	schedule       syncSchedule
 	savePrefs      func(mutate func(*clip.Settings)) error
 	onSynced       func()
@@ -128,7 +126,7 @@ type syncController struct {
 	repoPrivate            *core.Signal[bool]
 	connectOpen            *core.Signal[bool]
 	connecting             *core.Signal[bool]
-	tokenDraft             *core.Signal[string]
+	authDraft              *core.Signal[string]
 	syncing                *core.Signal[bool]
 	statusMsg              *core.Signal[string]
 	errorMsg               *core.Signal[string]
@@ -147,8 +145,8 @@ type syncController struct {
 	passphraseRef        core.Ref
 	rootCtx              context.Context
 	syncCancel           context.CancelFunc
-	pollCancel           context.CancelFunc
-	pollGen              uint64
+	connectCancel        context.CancelFunc
+	connectGen           uint64
 	passphraseGen        uint64
 	sessionGen           uint64
 	reenteringPassphrase bool
@@ -173,7 +171,6 @@ func newSyncController(opts syncControllerOptions) *syncController {
 		svc:                    opts.svc,
 		syncer:                 opts.syncer,
 		secrets:                opts.secrets,
-		clipboard:              opts.clipboard,
 		schedule:               opts.schedule,
 		savePrefs:              opts.savePrefs,
 		onSynced:               opts.onSynced,
@@ -187,7 +184,7 @@ func newSyncController(opts syncControllerOptions) *syncController {
 		repoPrivate:            core.NewSignal(cx, opts.initialPrivate),
 		connectOpen:            core.NewSignal(cx, false),
 		connecting:             core.NewSignal(cx, false),
-		tokenDraft:             core.NewSignal(cx, ""),
+		authDraft:              core.NewSignal(cx, ""),
 		syncing:                core.NewSignal(cx, false),
 		statusMsg:              core.NewSignal(cx, ""),
 		errorMsg:               core.NewSignal(cx, ""),
@@ -515,7 +512,7 @@ func (c *syncController) openConnectFlow() {
 		return
 	}
 	c.connectOpen.Set(true)
-	c.tokenDraft.Set("")
+	c.authDraft.Set("")
 	c.errorMsg.Set("")
 	c.statusMsg.Set("")
 }
@@ -524,14 +521,14 @@ func (c *syncController) cancelConnectFlow() {
 	if c.root == nil {
 		return
 	}
-	c.pollGen++
-	if c.pollCancel != nil {
-		c.pollCancel()
-		c.pollCancel = nil
+	c.connectGen++
+	if c.connectCancel != nil {
+		c.connectCancel()
+		c.connectCancel = nil
 	}
 	c.connecting.Set(false)
 	c.connectOpen.Set(false)
-	c.tokenDraft.Set("")
+	c.authDraft.Set("")
 	if c.syncer != nil {
 		c.syncer.SetRepoFullName("")
 		c.syncer.ResetSession()
@@ -568,40 +565,36 @@ func (c *syncController) connect() {
 	if c.syncer == nil || c.root == nil || c.connecting.GetUntracked() {
 		return
 	}
-	tok := strings.TrimSpace(c.tokenDraft.GetUntracked())
+	tok := strings.TrimSpace(c.authDraft.GetUntracked())
 	if tok == "" {
 		return
 	}
 	root := c.root
-	if c.pollCancel != nil {
-		c.pollCancel()
-		c.pollCancel = nil
+	if c.connectCancel != nil {
+		c.connectCancel()
+		c.connectCancel = nil
 	}
 	c.errorMsg.Set("")
 	c.statusMsg.Set("")
 
-	pollCtx, cancel := context.WithCancel(c.rootCtx)
-	c.pollGen++
-	gen := c.pollGen
-	c.pollCancel = cancel
+	connectCtx, cancel := context.WithCancel(c.rootCtx)
+	c.connectGen++
+	gen := c.connectGen
+	c.connectCancel = cancel
 	c.connecting.Set(true)
 	syncer := c.syncer
 	secrets := c.secrets
-	svc := c.svc
-	cb := c.clipboard
-	_ = cb
-
 	go func() {
 		defer func() {
 			cancel()
 			root.Post(func() {
-				if c.pollGen == gen {
-					c.pollCancel = nil
+				if c.connectGen == gen {
+					c.connectCancel = nil
 				}
 			})
 		}()
 
-		ctx, cancelTimeout := context.WithTimeout(pollCtx, syncConnectTimeout)
+		ctx, cancelTimeout := context.WithTimeout(connectCtx, syncConnectTimeout)
 		defer cancelTimeout()
 
 		stored := false
@@ -614,16 +607,16 @@ func (c *syncController) connect() {
 		}
 		fail := func(err error) {
 			cleanupToken()
-			if pollCtx.Err() != nil {
+			if connectCtx.Err() != nil {
 				return
 			}
 			root.Post(func() {
-				if c.pollGen != gen || c.rootCtx.Err() != nil {
+				if c.connectGen != gen || c.rootCtx.Err() != nil {
 					return
 				}
 				c.connecting.Set(false)
 				c.connectOpen.Set(true)
-				c.tokenDraft.Set("")
+				c.authDraft.Set("")
 				syncer.SetRepoFullName("")
 				syncer.ResetSession()
 				if c.notify != nil {
@@ -652,19 +645,13 @@ func (c *syncController) connect() {
 			fail(err)
 			return
 		}
-		if svc != nil {
-			if err := svc.Sync(ctx, true); err != nil {
-				fail(err)
-				return
-			}
-		}
-		if pollCtx.Err() != nil {
+		if connectCtx.Err() != nil {
 			cleanupToken()
 			return
 		}
 
 		root.Post(func() {
-			if c.pollGen != gen || c.rootCtx.Err() != nil {
+			if c.connectGen != gen || c.rootCtx.Err() != nil {
 				cleanupToken()
 				return
 			}
@@ -675,7 +662,7 @@ func (c *syncController) connect() {
 				cleanupToken()
 				c.connecting.Set(false)
 				c.connectOpen.Set(true)
-				c.tokenDraft.Set("")
+				c.authDraft.Set("")
 				syncer.SetRepoFullName("")
 				syncer.ResetSession()
 				if c.notify != nil {
@@ -686,7 +673,7 @@ func (c *syncController) connect() {
 			c.sessionGen++
 			c.connecting.Set(false)
 			c.connectOpen.Set(false)
-			c.tokenDraft.Set("")
+			c.authDraft.Set("")
 			c.connected.Set(true)
 			c.hasSynced.Set(true)
 			c.lastSyncedAt.Set(c.now())
@@ -699,7 +686,7 @@ func (c *syncController) connect() {
 			if c.notify != nil {
 				c.notify(syncConnectedNotification(root, repoInfo.FullName))
 			}
-			c.notifySynced()
+			c.runSync(false, true)
 		})
 	}()
 }
@@ -708,12 +695,12 @@ func (c *syncController) disconnect() {
 	if c.root == nil {
 		return
 	}
-	c.pollGen++
+	c.connectGen++
 	c.passphraseGen++
 	c.sessionGen++
-	if c.pollCancel != nil {
-		c.pollCancel()
-		c.pollCancel = nil
+	if c.connectCancel != nil {
+		c.connectCancel()
+		c.connectCancel = nil
 	}
 	if c.syncCancel != nil {
 		c.syncCancel()
@@ -745,7 +732,7 @@ func (c *syncController) disconnect() {
 	c.repoPrivate.Set(true)
 	c.connectOpen.Set(false)
 	c.connecting.Set(false)
-	c.tokenDraft.Set("")
+	c.authDraft.Set("")
 	c.syncing.Set(false)
 	c.statusMsg.Set("")
 	c.errorMsg.Set("")

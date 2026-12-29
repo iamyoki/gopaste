@@ -26,7 +26,7 @@
 - **Apply** — Applies the selected Clip to paste: writes it back to the System Clipboard and pastes it directly into the previously active app, falling back to copy-only when needed (with optional elevated-app notices on Windows).
 - **Built-in Preview Panel** — Press `Space` (or click media) to zoom images, drag files out, save copies, play audio, open system Quick Look, and inspect collapsible OCR results.
 - **Offline OCR & Live Text** — Asynchronous native OCR (Apple Vision on macOS, Windows OCR on Windows) extracts searchable text from images and powers opt-in cross-line Live Text selection in the Preview Panel.
-- **Optional GitHub Sync** — Syncs a **Sync Snapshot** to one user-selected GitHub repository authorized with a fine-grained token limited to that repository, with optional passphrase encryption and a `10 MiB` manual source-file upload limit.
+- **Optional GitHub Sync** — Syncs a **Sync Snapshot** to one user-selected GitHub repository authorized with a fine-grained GitHub Authorization limited to that repository, with optional passphrase encryption and a `10 MiB` manual source-file upload limit.
 - **Local retention & localization** — Rolling history limit defaults to `200` Clips / `30 days` (configurable or unlimited in Settings; pinned Clips are exempt), with English and Simplified Chinese (`en`, `zh-Hans`) catalogs.
 
 ## Install
@@ -57,7 +57,7 @@ Download the latest build from [GitHub Releases](https://github.com/iamyoki/gopa
 
 ## GitHub Sync Configuration
 
-GitHub Sync asks you to choose one repository and authorize GoPaste with a fine-grained GitHub token limited to that repository (`Contents: Read and write`). The connect flow links directly to GitHub's new-repository page and a prefilled authorization page, then validates that the authorization grants access to exactly one repository. Public and private repositories are both supported and labeled in Settings.
+GitHub Sync asks you to choose one repository and authorize GoPaste with a fine-grained GitHub Authorization limited to that repository (`Contents: Read and write`). The connect flow links directly to GitHub's new-repository page and a prefilled authorization page, then validates that the authorization grants access to exactly one repository. Public and private repositories are both supported and labeled in Settings.
 
 > [!TIP]
 > Sync is completely optional and stays hidden from the **Main Panel** footer and metadata rows while disconnected. Important events such as Apply failures and connection results are delivered as system notifications.

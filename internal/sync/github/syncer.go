@@ -251,9 +251,6 @@ func (s *Syncer) invalidatePullCache() {
 // SetRepoFullName sets the connected Sync Repository full name (owner/repo).
 func (s *Syncer) SetRepoFullName(fullName string) {
 	trimmed := strings.TrimSpace(fullName)
-	if len(trimmed) > 0 && strings.HasPrefix(trimmed, "/") {
-		trimmed = strings.TrimPrefix(trimmed, "/")
-	}
 	s.mu.Lock()
 	if s.repoFullName != trimmed {
 		s.invalidatePullCacheLocked()
@@ -563,7 +560,7 @@ func (s *Syncer) ValidateAuthorization(ctx context.Context, token string) (RepoI
 }
 func (s *Syncer) listVisibleRepos(ctx context.Context, token string) ([]RepoInfo, error) {
 	var all []RepoInfo
-	for page := 1; page <= 10; page++ {
+	for page := 1; page <= 100; page++ {
 		path := fmt.Sprintf("/user/repos?per_page=100&affiliation=owner,collaborator,organization_member&page=%d", page)
 		status, raw, err := s.apiRequest(ctx, http.MethodGet, path, token, nil)
 		if err != nil {

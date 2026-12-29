@@ -103,9 +103,6 @@ type fakeGitHub struct {
 	repoName        string
 	repoExists      bool
 	repoPrivate     bool
-	createdRepo     bool
-	createdPriv     bool
-	createdAuto     bool
 	blobs           map[string][]byte
 	trees           map[string][]fakeTreeEntry
 	commits         map[string]fakeCommit
@@ -229,32 +226,6 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			"name":           f.repoName,
 			"full_name":      f.owner + "/" + f.repoName,
 			"private":        f.repoPrivate,
-			"default_branch": "main",
-		})
-
-	case r.Method == http.MethodPost && r.URL.Path == "/user/repos":
-		var req struct {
-			Name     string `json:"name"`
-			Private  bool   `json:"private"`
-			AutoInit bool   `json:"auto_init"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		f.repoExists = true
-		f.repoPrivate = req.Private
-		f.createdRepo = true
-		f.createdPriv = req.Private
-		f.createdAuto = req.AutoInit
-		if req.AutoInit {
-			emptyTree := "empty-tree"
-			f.trees[emptyTree] = nil
-			f.commits["init-commit"] = fakeCommit{Message: "Initial commit", Tree: emptyTree}
-			f.refs["main"] = "init-commit"
-		}
-		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"name":           req.Name,
-			"full_name":      f.owner + "/" + req.Name,
-			"private":        req.Private,
 			"default_branch": "main",
 		})
 

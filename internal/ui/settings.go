@@ -706,67 +706,62 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 					TitleFunc:  func() string { return locales.SettingsNotificationsLabel(cx) },
 					DetailFunc: func() string { return locales.SettingsNotificationsDetail(cx) },
 					TestID:     "settings-notifications-row",
-					Control: core.Show{
-						When: func() bool {
-							p := a.notificationPerm.Get()
-							return p == core.NotificationsDenied || p == core.NotificationsUnavailable
-						},
-						Then: func(cx *core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceXS},
-								Children: []core.Node{
-									core.Text{
-										TestID:      "settings-notifications-system-off",
-										ContentFunc: func() string { return locales.SettingsNotificationsSystemOff(cx) },
-										Style:       typeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
-									},
-									ui.Button{
-										TestID:   "settings-notifications-open-system",
-										TextFunc: func() string { return locales.SettingsNotificationsOpenSystem(cx) },
-										Variant:  ui.ButtonOutline,
-										OnPress:  func() { a.openNotificationPermissionSettings(cx) },
-									},
+					Control: ui.Switch{
+						TestID:    "settings-notifications",
+						LabelFunc: func() string { return locales.SettingsNotificationsLabel(cx) },
+						Checked:   func() bool { return st.prefs.Get().IsNotificationsEnabled() },
+						OnChange:  func(on bool) { a.setNotificationsEnabled(cx, on) },
+					},
+				},
+				core.Show{
+					When: func() bool {
+						p := a.notificationPerm.Get()
+						return p == core.NotificationsDenied || p == core.NotificationsUnavailable
+					},
+					Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{Padding: core.Symmetric(spaceXS, spaceMD)},
+							Children: []core.Node{
+								core.Text{
+									TestID:      "settings-notifications-system-off",
+									ContentFunc: func() string { return locales.SettingsNotificationsSystemOff(cx) },
+									Style:       typeCaption.Merge(core.Style{Color: core.ColorTextMuted, FlexGrow: 1}),
 								},
-							}
-						},
-						Else: func(cx *core.Scope) core.Node {
-							return ui.Switch{
-								TestID:    "settings-notifications",
-								LabelFunc: func() string { return locales.SettingsNotificationsLabel(cx) },
-								Checked:   func() bool { return st.prefs.Get().IsNotificationsEnabled() },
-								OnChange:  func(on bool) { a.setNotificationsEnabled(cx, on) },
-							}
-						},
+								ui.Button{
+									TestID:   "settings-notifications-open-system",
+									TextFunc: func() string { return locales.SettingsNotificationsOpenSystem(cx) },
+									Variant:  ui.ButtonOutline,
+									Size:     ui.SizeSmall,
+									OnPress:  func() { a.openNotificationPermissionSettings(cx) },
+								},
+							},
+						}
+					},
+				},
+				core.Show{
+					When: func() bool { return cx.Env().OS() == core.OSMacOS },
+					Then: func(cx *core.Scope) core.Node {
+						return ui.FormRow{
+							TitleFunc: func() string { return locales.SettingsAccessibilityLabel(cx) },
+							DetailFunc: func() string {
+								if a.accessibilityDenied.Get() {
+									return locales.SettingsAccessibilityDeniedDetail(cx)
+								}
+								return locales.SettingsAccessibilityDetail(cx)
+							},
+							TestID: "settings-accessibility-row",
+							Control: ui.Button{
+								TestID:   "settings-accessibility-open",
+								TextFunc: func() string { return locales.SettingsAccessibilityGrant(cx) },
+								Variant:  ui.ButtonOutline,
+								OnPress:  func() { a.openAccessibilityPermissionSettings(cx) },
+							},
+						}
 					},
 				},
 			},
 		},
 	}
-
-	if cx.Env().OS() == core.OSMacOS {
-		children = append(children, ui.FormSection{
-			TitleFunc: func() string { return locales.SettingsSectionPermissions(cx) },
-			Children: []core.Node{
-				ui.FormRow{
-					TitleFunc: func() string { return locales.SettingsAccessibilityLabel(cx) },
-					DetailFunc: func() string {
-						if a.accessibilityDenied.Get() {
-							return locales.SettingsAccessibilityDeniedDetail(cx)
-						}
-						return locales.SettingsAccessibilityDetail(cx)
-					},
-					TestID: "settings-accessibility-row",
-					Control: ui.Button{
-						TestID:   "settings-accessibility-open",
-						TextFunc: func() string { return locales.SettingsAccessibilityGrant(cx) },
-						Variant:  ui.ButtonOutline,
-						OnPress:  func() { a.openAccessibilityPermissionSettings(cx) },
-					},
-				},
-			},
-		})
-	}
-
 	for _, buildSection := range a.settingsSections {
 		if node := buildSection(cx); node != nil {
 			children = append(children, node)

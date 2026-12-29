@@ -38,14 +38,39 @@ func (a *App) initNotifications(cx *core.Scope) {
 			}
 		})
 		cx.OnNotificationAction(func(r core.NotificationResponse) {
-			if r.ActionID == notifActionOpenSettings {
+			if r.NotificationID == notifIDAccessibilityMissing && r.ActionID == notifActionOpenSettings {
 				a.openAccessibilityPermissionSettings(cx)
 			}
 		})
-		cx.RequestNotificationPermission(func(p core.NotificationPermission) {
-			a.notificationPerm.Set(p)
-		})
+		askedAlready := false
+		if a.settings != nil {
+			cur := a.settings.prefs.GetUntracked()
+			if cur.NotificationPermissionAsked {
+				askedAlready = true
+			} else {
+				cur.NotificationPermissionAsked = true
+				if err := a.persistSettings(cur); err == nil {
+					a.settings.prefs.Set(cur)
+				}
+			}
+		}
+		if askedAlready {
+			a.refreshNotificationPermission(cx)
+		} else {
+			cx.RequestNotificationPermission(func(p core.NotificationPermission) {
+				a.notificationPerm.Set(p)
+			})
+		}
 		a.refreshAccessibilityPermission(cx)
+	})
+}
+
+func (a *App) refreshNotificationPermission(cx *core.Scope) {
+	if cx == nil || a.notificationPerm == nil {
+		return
+	}
+	cx.NotificationPermission(func(p core.NotificationPermission) {
+		a.notificationPerm.Set(p)
 	})
 }
 

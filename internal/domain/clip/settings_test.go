@@ -191,4 +191,10 @@ func TestSettingsNotificationsAndSyncRepoDefaults(t *testing.T) {
 	if err := s.Validate(); err != nil {
 		t.Fatalf("Settings with repo full name should validate, got %v", err)
 	}
+	for _, badRepo := range []string{"alice", "alice/", "/clips", "a/b/c"} {
+		s.SyncRepoFullName = badRepo
+		if err := s.Validate(); err != ErrInvalidSyncRepoFullName {
+			t.Fatalf("Settings.Validate SyncRepoFullName=%q err=%v, want ErrInvalidSyncRepoFullName", badRepo, err)
+		}
+	}
 }

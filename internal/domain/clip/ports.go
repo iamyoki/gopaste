@@ -27,6 +27,8 @@ var (
 	ErrSyncMultiRepo = errors.New("clip: sync authorization must grant access to exactly one repository")
 	// ErrSyncNoRepo indicates the GitHub Authorization grants access to no repository.
 	ErrSyncNoRepo = errors.New("clip: sync authorization grants no repository access")
+	// ErrSyncWritePermission indicates the GitHub Authorization cannot write repository contents.
+	ErrSyncWritePermission = errors.New("clip: sync authorization lacks repository write access")
 	// ErrSyncPassphraseRequired indicates encryption or decryption requires a non-empty passphrase.
 	ErrSyncPassphraseRequired = errors.New("clip: sync encryption passphrase is required")
 	// ErrSyncDecryptionFailed indicates the remote payload could not be decrypted with the provided passphrase.

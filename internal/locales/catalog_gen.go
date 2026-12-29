@@ -288,7 +288,7 @@ const (
 	textSyncDisconnectedDetail
 	textSyncStepCreateRepo
 	textSyncStepAuthorizeRepo
-	textSyncStepPasteToken
+	textSyncStepPasteAuth
 	textSyncAuthorizeGuideDetail
 	textSyncCreateRepoButton
 	textSyncAuthorizeButton
@@ -483,7 +483,7 @@ var keyOfText = [numTexts]string{
 	"syncDisconnectedDetail",
 	"syncStepCreateRepo",
 	"syncStepAuthorizeRepo",
-	"syncStepPasteToken",
+	"syncStepPasteAuth",
 	"syncAuthorizeGuideDetail",
 	"syncCreateRepoButton",
 	"syncAuthorizeButton",
@@ -676,11 +676,11 @@ Sync clipboard
 Connect GitHub to sync across devices
 Create repository
 Authorize repository
-Paste token
-On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the token. Do not choose All repositories.
+Paste authorization
+On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the authorization. Do not choose All repositories.
 Create private repository on GitHub
 Choose repository & authorize
-Paste GitHub token
+Paste GitHub authorization
 Connecting…
 Private
 Public
@@ -869,11 +869,11 @@ GitHub 授权已失效
 连接 GitHub 后可在多台设备间同步
 创建仓库
 授权仓库
-粘贴 Token
-在打开的页面中选择「Only select repositories」，勾选要同步的仓库，权限保持 Contents 为 Read and write，生成并复制 Token。请勿选择 All repositories。
+粘贴授权
+在打开的页面中选择「Only select repositories」，勾选要同步的仓库，权限保持 Contents 为 Read and write，生成并复制授权。请勿选择 All repositories。
 在 GitHub 创建私有仓库
 在 GitHub 选择仓库并授权
-粘贴 GitHub Token
+粘贴 GitHub 授权
 正在连接…
 私有
 公开
@@ -3229,14 +3229,14 @@ func SyncStepAuthorizeRepo(cx *core.Scope) string { return textFor(cx, textSyncS
 // SyncStepAuthorizeRepo is the package's SyncStepAuthorizeRepo in the language of msgs.
 func (msgs Messages) SyncStepAuthorizeRepo() string { return msgs.text(textSyncStepAuthorizeRepo) }
 
-// SyncStepPasteToken says "Paste token"
+// SyncStepPasteAuth says "Paste authorization"
 // in the language the app shows under cx.
-func SyncStepPasteToken(cx *core.Scope) string { return textFor(cx, textSyncStepPasteToken) }
+func SyncStepPasteAuth(cx *core.Scope) string { return textFor(cx, textSyncStepPasteAuth) }
 
-// SyncStepPasteToken is the package's SyncStepPasteToken in the language of msgs.
-func (msgs Messages) SyncStepPasteToken() string { return msgs.text(textSyncStepPasteToken) }
+// SyncStepPasteAuth is the package's SyncStepPasteAuth in the language of msgs.
+func (msgs Messages) SyncStepPasteAuth() string { return msgs.text(textSyncStepPasteAuth) }
 
-// SyncAuthorizeGuideDetail says "On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the token. Do not choose All repositories."
+// SyncAuthorizeGuideDetail says "On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the authorization. Do not choose All repositories."
 // in the language the app shows under cx.
 func SyncAuthorizeGuideDetail(cx *core.Scope) string {
 	return textFor(cx, textSyncAuthorizeGuideDetail)
@@ -3261,7 +3261,7 @@ func SyncAuthorizeButton(cx *core.Scope) string { return textFor(cx, textSyncAut
 // SyncAuthorizeButton is the package's SyncAuthorizeButton in the language of msgs.
 func (msgs Messages) SyncAuthorizeButton() string { return msgs.text(textSyncAuthorizeButton) }
 
-// SyncTokenPlaceholder says "Paste GitHub token"
+// SyncTokenPlaceholder says "Paste GitHub authorization"
 // in the language the app shows under cx.
 func SyncTokenPlaceholder(cx *core.Scope) string { return textFor(cx, textSyncTokenPlaceholder) }
 

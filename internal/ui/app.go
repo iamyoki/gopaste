@@ -663,12 +663,12 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 															TestID: "more-menu-badge",
 															Style: core.Style{
 																Position:     core.Absolute,
-																Top:          core.Pt(4),
-																Right:        core.Pt(4),
-																Width:        core.Pt(8),
-																Height:       core.Pt(8),
+																Top:          core.Pt(spaceXS),
+																Right:        core.Pt(spaceXS),
+																Width:        core.Pt(spaceSM),
+																Height:       core.Pt(spaceSM),
 																CornerRadius: radiusChip,
-																Background:   core.ColorDanger,
+																Background:   ui.ColorDown,
 															},
 														}
 													},

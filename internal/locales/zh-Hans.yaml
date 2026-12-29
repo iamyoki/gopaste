@@ -196,11 +196,11 @@ syncDisconnectedTitle: 同步剪贴板
 syncDisconnectedDetail: 连接 GitHub 后可在多台设备间同步
 syncStepCreateRepo: 创建仓库
 syncStepAuthorizeRepo: 授权仓库
-syncStepPasteToken: 粘贴 Token
-syncAuthorizeGuideDetail: 在打开的页面中选择「Only select repositories」，勾选要同步的仓库，权限保持 Contents 为 Read and write，生成并复制 Token。请勿选择 All repositories。
+syncStepPasteAuth: 粘贴授权
+syncAuthorizeGuideDetail: 在打开的页面中选择「Only select repositories」，勾选要同步的仓库，权限保持 Contents 为 Read and write，生成并复制授权。请勿选择 All repositories。
 syncCreateRepoButton: 在 GitHub 创建私有仓库
 syncAuthorizeButton: 在 GitHub 选择仓库并授权
-syncTokenPlaceholder: 粘贴 GitHub Token
+syncTokenPlaceholder: 粘贴 GitHub 授权
 syncConnecting: 正在连接…
 syncRepoPrivateChip: 私有
 syncRepoPublicChip: 公开
