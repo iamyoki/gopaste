@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
 ### Changed
 - Replaced GitHub Sync OAuth Device Flow (`repo` scope, all repositories) with a guided GitHub Authorization flow limited to a single private repository: collapsed connect row, numbered setup screen, prefilled new-repo and authorization pages, private-only single-repository dry-run validation (`visibility=private`), clickable repository link under the **Private repository / 私有仓库** row (no visibility chip), and no automatic repository creation.
 - Replaced transient in-panel notices (Apply failures and connectivity/alerts) with OS System Notifications, requested on first launch and controlled by a new Settings → System → Notifications switch; macOS Accessibility guidance moved to a red dot badge on More and a Settings → System → Accessibility row (hidden on Windows).
@@ -16,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Fixed GitHub Authorization validation mistaking metadata-visible repositories for token scope: validation now queries `visibility=private`, skips entries where `permissions.push` is `false`, dry-run probes remaining candidates via `POST /git/blobs` with an empty JSON body `{}` (`422` = writable, no Git objects created), bootstraps empty repositories (`409` or read-only `GET /contents`) through the Contents API, and fails explicitly at the 100-page listing cap instead of silently truncating.
 - Fixed connected sync reporting success without pushing data: connecting now triggers an initial pull/merge/push, connected Settings shows the sync status caption under Status (without trailing punctuation), and the destructive "关闭同步 / Turn off sync" action moved to the final row as "关闭 / Turn Off".
+- Fixed sync and notification edge cases: deferred initial `hasSynced`/`lastSyncedAt` until the first sync succeeds, moved token cleanup off the UI thread, guarded cancelled connects against overwriting `repoFullName`, reused full session/timer reset on `ErrSyncUnauthorized` (including manual source uploads), cleared plaintext passphrase drafts on save, refreshed notification permission on Settings open and app activation, added macOS notification-settings URL fallback, handled rate limits in connect failure notifications, fixed the horizontal layout of the OS-notifications-off hint row, and aligned `Apply` terminology and `README.md`/`PRODUCT.md` docs.
 - Refined the GitHub connect flow into a three-step setup screen with inline repository-access instructions, an empty-token-disabled Connect button, in-button connecting spinner, private-repository default on creation, animated screen/layout transitions, and removal of the old first-screen title/guide while configuring.
 
 ## [0.5.1] - 2026-12-29
@@ -203,7 +206,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/iamyoki/gopaste/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/iamyoki/gopaste/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/iamyoki/gopaste/compare/v0.4.4...v0.5.0
 [0.4.4]: https://github.com/iamyoki/gopaste/compare/v0.4.3...v0.4.4
