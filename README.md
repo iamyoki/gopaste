@@ -50,7 +50,7 @@ Download the latest build from [GitHub Releases](https://github.com/iamyoki/gopa
 
 | Shortcut | Action |
 | --- | --- |
-| `Ctrl+V` (macOS) / `Alt+V` (Windows) | Toggle **Main Panel** (configurable in Settings) |
+| `Ctrl+V` (macOS) / `Alt+V` (Windows) | Toggle **Main Panel** (configurable in Settings; Windows also offers an opt-in **Take over Win+V** switch in Settings → Interaction, leaving elevated windows to Windows) |
 | `Enter` | **Apply** selected Clip (apply to paste) |
 | `Shift+Enter` | Copy selected Clip only |
 | `Space` | Open / close **Preview Panel** when the Clip list has focus (the search field keeps native Space editing) |
@@ -119,7 +119,7 @@ internal/
   domain/clip/       Pure Go core: models, rules, Service, and port interfaces
   storage/bbolt/     Local bbolt persistence (history, tombstones, media, settings)
   sync/github/       GitHub fine-grained authorization and encrypted snapshot sync
-  platform/          OS-native OCR, Apply (paste synthesis), focus restore, clipboard reader, app icons, and app name resolution
+  platform/          OS-native OCR, Apply (paste synthesis), focus restore, clipboard reader, reserved-shortcut takeover (Win+V), app icons, and app name resolution
   ui/                NSGo desktop shell plus scoped clipboard and secrets adapters
   locales/           Translation catalogs (en.yaml, zh-Hans.yaml, catalog_gen.go)
 docs/

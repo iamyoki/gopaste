@@ -279,7 +279,7 @@ Dedicated swatch preview and copyable conversion table (`HEX`/`RGB`/`HSL`, or `H
 Interactive key-capture pill matching input well styling.
 - Shape: Min width `160pt`, `30px` height, `0 12px` padding, `8px` continuous radius, `1px` border.
 - Typography: `typeLabel` (`13px` / `500`).
-- States: Shows formatted active shortcut in `Graphite Ink`; recording mode switches border and text to `Electric Utility Blue` and listens until non-modifier key or `Escape`.
+- States: Shows formatted active shortcut in `Graphite Ink`; recording mode switches border and text to `Electric Utility Blue` and listens until non-modifier key or `Escape`. While Windows **Take over Win+V** is enabled, the entire shortcut row dims (`ui.Dimmed()`), the recorder shows `Win+V` in `Muted Ink` as non-focusable with `CursorDefault`, and the reset button hides.
 
 ## Do's and Don'ts
 

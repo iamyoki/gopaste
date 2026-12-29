@@ -27,7 +27,7 @@ GoPaste is a minimalist, local-first desktop clipboard manager for macOS and Win
 - Targets: macOS (`macos_arm64` / `macos_x64`) and Windows (`windows_x64` / `windows_arm64`) native desktops (no web DOM).
 - Residency & shortcuts:
   - Starts hidden in the menu bar / system tray (on Windows, left-clicking the tray icon toggles the **Main Panel** at the bottom-right corner).
-  - Default global shortcut: `Ctrl+V` (macOS) / `Alt+V` (Windows), configurable in Settings. In-panel keys: `Enter` (**Apply**), `Shift+Enter` (copy only), `Space` (toggle **Preview Panel** when the list has focus; yields to the search field and IME composition), `↑/↓` (select a Clip and blur the search field; `←/→` cycle **Clip Kinds** when the search field is empty or unfocused, otherwise move the caret), `Esc` (dismiss dialog, close **Preview Panel**, clear search, or hide **Main Panel**).
+  - Default global shortcut: `Ctrl+V` (macOS) / `Alt+V` (Windows), configurable in Settings (plus opt-in **Take over Win+V** on Windows). In-panel keys: `Enter` (**Apply**), `Shift+Enter` (copy only), `Space` (toggle **Preview Panel** when the list has focus; yields to the search field and IME composition), `↑/↓` (select a Clip and blur the search field; `←/→` cycle **Clip Kinds** when the search field is empty or unfocused, otherwise move the caret), `Esc` (dismiss dialog, close **Preview Panel**, clear search, or hide **Main Panel**).
 - Localization: `en` and `zh-Hans` catalogs (`internal/locales/`), with `en-XA` / `ar-XB` pseudo-locale support.
 
 ## Capabilities and Constraints
