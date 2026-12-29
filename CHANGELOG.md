@@ -7,8 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-30
+
 ### Added
 - Added a Windows-only **Take over Win+V** switch in Settings → Interaction: while enabled, GoPaste intercepts the OS-reserved `Win+V` shortcut to toggle the Main Panel instead of opening Windows clipboard history, grays the Global Shortcut row as `Win+V` without losing the saved shortcut, leaves `Win+Shift+V`/`Win+Ctrl+V`/`Win+Alt+V` untouched, and falls back to Windows for elevated foreground windows.
+
+### Changed
+- Tightened the **Take over Win+V** setting description to a single quiet line matching sibling Interaction rows.
+- Enabled `setup-nsgo` caching in the CI check and release validation jobs.
+
+### Fixed
+- Fixed the Main Panel briefly disappearing and reappearing after **Apply** when **Keep panel focused after Apply** is enabled without **Always on Top** by lifting the panel to topmost synchronously during the focus handoff and restoring normal window level only after refocusing.
 
 ## [0.6.0] - 2026-12-30
 
@@ -209,7 +218,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/iamyoki/gopaste/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/iamyoki/gopaste/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/iamyoki/gopaste/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/iamyoki/gopaste/compare/v0.4.4...v0.5.0
