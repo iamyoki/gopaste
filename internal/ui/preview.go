@@ -18,6 +18,17 @@ import (
 	"gopaste/internal/locales"
 )
 
+const (
+	// DefaultPreviewWidth is the default Preview Panel width in points.
+	DefaultPreviewWidth = 880
+	// DefaultPreviewHeight is the default Preview Panel height in points.
+	DefaultPreviewHeight = 620
+	// MinPreviewWidth is the minimum allowed Preview Panel width in points.
+	MinPreviewWidth = 520
+	// MinPreviewHeight is the minimum allowed Preview Panel height in points.
+	MinPreviewHeight = 400
+)
+
 // WithQuickLookFunc overrides system Quick Look availability and invocation.
 // Headless tests use this because nsgotest does not intercept driver.ItemQuickLook.
 func WithQuickLookFunc(fn func(cx *core.Scope, path string) bool) AppOption {
@@ -44,10 +55,7 @@ type previewState struct {
 	audioDur     *core.Signal[time.Duration]
 	audioErr     *core.Signal[string]
 
-	pendingPreviewW int
-	pendingPreviewH int
-	stopPreviewSave func() bool
-	backfilledOCR   map[string]bool
+	backfilledOCR map[string]bool
 }
 
 func newPreviewState(root *core.Scope, quickLookFn func(cx *core.Scope, path string) bool) *previewState {
@@ -212,13 +220,8 @@ func (a *App) placePreviewBesideSidebar() {
 	}
 	pf := a.previewPanel.Frame()
 	pw, ph := pf.Width, pf.Height
-	if pw < clip.MinPreviewWidth || ph < clip.MinPreviewHeight {
-		if a.settings != nil {
-			sw, sh := a.settings.prefs.GetUntracked().PreviewSize()
-			pw, ph = core.Points(sw), core.Points(sh)
-		} else {
-			pw, ph = clip.DefaultPreviewWidth, clip.DefaultPreviewHeight
-		}
+	if pw < MinPreviewWidth || ph < MinPreviewHeight {
+		pw, ph = DefaultPreviewWidth, DefaultPreviewHeight
 	}
 	sidebarW := core.Points(DefaultSidebarWidth)
 	if a.sidebarOpen != nil && !a.sidebarOpen.GetUntracked() {
@@ -296,34 +299,7 @@ func (a *App) closePreviewPanelNoFocus() {
 	a.closePreviewPanelWithFocus(false)
 }
 
-func (a *App) flushPreviewSize() {
-	if a == nil || a.preview == nil {
-		return
-	}
-	p := a.preview
-	if p.stopPreviewSave != nil {
-		p.stopPreviewSave()
-		p.stopPreviewSave = nil
-	}
-	w, h := p.pendingPreviewW, p.pendingPreviewH
-	p.pendingPreviewW = 0
-	p.pendingPreviewH = 0
-	if w < clip.MinPreviewWidth || h < clip.MinPreviewHeight || a.settings == nil {
-		return
-	}
-	latest := a.settings.prefs.GetUntracked()
-	lw, lh := latest.PreviewSize()
-	if w == lw && h == lh {
-		return
-	}
-	latest.PreviewWidth = w
-	latest.PreviewHeight = h
-	a.settings.prefs.Set(latest)
-	a.persistSettingsAsync(latest)
-}
-
 func (a *App) closePreviewPanelWithFocus(restoreFocus bool) {
-	a.flushPreviewSize()
 	if a.preview != nil {
 		a.preview.releaseAudio()
 		a.preview.resetLiveText()
@@ -375,7 +351,6 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 	cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyNotEditing}, a.copySelected)
 	hideWindowControlsEffect(cx)
 	cx.Cleanup(func() {
-		a.flushPreviewSize()
 		if a.preview != nil {
 			a.preview.releaseAudio()
 		}
@@ -390,37 +365,6 @@ func (a *App) previewPanelView(cx *core.Scope) core.Node {
 			a.preview.releaseAudio()
 			a.preview.resetLiveText()
 		}
-	})
-
-	// Remember Preview Panel size when the user resizes the window (ignoring maximized/minimized).
-	// Pending dimensions are flushed on close/cleanup so rapid closes never drop the latest resize.
-	cx.Effect(func() {
-		if a.settings == nil || !a.previewOpen.Get() {
-			return
-		}
-		if desktop.Maximized(cx) || desktop.Minimized(cx) {
-			return
-		}
-		frame := desktop.Frame(cx)
-		w, h := int(math.Round(float64(frame.Width))), int(math.Round(float64(frame.Height)))
-		if w < clip.MinPreviewWidth || h < clip.MinPreviewHeight {
-			return
-		}
-		cur := a.settings.prefs.GetUntracked()
-		curW, curH := cur.PreviewSize()
-		if w == curW && h == curH {
-			return
-		}
-		if a.preview.stopPreviewSave != nil {
-			a.preview.stopPreviewSave()
-			a.preview.stopPreviewSave = nil
-		}
-		a.preview.pendingPreviewW = w
-		a.preview.pendingPreviewH = h
-		a.preview.stopPreviewSave = cx.AfterFunc(250*time.Millisecond, func() {
-			a.preview.stopPreviewSave = nil
-			a.flushPreviewSize()
-		})
 	})
 
 	type previewClipKey struct {

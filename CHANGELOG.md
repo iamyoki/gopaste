@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `go fmt ./...` to `task check` and a formatting check to CI, and formatted the existing Go files that were not gofmt-clean.
 
 ### Fixed
-- Sidebar width is remembered in memory only for the current session, like Main Panel position and size: dragging and the footer restore button work within a session, while restarting resets the sidebar to its default width and hides the button. Removed the `Settings.SidebarWidth` persistence added in 0.5.0.
+- Window geometry (Main Panel position/size, Preview Panel size, sidebar width) is remembered in memory only for the current session and resets to defaults on restart; the footer restore button works within the session and hides after restart. Removed `Settings.SidebarWidth`, `Settings.PreviewWidth`/`PreviewHeight`, and the legacy `Settings.Panel*` geometry fields and persistence code.
 
 ## [0.5.0] - 2026-12-29
 

@@ -139,17 +139,8 @@ func TestMainPanelResizePersistsAndRestores(t *testing.T) {
 	})
 
 	// Main Panel size is kept strictly in runtime memory (never persisted to disk).
-	if saved, found := readSettings(t, dataDir); found && (saved.PanelWidth != 0 || saved.PanelHeight != 0) {
-		t.Fatalf("expected panel size NOT persisted to disk, got %+v", saved)
-	}
 
-	t.Run("restart ignores stale persisted size and opens at default", func(t *testing.T) {
-		stale := clip.DefaultSettings("alt+v")
-		stale.PanelWidth = 940
-		stale.PanelHeight = 640
-		stale.SetEncryptionEnabled(false)
-		seedSettings(t, dataDir, stale)
-
+	t.Run("restart opens at default and runtime resize restore works", func(t *testing.T) {
 		app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
 		app.HotKey("alt+v")
 		panel := app.Surface("id:main-panel")
@@ -218,18 +209,13 @@ func TestMainPanelResizeClampsAndHandlesEdges(t *testing.T) {
 			t.Fatalf("E edge resize = %vx%v, want %vx%v", req.Frame.Width, req.Frame.Height, ui.DefaultMainPanelWidth+100, ui.DefaultMainPanelHeight)
 		}
 
-		// Resize back to default width hides restore button and clears persisted size.
+		// Resize back to default width hides restore button.
 		panel.Pan("id:resize-handle-e", core.Point{X: -100, Y: 0})
 		app.Settle()
 		if panel.Exists("id:restore-size-btn") {
 			t.Fatal("expected restore-size-btn to hide when dragged back to default size")
 		}
 	})
-
-	saved, found := readSettings(t, dataDir)
-	if found && (saved.PanelWidth != 0 || saved.PanelHeight != 0) {
-		t.Fatalf("expected persisted panel size cleared to 0x0, got %vx%v", saved.PanelWidth, saved.PanelHeight)
-	}
 }
 
 func TestSidebarWidthInMemoryAndRestores(t *testing.T) {
@@ -372,25 +358,14 @@ func TestMainPanelMoveAlwaysOnTopRestoreAndHideReopen(t *testing.T) {
 				t.Fatalf("expected WindowLevelFloating preserved after restore, got %+v (ok=%v)", lvlReq, ok)
 			}
 		})
-		saved, found := readSettings(t, dataDir)
-		if found && (saved.PanelMoved || saved.PanelX != 0 || saved.PanelY != 0) {
-			t.Fatalf("expected cleared persisted move state, got %+v", saved)
-		}
 	})
 
-	t.Run("restart ignores stale persisted moved position and keeps restore button hidden", func(t *testing.T) {
-		dataDir := t.TempDir()
-		s := clip.DefaultSettings("alt+v")
-		s.PanelMoved = true
-		s.PanelX = 120
-		s.PanelY = 90
-		seedSettings(t, dataDir, s)
-
-		app := nsgotest.StartApp(t, appWithDataDir(dataDir), displayEnv())
+	t.Run("restart keeps restore button hidden", func(t *testing.T) {
+		app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), displayEnv())
 		app.HotKey("alt+v")
 		panel := app.Surface("id:main-panel")
 		if panel.Exists("id:restore-size-btn") {
-			t.Fatal("expected restore-size-btn hidden on fresh launch even if stale PanelMoved exists in storage")
+			t.Fatal("expected restore-size-btn hidden on fresh launch")
 		}
 	})
 
@@ -847,9 +822,6 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 			panel.Pan("id:resize-handle-se", core.Point{X: 0, Y: 0}, core.Point{X: 160, Y: 120})
 			app.Settle()
 		})
-		if saved, found := readSettings(t, dataDir); found && (saved.PanelMoved || saved.PanelX != 0 || saved.PanelY != 0 || saved.PanelWidth != 0 || saved.PanelHeight != 0) {
-			t.Fatalf("expected geometry NOT persisted to disk, got %+v", saved)
-		}
 	})
 
 	t.Run("tray open -> drag -> open preview -> close preview keeps dragged position", func(t *testing.T) {
@@ -894,9 +866,6 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 					t.Fatalf("expected anchor after closing preview to be (%v, %v), got %+v (found=%v)", trayDragX, trayDragY-6, latestPlace, foundPlace)
 				}
 			})
-			if saved, found := readSettings(t, dataDir); found && (saved.PanelMoved || saved.PanelX != 0 || saved.PanelY != 0) {
-				t.Fatalf("expected dragged tray position kept in memory only, got %+v", saved)
-			}
 		})
 
 		t.Run("after prior hotkey drag", func(t *testing.T) {
@@ -948,9 +917,6 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 					t.Fatalf("expected anchor after closing preview to be (%v, %v), got %+v (found=%v)", trayDragX, trayDragY-6, latestPlace, foundPlace)
 				}
 			})
-			if saved, found := readSettings(t, dataDir); found && (saved.PanelMoved || saved.PanelX != 0 || saved.PanelY != 0) {
-				t.Fatalf("expected dragged tray position kept in memory only, got %+v", saved)
-			}
 		})
 	})
 }

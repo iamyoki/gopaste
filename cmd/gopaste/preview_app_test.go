@@ -647,33 +647,20 @@ func TestImageRowAndOCRCardNormalization(t *testing.T) {
 	}
 }
 
-func TestPreviewWindowUpgradeChromeReuseSizeMemoryAndDetailClick(t *testing.T) {
+func TestPreviewWindowChromeReuseAndDetailClick(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
 	dataDir := t.TempDir()
-	// Pre-seed remembered preview size in bbolt settings preserving other fields.
-	store, err := bbolt.Open(dataDir)
-	if err != nil {
-		t.Fatalf("bbolt.Open: %v", err)
-	}
-	prefs := clip.DefaultSettings("alt+v")
-	prefs.PreviewWidth = 960
-	prefs.PreviewHeight = 700
-	if err := store.SaveSettings(context.Background(), prefs); err != nil {
-		_ = store.Close()
-		t.Fatalf("SaveSettings: %v", err)
-	}
-	_ = store.Close()
 
-	// First verify default config (880x620, TitleBarHidden, WindowMaterialPopover, min 520x400).
+	// Verify default config (880x620, TitleBarHidden, WindowMaterialPopover, min 520x400).
 	defaultApp := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
 	defaultPreview := defaultApp.Surface("id:preview-panel")
 	cfg := defaultPreview.Config()
 	if cfg.Kind != nsgotest.SurfaceWindow {
 		t.Fatalf("expected preview surface kind window, got %q", cfg.Kind)
 	}
-	if cfg.Width != clip.DefaultPreviewWidth || cfg.Height != clip.DefaultPreviewHeight {
-		t.Fatalf("default preview size = %vx%v, want %dx%d", cfg.Width, cfg.Height, clip.DefaultPreviewWidth, clip.DefaultPreviewHeight)
+	if cfg.Width != ui.DefaultPreviewWidth || cfg.Height != ui.DefaultPreviewHeight {
+		t.Fatalf("default preview size = %vx%v, want %dx%d", cfg.Width, cfg.Height, ui.DefaultPreviewWidth, ui.DefaultPreviewHeight)
 	}
 	if cfg.TitleBar != core.TitleBarHidden {
 		t.Fatalf("expected TitleBarHidden, got %v", cfg.TitleBar)
@@ -684,17 +671,17 @@ func TestPreviewWindowUpgradeChromeReuseSizeMemoryAndDetailClick(t *testing.T) {
 	if !cfg.Hidden {
 		t.Fatal("expected preview window initially hidden")
 	}
-	if cfg.Constraints.MinWidth != clip.MinPreviewWidth || cfg.Constraints.MinHeight != clip.MinPreviewHeight {
+	if cfg.Constraints.MinWidth != ui.MinPreviewWidth || cfg.Constraints.MinHeight != ui.MinPreviewHeight {
 		t.Fatalf("preview min constraints = %vx%v, want %dx%d",
-			cfg.Constraints.MinWidth, cfg.Constraints.MinHeight, clip.MinPreviewWidth, clip.MinPreviewHeight)
+			cfg.Constraints.MinWidth, cfg.Constraints.MinHeight, ui.MinPreviewWidth, ui.MinPreviewHeight)
 	}
 
-	// Verify remembered size is restored on startup.
+	// Preview Panel size is remembered in memory only; a fresh launch uses defaults.
 	app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
 	preview := app.Surface("id:preview-panel")
 	rcfg := preview.Config()
-	if rcfg.Width != 960 || rcfg.Height != 700 {
-		t.Fatalf("restored preview size = %vx%v, want 960x700", rcfg.Width, rcfg.Height)
+	if rcfg.Width != ui.DefaultPreviewWidth || rcfg.Height != ui.DefaultPreviewHeight {
+		t.Fatalf("fresh-launch preview size = %vx%v, want %dx%d", rcfg.Width, rcfg.Height, ui.DefaultPreviewWidth, ui.DefaultPreviewHeight)
 	}
 
 	// Seed an image clip and click detail-media-open-preview to open Preview Panel.

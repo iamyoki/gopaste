@@ -179,7 +179,6 @@ func (a *App) Mount(cx *core.Scope) {
 
 	a.settingsWriter = newSettingsWriter(a.settingsStore)
 	cx.Cleanup(func() {
-		a.flushPreviewSize()
 		a.settingsWriter.flush()
 	})
 	prefs, settingsFound := a.loadInitialSettings(cx)
@@ -204,22 +203,17 @@ func (a *App) Mount(cx *core.Scope) {
 	a.mainPanel = desktop.OpenPanel(cx, panelOpts, a.mainPanelView)
 	configureMainPanelWindow(a.mainPanel)
 
-	previewW, previewH := clip.DefaultPreviewWidth, clip.DefaultPreviewHeight
-	if a.settings != nil {
-		previewW, previewH = a.settings.prefs.GetUntracked().PreviewSize()
-	}
-
 	a.previewPanel = desktop.OpenWindow(cx, desktop.WindowOptions{
 		Title:    locales.PreviewTitle(cx),
-		Width:    core.Points(previewW),
-		Height:   core.Points(previewH),
+		Width:    core.Points(DefaultPreviewWidth),
+		Height:   core.Points(DefaultPreviewHeight),
 		Hidden:   true,
 		Material: core.WindowMaterialPopover,
 		TitleBar: core.TitleBarHidden,
 		Key:      "gopaste-preview",
 		Constraints: core.WindowConstraints{
-			MinWidth:  clip.MinPreviewWidth,
-			MinHeight: clip.MinPreviewHeight,
+			MinWidth:  core.Points(MinPreviewWidth),
+			MinHeight: core.Points(MinPreviewHeight),
 		},
 	}, a.previewPanelView)
 	if a.previewPanel != nil {

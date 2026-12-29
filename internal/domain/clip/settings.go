@@ -15,14 +15,6 @@ const (
 	DefaultMaxDays = 30
 	// DefaultSyncRepoName is the default private GitHub repository for sync.
 	DefaultSyncRepoName = "gopaste-sync"
-	// DefaultPreviewWidth is the default Preview Panel width in points.
-	DefaultPreviewWidth = 880
-	// DefaultPreviewHeight is the default Preview Panel height in points.
-	DefaultPreviewHeight = 620
-	// MinPreviewWidth is the minimum allowed Preview Panel width in points.
-	MinPreviewWidth = 520
-	// MinPreviewHeight is the minimum allowed Preview Panel height in points.
-	MinPreviewHeight = 400
 )
 
 var (
@@ -35,44 +27,19 @@ var (
 )
 
 // Settings stores user-configurable GoPaste preferences.
-// PanelWidth/PanelHeight store main panel size in float32 points (0 = default),
-// and PreviewWidth/PreviewHeight store Preview Panel size in integer points (0 = default).
-// Existing JSON keys are preserved for backwards compatibility.
-// Main Panel geometry, sidebar width, and sidebar open state are kept in memory
-// only and reset to defaults on every launch.
+// Window geometry (Main Panel and Preview Panel size/position), sidebar width,
+// and sidebar open state are kept in memory only and reset to defaults on every
+// launch. Existing JSON keys are preserved for backwards compatibility.
 type Settings struct {
-	HotKey              string  `json:"hot_key"`
-	MaxItems            int     `json:"max_items"`
-	MaxDays             int     `json:"max_days"`
-	RetentionConfigured bool    `json:"retention_configured,omitempty"`
-	LaunchAtLogin       bool    `json:"launch_at_login"`
-	EncryptionEnabled   *bool   `json:"encryption_enabled,omitempty"`
-	SyncRepoName        string  `json:"sync_repo_name,omitempty"`
-	PanelWidth          float32 `json:"panel_width,omitempty"`
-	PanelHeight         float32 `json:"panel_height,omitempty"`
-	PanelX              float32 `json:"panel_x,omitempty"`
-	PanelY              float32 `json:"panel_y,omitempty"`
-	PanelMoved          bool    `json:"panel_moved,omitempty"`
-	PreviewWidth        int     `json:"preview_width,omitempty"`
-	PreviewHeight       int     `json:"preview_height,omitempty"`
-	PromoteOnApply      bool    `json:"promote_on_apply,omitempty"`
-	KeepFocusOnApply    bool    `json:"keep_focus_on_apply,omitempty"`
-}
-
-// PreviewSize returns the remembered Preview Panel size clamped to minimum
-// bounds, falling back to DefaultPreviewWidth x DefaultPreviewHeight when unset.
-func (s Settings) PreviewSize() (width, height int) {
-	w, h := s.PreviewWidth, s.PreviewHeight
-	if w <= 0 || h <= 0 {
-		return DefaultPreviewWidth, DefaultPreviewHeight
-	}
-	if w < MinPreviewWidth {
-		w = MinPreviewWidth
-	}
-	if h < MinPreviewHeight {
-		h = MinPreviewHeight
-	}
-	return w, h
+	HotKey              string `json:"hot_key"`
+	MaxItems            int    `json:"max_items"`
+	MaxDays             int    `json:"max_days"`
+	RetentionConfigured bool   `json:"retention_configured,omitempty"`
+	LaunchAtLogin       bool   `json:"launch_at_login"`
+	EncryptionEnabled   *bool  `json:"encryption_enabled,omitempty"`
+	SyncRepoName        string `json:"sync_repo_name,omitempty"`
+	PromoteOnApply      bool   `json:"promote_on_apply,omitempty"`
+	KeepFocusOnApply    bool   `json:"keep_focus_on_apply,omitempty"`
 }
 
 // IsEncryptionEnabled returns whether client-side Sync Snapshot encryption is
