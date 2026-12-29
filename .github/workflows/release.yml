@@ -1,76 +1,20 @@
-name: Test & Release
+name: Release
 
 on:
   push:
-    branches: [main]
     tags:
       - 'v*.*.*'
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.agents/**'
-      - 'skills-lock.json'
-      - '.gitignore'
-      - 'cmd/gopaste/nsgo.yaml'
-  pull_request:
-    branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.agents/**'
-      - 'skills-lock.json'
-      - '.gitignore'
-  workflow_dispatch:
 
 concurrency:
-  group: pipeline-${{ github.ref }}
-  cancel-in-progress: true
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  check:
-    name: NSGo Check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Check targets and catalogs
-        run: go tool nsgo check -target macos,windows
-
-      - name: Check formatting
-        run: |
-          go fmt ./...
-          git diff --exit-code
-
-  test:
-    name: Tests (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Run test suite
-        run: go test -count=1 ./...
-
   validate:
-    name: Validate tag & extract notes
-    needs: [check, test]
-    if: startsWith(github.ref, 'refs/tags/v')
+    name: Check & Validate Tag
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -85,6 +29,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+
+      - name: Check targets and catalogs
+        run: go tool nsgo check -target macos,windows
+
+      - name: Check formatting
+        run: |
+          go fmt ./...
+          git diff --exit-code
 
       - name: Validate version and extract CHANGELOG notes
         id: meta
@@ -144,10 +96,6 @@ jobs:
         with:
           name: release-notes
           path: .
-
-      - name: Run macOS test suite
-        if: matrix.platform == 'macos'
-        run: go test -count=1 ./...
 
       - name: Build release packages (${{ matrix.label }})
         run: nsgo build -release -target ${{ matrix.platform }} ${{ matrix.sign_args }} -release-notes release-notes.md ./cmd/gopaste

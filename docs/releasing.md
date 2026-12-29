@@ -14,18 +14,18 @@
      task release-check -- -tag vX.Y.Z
      ```
      （等价于直接运行 `go tool nsgo check -target macos,windows`、`go test -count=1 ./...` 和 `go run ./cmd/releasecheck -tag vX.Y.Z -nsgo cmd/gopaste/nsgo.yaml -changelog CHANGELOG.md`。）
-2. **审阅并推送 `main`**：确认 `git diff` 无误后提交并推送：
+2. **审阅并推送 `main`**：确保功能/修复提交已推送并确认 `Test`（[`.github/workflows/test.yml`](../.github/workflows/test.yml)）通过后，再单独提交并推送版本准备提交（`paths-ignore` 会跳过对 `chore(release): prepare vX.Y.Z` 的重复 `Test` 运行，避免与 `Release` 争抢 runner）：
    ```powershell
    git add cmd/gopaste/nsgo.yaml CHANGELOG.md
    git commit -m "chore(release): prepare vX.Y.Z"
    git push origin main
    ```
-3. **打 Tag 触发双端 CI**：
+3. **打 Tag 触发双端发版**：
    ```powershell
    git tag vX.Y.Z
    git push origin vX.Y.Z
    ```
-   [`.github/workflows/test-and-release.yml`](../.github/workflows/test-and-release.yml) 会先执行 `nsgo check` 与 `ubuntu-latest` / `windows-latest` 测试，通过后再校验 Tag 与 `nsgo.yaml` / `CHANGELOG.md` 一致并截取 Release Notes，随后在 `macos-latest`（先跑一次 macOS 测试）与 `windows-latest` 上并行执行 `nsgo build -release`，最后汇总发布 GitHub Release。
+   [`.github/workflows/release.yml`](../.github/workflows/release.yml) 会先在 `ubuntu-latest` 上执行轻量的 `nsgo check`、`go fmt` 检查以及 Tag / `nsgo.yaml` / `CHANGELOG.md` 一致性校验并截取 Release Notes，随后在 `macos-latest` 与 `windows-latest` 上并行执行 `nsgo build -release`（不再重复跑测试套件），最后汇总发布 GitHub Release。
 4. **核验 Release**：确认产物与 Release Notes（含自动附加的 `**Full Changelog**` 链接）无误。
 
 ## 发版产物

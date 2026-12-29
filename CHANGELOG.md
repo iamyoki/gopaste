@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Added `go fmt ./...` to `task check` and a formatting check to CI, and formatted the existing Go files that were not gofmt-clean.
+- Split CI and Release into [`.github/workflows/test.yml`](.github/workflows/test.yml) (push/PR checks and tests) and [`.github/workflows/release.yml`](.github/workflows/release.yml) (tag-triggered lightweight `nsgo check`/`go fmt`/tag validation plus dual-platform release build & publish) to eliminate duplicate test runs and runner contention during releases.
 
 ### Fixed
 - Window geometry (Main Panel position/size, Preview Panel size, sidebar width) is remembered in memory only for the current session and resets to defaults on restart; the footer restore button works within the session and hides after restart. Removed `Settings.SidebarWidth`, `Settings.PreviewWidth`/`PreviewHeight`, and the legacy `Settings.Panel*` geometry fields and persistence code.
