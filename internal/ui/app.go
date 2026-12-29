@@ -98,25 +98,22 @@ type App struct {
 	onSync           func()
 	onSettings       func()
 
-	root                 *core.Scope
-	allClips             *core.Signal[[]clip.Clip]
-	clips                *core.Signal[[]clip.Clip]
-	query                *core.Signal[string]
-	composing            *core.Signal[bool]
-	searchFocused        *core.Signal[bool]
-	kind                 *core.Signal[clip.Kind]
-	selectedID           *core.Signal[string]
-	sidebarOpen          *core.Signal[bool]
-	sidebarWidth         *core.Signal[core.Points]
-	sidebarWidthDirty    bool
-	sidebarWidthPending  core.Points
-	stopSidebarWidthSave func() bool
-	alwaysOnTop          *core.Signal[bool]
-	menuOpen             *core.Signal[bool]
-	clearConfirmOpen     *core.Signal[bool]
-	previewOpen          *core.Signal[bool]
-	accessibilityDenied  *core.Signal[bool]
-	pasteError           *core.Signal[string]
+	root                *core.Scope
+	allClips            *core.Signal[[]clip.Clip]
+	clips               *core.Signal[[]clip.Clip]
+	query               *core.Signal[string]
+	composing           *core.Signal[bool]
+	searchFocused       *core.Signal[bool]
+	kind                *core.Signal[clip.Kind]
+	selectedID          *core.Signal[string]
+	sidebarOpen         *core.Signal[bool]
+	sidebarWidth        *core.Signal[core.Points]
+	alwaysOnTop         *core.Signal[bool]
+	menuOpen            *core.Signal[bool]
+	clearConfirmOpen    *core.Signal[bool]
+	previewOpen         *core.Signal[bool]
+	accessibilityDenied *core.Signal[bool]
+	pasteError          *core.Signal[string]
 
 	searchRef         core.Ref
 	clipListScrollRef core.Ref
@@ -165,7 +162,7 @@ func (a *App) Mount(cx *core.Scope) {
 	a.kind = core.NewSignal[clip.Kind](cx, "")
 	a.selectedID = core.NewSignal(cx, "")
 	a.sidebarOpen = core.NewSignal(cx, true)
-	a.sidebarWidth = core.NewSignal[core.Points](cx, core.Points(clip.DefaultSidebarWidth))
+	a.sidebarWidth = core.NewSignal[core.Points](cx, core.Points(DefaultSidebarWidth))
 	a.menuOpen = core.NewSignal(cx, false)
 	a.clearConfirmOpen = core.NewSignal(cx, false)
 	a.previewOpen = core.NewSignal(cx, false)
@@ -182,15 +179,12 @@ func (a *App) Mount(cx *core.Scope) {
 
 	a.settingsWriter = newSettingsWriter(a.settingsStore)
 	cx.Cleanup(func() {
-		a.stopSidebarWidthTimer()
-		a.flushSidebarWidth()
 		a.flushPreviewSize()
 		a.settingsWriter.flush()
 	})
 	prefs, settingsFound := a.loadInitialSettings(cx)
 	initW, initH := float32(DefaultMainPanelWidth), float32(DefaultMainPanelHeight)
 	a.initPanelSize(cx, initW, initH)
-	a.sidebarWidth.Set(core.Points(prefs.EffectiveSidebarWidth()))
 	a.initSettingsWithPrefs(cx, prefs, settingsFound)
 	a.initSync(cx)
 
@@ -567,11 +561,11 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 					return ui.SidebarShell{
 						TestID:         "sidebar-shell",
 						Variant:        ui.SidebarShellInset,
-						DefaultWidth:   core.Points(clip.DefaultSidebarWidth),
-						MinWidth:       core.Points(clip.MinSidebarWidth),
-						MaxWidth:       core.Points(clip.MaxSidebarWidth),
+						DefaultWidth:   core.Points(DefaultSidebarWidth),
+						MinWidth:       core.Points(MinSidebarWidth),
+						MaxWidth:       core.Points(MaxSidebarWidth),
 						Width:          a.sidebarWidth.Get,
-						OnWidthChange:  func(w core.Points) { a.setSidebarWidth(cx, w, false) },
+						OnWidthChange:  a.setSidebarWidth,
 						Open:           a.sidebarOpen.Get,
 						OnOpenChange:   func(open bool) { a.sidebarOpen.Set(open) },
 						ToggleLabel:    locales.ToggleSidebar(cx),

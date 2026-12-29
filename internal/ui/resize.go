@@ -9,7 +9,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 
-	"gopaste/internal/domain/clip"
 	"gopaste/internal/locales"
 )
 
@@ -26,6 +25,12 @@ const (
 	MaxMainPanelWidth = 1600
 	// MaxMainPanelHeight is the maximum allowed main panel height in points.
 	MaxMainPanelHeight = 1200
+	// DefaultSidebarWidth is the default sidebar width in points.
+	DefaultSidebarWidth = 310
+	// MinSidebarWidth is the minimum allowed sidebar width in points.
+	MinSidebarWidth = 260
+	// MaxSidebarWidth is the maximum allowed sidebar width in points.
+	MaxSidebarWidth = 420
 
 	resizeEdgeThickness core.Points = 4
 	resizeCornerSize    core.Points = 12
@@ -590,56 +595,17 @@ func (a *App) trackPanelFrameEffect(cx *core.Scope) {
 // canonical default geometry without stale OS frame drift persisted to disk.
 func (a *App) savePanelFrame(_, _, _, _ float32, _ bool) {}
 
-const sidebarWidthSaveDelay = 200 * time.Millisecond
-
 func isSidebarWidthModified(w core.Points) bool {
-	return math.Abs(float64(w-core.Points(clip.DefaultSidebarWidth))) > panelSizeEpsilon
+	return math.Abs(float64(w-core.Points(DefaultSidebarWidth))) > panelSizeEpsilon
 }
 
-// setSidebarWidth applies a sidebar width change from the resize handle. The
-// persisted value is written after the drag settles (or immediately on reset)
-// so dragging never blocks on settings writes.
-func (a *App) setSidebarWidth(cx *core.Scope, w core.Points, immediate bool) {
-	w = clampPt(roundPt(w), core.Points(clip.MinSidebarWidth), core.Points(clip.MaxSidebarWidth))
+// setSidebarWidth applies a sidebar width change in memory only, like Main
+// Panel position and size; every launch starts from DefaultSidebarWidth.
+func (a *App) setSidebarWidth(w core.Points) {
+	w = clampPt(roundPt(w), core.Points(MinSidebarWidth), core.Points(MaxSidebarWidth))
 	if a.sidebarWidth != nil {
 		a.sidebarWidth.Set(w)
 	}
-	a.sidebarWidthPending = w
-	a.sidebarWidthDirty = true
-	a.stopSidebarWidthTimer()
-	if immediate || cx == nil {
-		a.flushSidebarWidth()
-		return
-	}
-	a.stopSidebarWidthSave = cx.AfterFunc(sidebarWidthSaveDelay, func() {
-		a.stopSidebarWidthSave = nil
-		a.flushSidebarWidth()
-	})
-}
-
-func (a *App) stopSidebarWidthTimer() {
-	if a.stopSidebarWidthSave != nil {
-		a.stopSidebarWidthSave()
-		a.stopSidebarWidthSave = nil
-	}
-}
-
-func (a *App) flushSidebarWidth() {
-	if !a.sidebarWidthDirty || a.settings == nil {
-		return
-	}
-	a.sidebarWidthDirty = false
-	value := float32(0)
-	if isSidebarWidthModified(a.sidebarWidthPending) {
-		value = float32(a.sidebarWidthPending)
-	}
-	latest := a.settings.prefs.GetUntracked()
-	if latest.SidebarWidth == value {
-		return
-	}
-	latest.SidebarWidth = value
-	a.settings.prefs.Set(latest)
-	a.persistSettingsAsync(latest)
 }
 
 func (a *App) savePanelSize(w, h float32) {
@@ -694,7 +660,7 @@ func (a *App) restorePanelSize(cx *core.Scope) {
 	prevW, prevH := a.panelWidth.GetUntracked(), a.panelHeight.GetUntracked()
 	a.panelWidth.Set(DefaultMainPanelWidth)
 	a.panelHeight.Set(DefaultMainPanelHeight)
-	a.setSidebarWidth(cx, core.Points(clip.DefaultSidebarWidth), true)
+	a.setSidebarWidth(core.Points(DefaultSidebarWidth))
 	if a.panelMoved != nil {
 		a.panelMoved.Set(false)
 	}

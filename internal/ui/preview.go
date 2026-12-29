@@ -220,7 +220,7 @@ func (a *App) placePreviewBesideSidebar() {
 			pw, ph = clip.DefaultPreviewWidth, clip.DefaultPreviewHeight
 		}
 	}
-	sidebarW := core.Points(clip.DefaultSidebarWidth)
+	sidebarW := core.Points(DefaultSidebarWidth)
 	if a.sidebarOpen != nil && !a.sidebarOpen.GetUntracked() {
 		sidebarW = 0
 	} else if a.sidebarWidth != nil && a.sidebarWidth.GetUntracked() > 0 {

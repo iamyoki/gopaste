@@ -11,17 +11,6 @@ func TestDefaultSettingsAndRetentionPolicy(t *testing.T) {
 	if s.HotKey != "alt+v" {
 		t.Fatalf("HotKey = %q, want alt+v", s.HotKey)
 	}
-	if got := s.EffectiveSidebarWidth(); got != DefaultSidebarWidth {
-		t.Fatalf("EffectiveSidebarWidth default = %v, want %v", got, DefaultSidebarWidth)
-	}
-	for _, tc := range []struct {
-		in, want float32
-	}{{0, DefaultSidebarWidth}, {300, 300}, {100, MinSidebarWidth}, {999, MaxSidebarWidth}} {
-		s.SidebarWidth = tc.in
-		if got := s.EffectiveSidebarWidth(); got != tc.want {
-			t.Fatalf("EffectiveSidebarWidth(%v) = %v, want %v", tc.in, got, tc.want)
-		}
-	}
 	if s.MaxItems != 200 {
 		t.Fatalf("MaxItems = %d, want 200", s.MaxItems)
 	}

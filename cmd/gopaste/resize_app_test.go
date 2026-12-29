@@ -232,11 +232,11 @@ func TestMainPanelResizeClampsAndHandlesEdges(t *testing.T) {
 	}
 }
 
-func TestSidebarWidthPersistsRestoresAndShowsResetButton(t *testing.T) {
+func TestSidebarWidthInMemoryAndRestores(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
 	dataDir := t.TempDir()
-	t.Run("drag resizes live shows restore button and persists width", func(t *testing.T) {
+	t.Run("drag resizes live and keeps width for the session", func(t *testing.T) {
 		app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
 		app.HotKey("alt+v")
 		app.Advance(0)
@@ -252,47 +252,58 @@ func TestSidebarWidthPersistsRestoresAndShowsResetButton(t *testing.T) {
 		panel.Pan("label:Resize sidebar", steps...)
 		app.Settle()
 
-		if got := panel.Find("id:sidebar-slot").Bounds().Size.Width; math.Abs(float64(got-(clip.DefaultSidebarWidth+60))) > 0.5 {
-			t.Fatalf("sidebar width after drag = %v, want %v", got, clip.DefaultSidebarWidth+60)
+		if got := panel.Find("id:sidebar-slot").Bounds().Size.Width; math.Abs(float64(got-(ui.DefaultSidebarWidth+60))) > 0.5 {
+			t.Fatalf("sidebar width after drag = %v, want %v", got, ui.DefaultSidebarWidth+60)
 		}
 		if !panel.Exists("id:restore-size-btn") {
 			t.Fatal("restore-size-btn should appear after resizing the sidebar")
 		}
-		app.Advance(300 * time.Millisecond)
+
+		// Hide and reopen: the width stays remembered in memory for this session.
+		panel.Key("escape")
+		app.Settle()
+		app.HotKey("alt+v")
+		app.Advance(0)
+		panel = app.Surface("id:main-panel")
+		if got := panel.Find("id:sidebar-slot").Bounds().Size.Width; math.Abs(float64(got-(ui.DefaultSidebarWidth+60))) > 0.5 {
+			t.Fatalf("sidebar width after hide/reopen = %v, want %v", got, ui.DefaultSidebarWidth+60)
+		}
+		if !panel.Exists("id:restore-size-btn") {
+			t.Fatal("restore-size-btn should remain visible after hide/reopen")
+		}
 	})
 
-	saved, found := readSettings(t, dataDir)
-	if !found || math.Abs(float64(saved.SidebarWidth-(clip.DefaultSidebarWidth+60))) > 0.5 {
-		t.Fatalf("persisted SidebarWidth = %v (found=%v), want %v", saved.SidebarWidth, found, clip.DefaultSidebarWidth+60)
-	}
-
-	t.Run("restart restores width and reset clears it", func(t *testing.T) {
+	t.Run("restart resets sidebar to default and restore resets in-memory width", func(t *testing.T) {
 		app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
 		app.HotKey("alt+v")
 		app.Advance(0)
 		panel := app.Surface("id:main-panel")
 
-		if got := panel.Find("id:sidebar-slot").Bounds().Size.Width; math.Abs(float64(got-(clip.DefaultSidebarWidth+60))) > 0.5 {
-			t.Fatalf("restored sidebar width = %v, want %v", got, clip.DefaultSidebarWidth+60)
+		if got := panel.Find("id:sidebar-slot").Bounds().Size.Width; math.Abs(float64(got-ui.DefaultSidebarWidth)) > 0.5 {
+			t.Fatalf("sidebar width after restart = %v, want default %v", got, ui.DefaultSidebarWidth)
+		}
+		if panel.Exists("id:restore-size-btn") {
+			t.Fatal("restore-size-btn should be hidden after restart")
+		}
+
+		panel.Pan("label:Resize sidebar", core.Point{X: 0, Y: 0}, core.Point{X: 60, Y: 0})
+		app.Settle()
+		if got := panel.Find("id:sidebar-slot").Bounds().Size.Width; math.Abs(float64(got-(ui.DefaultSidebarWidth+60))) > 0.5 {
+			t.Fatalf("sidebar width after drag = %v, want %v", got, ui.DefaultSidebarWidth+60)
 		}
 		if !panel.Exists("id:restore-size-btn") {
-			t.Fatal("restore-size-btn should show when a remembered sidebar width differs from default")
+			t.Fatal("restore-size-btn should appear after resizing the sidebar")
 		}
+
 		panel.Press("id:restore-size-btn")
 		app.Settle()
-
-		if got := panel.Find("id:sidebar-slot").Bounds().Size.Width; math.Abs(float64(got-clip.DefaultSidebarWidth)) > 0.5 {
-			t.Fatalf("sidebar width after reset = %v, want %v", got, clip.DefaultSidebarWidth)
+		if got := panel.Find("id:sidebar-slot").Bounds().Size.Width; math.Abs(float64(got-ui.DefaultSidebarWidth)) > 0.5 {
+			t.Fatalf("sidebar width after reset = %v, want %v", got, ui.DefaultSidebarWidth)
 		}
 		if panel.Exists("id:restore-size-btn") {
 			t.Fatal("restore-size-btn should hide after resetting the sidebar width")
 		}
 	})
-
-	saved, found = readSettings(t, dataDir)
-	if !found || math.Abs(float64(saved.SidebarWidth)) > 0.5 {
-		t.Fatalf("persisted SidebarWidth after reset = %v (found=%v), want 0", saved.SidebarWidth, found)
-	}
 }
 
 func TestMainPanelMoveAlwaysOnTopRestoreAndHideReopen(t *testing.T) {
