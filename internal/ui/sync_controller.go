@@ -134,6 +134,7 @@ type syncController struct {
 	passphraseDraft        *core.Signal[string]
 	passphraseSaved        *core.Signal[string]
 	passphraseConfigured   *core.Signal[bool]
+	passphraseEditing      *core.Signal[bool]
 	decryptFailed          *core.Signal[bool]
 	decryptConfirmOpen     *core.Signal[bool]
 	resetRemoteConfirmOpen *core.Signal[bool]
@@ -192,6 +193,7 @@ func newSyncController(opts syncControllerOptions) *syncController {
 		passphraseDraft:        core.NewSignal(cx, ""),
 		passphraseSaved:        core.NewSignal(cx, ""),
 		passphraseConfigured:   core.NewSignal(cx, false),
+		passphraseEditing:      core.NewSignal(cx, false),
 		decryptFailed:          core.NewSignal(cx, false),
 		decryptConfirmOpen:     core.NewSignal(cx, false),
 		resetRemoteConfirmOpen: core.NewSignal(cx, false),
@@ -739,6 +741,7 @@ func (c *syncController) disconnect() {
 	c.passphraseSaved.Set("")
 	c.passphraseDraft.Set("")
 	c.passphraseConfigured.Set(false)
+	c.passphraseEditing.Set(false)
 	c.decryptFailed.Set(false)
 	c.decryptConfirmOpen.Set(false)
 	c.resetRemoteConfirmOpen.Set(false)
@@ -873,6 +876,7 @@ func (c *syncController) runForcedEncryptionTransition(opts forcedTransitionOpts
 			c.lastSyncedAt.Set(c.now())
 			c.encryptionOn.Set(opts.targetEnc)
 			c.passphraseConfigured.Set(opts.targetEnc)
+			c.passphraseEditing.Set(false)
 			if opts.clearDraft {
 				c.passphraseDraft.Set("")
 				c.passphraseSaved.Set("")
@@ -1004,6 +1008,8 @@ func (c *syncController) savePassphrase() {
 			c.decryptFailed.Set(false)
 			c.reenteringPassphrase = false
 			c.passphraseConfigured.Set(true)
+			c.passphraseEditing.Set(false)
+			c.passphraseDraft.Set("")
 			c.passphraseSaved.Set(locales.SyncPassphraseSaved(root))
 		})
 	}()
@@ -1085,6 +1091,8 @@ func (c *syncController) retryDecryptWithPassphrase(pass string, passGen uint64)
 			c.lastSyncedAt.Set(c.now())
 			c.encryptionOn.Set(true)
 			c.passphraseConfigured.Set(true)
+			c.passphraseEditing.Set(false)
+			c.passphraseDraft.Set("")
 			c.decryptFailed.Set(false)
 			c.reenteringPassphrase = false
 			c.errorMsg.Set("")
@@ -1097,9 +1105,21 @@ func (c *syncController) retryDecryptWithPassphrase(pass string, passGen uint64)
 
 func (c *syncController) retryPassphrase() {
 	c.reenteringPassphrase = true
+	c.passphraseEditing.Set(true)
 	c.decryptFailed.Set(false)
 	c.errorMsg.Set("")
 	c.encryptionOn.Set(true)
+	if c.root != nil {
+		c.root.Run(func() {
+			c.root.AfterFunc(0, func() { c.passphraseRef.Focus() })
+		})
+	}
+}
+
+func (c *syncController) resetPassphrase() {
+	c.passphraseEditing.Set(true)
+	c.passphraseDraft.Set("")
+	c.errorMsg.Set("")
 	if c.root != nil {
 		c.root.Run(func() {
 			c.root.AfterFunc(0, func() { c.passphraseRef.Focus() })

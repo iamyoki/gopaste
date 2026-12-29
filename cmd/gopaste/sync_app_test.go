@@ -444,7 +444,7 @@ func TestSyncPATConnectSuccessDisconnectAndExpandedUI(t *testing.T) {
 		pushed := gh.pushCalls.Load() >= 1 && gh.lastSnapPath == "snapshot.json"
 		gh.mu.Unlock()
 		return pushed &&
-			win.Exists("text:Synced.") &&
+			win.Exists("text:Synced") &&
 			win.Exists("id:settings-sync-disable-row") &&
 			win.Exists("text:Turn Off") &&
 			!win.Exists("text:@alice")
@@ -610,7 +610,7 @@ func TestSyncEncryptionBoundaryTransitions(t *testing.T) {
 		gh.mu.Lock()
 		snapOK := gh.lastSnapPath == "snapshot.enc" && github.IsEncryptedEnvelope(gh.lastSnapRaw)
 		gh.mu.Unlock()
-		return snapOK && win.Exists("id:settings-sync-passphrase-status")
+		return snapOK && win.Exists("id:settings-sync-passphrase-display") && win.Exists("id:settings-sync-passphrase-reset") && !win.Exists("id:settings-sync-passphrase")
 	}, "force-rewrite to snapshot.enc")
 
 	gh.mu.Lock()
@@ -737,7 +737,7 @@ func TestSyncForgottenPassphraseBannerAndOverwriteReset(t *testing.T) {
 	app.HotKey("alt+v")
 	panel := app.Surface("id:main-panel")
 	waitForCondition(t, app, 3*time.Second, func() bool {
-		return win.Exists("id:settings-sync-passphrase-status") && panel.Exists("text:unreadable") && !win.Exists("id:settings-sync-decrypt-banner")
+		return win.Exists("id:settings-sync-passphrase-display") && panel.Exists("text:unreadable") && !win.Exists("id:settings-sync-decrypt-banner")
 	}, "remote clip pulled and decrypted after entering correct passphrase")
 	if gh.pushCalls.Load() != 0 {
 		t.Fatalf("CRITICAL: Re-enter Passphrase MUST NOT force-overwrite remote snapshot, got %d pushes", gh.pushCalls.Load())
@@ -773,6 +773,8 @@ func TestSyncForgottenPassphraseBannerAndOverwriteReset(t *testing.T) {
 	}
 
 	// Enter new passphrase and confirm overwrite reset.
+	win.Press("id:settings-sync-passphrase-reset")
+	app.Settle()
 	replaceField(win, "id:settings-sync-passphrase", "brand-new-pass")
 	win.Press("id:settings-sync-reset-remote")
 	app.Settle()
@@ -1105,7 +1107,7 @@ func TestSyncOfflineStartupStaysConnectedAndPassphraseIndicator(t *testing.T) {
 
 	win := openSettingsFromTray(t, app)
 	waitForCondition(t, app, 2*time.Second, func() bool {
-		return win.Exists("id:settings-sync-disconnect") && win.Exists("id:settings-sync-passphrase-configured")
+		return win.Exists("id:settings-sync-disconnect") && win.Exists("id:settings-sync-passphrase-display") && win.Exists("id:settings-sync-passphrase-reset")
 	}, "offline startup stays connected with passphrase indicator")
 }
 
@@ -1163,7 +1165,7 @@ func TestSyncRetentionShrinkTriggersSyncAndEncryptionPersistsInBbolt(t *testing.
 		waitForCondition(t, app, 8*time.Second, func() bool {
 			gh.mu.Lock()
 			defer gh.mu.Unlock()
-			return gh.lastSnapPath == "snapshot.enc" && win.Exists("id:settings-sync-passphrase-status")
+			return gh.lastSnapPath == "snapshot.enc" && win.Exists("id:settings-sync-passphrase-display") && win.Exists("id:settings-sync-passphrase-reset")
 		}, "snapshot.enc persisted")
 	})
 

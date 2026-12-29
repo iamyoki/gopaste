@@ -104,6 +104,7 @@ syncEncryptionDetail: 可选，开启后非明文存储在仓库
 syncPassphraseLabel: 加密口令
 syncPassphrasePlaceholder: 输入加密口令
 syncPassphraseSave: 保存
+syncPassphraseReset: 重设
 syncPassphraseSaved: 口令已保存。
 syncPassphraseConfigured: 已设置加密口令。
 syncPassphraseRequired: 请先设置加密口令，或关闭加密开关。
@@ -119,7 +120,7 @@ syncResetRemoteConfirmAction: 确认覆盖
 syncEncryptionEnabledRewritten: 已开启加密并同步。
 syncEncryptionDisabledRewritten: 已关闭加密并同步。
 syncRemoteResetDone: 已用本地数据重置远端。
-syncLastSynced: 已同步。
+syncLastSynced: 已同步
 syncErrorPrefix: "同步失败：{error}"
 syncBusy: 正在同步中，请稍后再试。
 syncErrorRateLimited: "请求过于频繁，将在 {seconds} 秒后重试。"

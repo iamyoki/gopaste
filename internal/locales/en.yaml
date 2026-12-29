@@ -104,6 +104,7 @@ syncEncryptionDetail: Optional; stores encrypted data in your repository
 syncPassphraseLabel: Encryption passphrase
 syncPassphrasePlaceholder: Enter passphrase
 syncPassphraseSave: Save
+syncPassphraseReset: Reset
 syncPassphraseSaved: Passphrase saved.
 syncPassphraseConfigured: Passphrase is set.
 syncPassphraseRequired: Enter a passphrase or disable encryption.
@@ -119,7 +120,7 @@ syncResetRemoteConfirmAction: Overwrite
 syncEncryptionEnabledRewritten: Encryption enabled and synced.
 syncEncryptionDisabledRewritten: Encryption turned off and synced.
 syncRemoteResetDone: Remote reset with local data.
-syncLastSynced: Synced.
+syncLastSynced: Synced
 syncErrorPrefix: "Sync error: {error}"
 syncBusy: Sync is in progress. Please try again.
 syncErrorRateLimited: "Rate limit reached. Retrying in {seconds}s."

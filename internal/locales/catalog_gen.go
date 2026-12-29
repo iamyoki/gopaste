@@ -205,6 +205,7 @@ const (
 	textSyncPassphraseLabel
 	textSyncPassphrasePlaceholder
 	textSyncPassphraseSave
+	textSyncPassphraseReset
 	textSyncPassphraseSaved
 	textSyncPassphraseConfigured
 	textSyncPassphraseRequired
@@ -400,6 +401,7 @@ var keyOfText = [numTexts]string{
 	"syncPassphraseLabel",
 	"syncPassphrasePlaceholder",
 	"syncPassphraseSave",
+	"syncPassphraseReset",
 	"syncPassphraseSaved",
 	"syncPassphraseConfigured",
 	"syncPassphraseRequired",
@@ -593,6 +595,7 @@ Optional; stores encrypted data in your repository
 Encryption passphrase
 Enter passphrase
 Save
+Reset
 Passphrase saved.
 Passphrase is set.
 Enter a passphrase or disable encryption.
@@ -608,7 +611,7 @@ Overwrite
 Encryption enabled and synced.
 Encryption turned off and synced.
 Remote reset with local data.
-Synced.
+Synced
 Sync is in progress. Please try again.
 Could not decrypt. Check your passphrase.
 GitHub Sync is not configured.
@@ -786,6 +789,7 @@ GitHub 同步
 加密口令
 输入加密口令
 保存
+重设
 口令已保存。
 已设置加密口令。
 请先设置加密口令，或关闭加密开关。
@@ -801,7 +805,7 @@ GitHub 同步
 已开启加密并同步。
 已关闭加密并同步。
 已用本地数据重置远端。
-已同步。
+已同步
 正在同步中，请稍后再试。
 无法解密，请检查加密口令。
 尚未配置 GitHub 同步。
@@ -2164,6 +2168,13 @@ func SyncPassphraseSave(cx *core.Scope) string { return textFor(cx, textSyncPass
 // SyncPassphraseSave is the package's SyncPassphraseSave in the language of msgs.
 func (msgs Messages) SyncPassphraseSave() string { return msgs.text(textSyncPassphraseSave) }
 
+// SyncPassphraseReset says "Reset"
+// in the language the app shows under cx.
+func SyncPassphraseReset(cx *core.Scope) string { return textFor(cx, textSyncPassphraseReset) }
+
+// SyncPassphraseReset is the package's SyncPassphraseReset in the language of msgs.
+func (msgs Messages) SyncPassphraseReset() string { return msgs.text(textSyncPassphraseReset) }
+
 // SyncPassphraseSaved says "Passphrase saved."
 // in the language the app shows under cx.
 func SyncPassphraseSaved(cx *core.Scope) string { return textFor(cx, textSyncPassphraseSaved) }
@@ -2301,7 +2312,7 @@ func SyncRemoteResetDone(cx *core.Scope) string { return textFor(cx, textSyncRem
 // SyncRemoteResetDone is the package's SyncRemoteResetDone in the language of msgs.
 func (msgs Messages) SyncRemoteResetDone() string { return msgs.text(textSyncRemoteResetDone) }
 
-// SyncLastSynced says "Synced."
+// SyncLastSynced says "Synced"
 // in the language the app shows under cx.
 func SyncLastSynced(cx *core.Scope) string { return textFor(cx, textSyncLastSynced) }
 

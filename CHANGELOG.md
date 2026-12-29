@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced GitHub Sync OAuth Device Flow (`repo` scope, all repositories) with a guided GitHub Authorization flow: collapsed connect row, numbered setup screen, prefilled new-repo and authorization pages, single-repository write-probe validation, clickable repository link with `Private`/`Public` chip, public repository support, and no automatic repository creation.
 - Replaced transient in-panel notices (Apply failures and connectivity/alerts) with OS System Notifications, requested on first launch and controlled by a new Settings → System → Notifications switch; macOS Accessibility guidance moved to a red dot badge on More and a Settings → System → Permissions row (hidden on Windows).
 - Updated GitHub Sync copy and status for non-technical users, added friendly connection/auth-expiry notifications, and removed obsolete Device Flow/OAuth Client ID documentation and configuration.
+- Polished connected Sync settings: status caption has no trailing punctuation, repository visibility chips use flat tinted fills, and a saved encryption passphrase collapses into a masked display with a Reset button instead of an inline green confirmation.
 
 ### Fixed
 - Fixed GitHub Authorization validation mistaking metadata-visible repositories for token scope: each candidate is probed for Contents write access with a temporary unreferenced blob, treating an empty repository's HTTP 409 as accessible and bootstrapping its first commit through the Contents API.
