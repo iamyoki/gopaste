@@ -20,7 +20,7 @@ import (
 var syncRepoAccessGuidePNG []byte
 
 var syncScreenEnterKeyframes = core.CustomKeyframes(
-	core.KeyframeStep{Offset: 0, Opacity: core.Alpha(0), TranslateY: 6, Easing: core.EaseOut},
+	core.KeyframeStep{Offset: 0, Opacity: core.Alpha(0), TranslateY: 0.03, Easing: core.EaseOut},
 	core.KeyframeStep{Offset: 1, Opacity: core.Alpha(1)},
 )
 
