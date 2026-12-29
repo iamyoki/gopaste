@@ -40,16 +40,14 @@ func (a *App) copyTextDirect(cx *core.Scope, text string) {
 	cx.SetClipboard(text)
 }
 
-func metaValueText(colors ui.Colors, txt core.Text) core.Node {
+func metaValueText(txt core.Text) core.Node {
 	txt.Selectable = core.SelectableOn
 	txt.Style = typeCaption.Merge(core.Style{
 		FlexShrink: core.Shrink(1),
 		MinWidth:   core.Pt(0),
 		TextAlign:  core.TextAlignRight,
+		Color:      core.ColorText,
 	}).Merge(txt.Style)
-	if txt.StyleFunc == nil {
-		txt.StyleFunc = func() core.Style { return core.Style{Color: colors.Text()} }
-	}
 	return core.View{
 		Selectable: true,
 		Desktop:    core.DesktopViewProps{WindowDrag: core.WindowDragOff},
@@ -59,7 +57,6 @@ func metaValueText(colors ui.Colors, txt core.Text) core.Node {
 }
 
 func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
-	colors := ui.ColorsOf(cx)
 	filePath := clipFilePath(c)
 	actionScope := a.root
 	if actionScope == nil {
@@ -83,7 +80,7 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 						txt.MaxLines = 1
 						txt.EllipsizeMode = core.EllipsizeTail
 					}
-					valNode := metaValueText(colors, txt)
+					valNode := metaValueText(txt)
 					if truncateWithTooltip {
 						valNode = ui.Tooltip{
 							Text:    value,
@@ -103,15 +100,12 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 							Gap:            spaceMD,
 							Padding:        core.Symmetric(spaceSM, 0),
 							Borders:        core.Edges{Top: 1},
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{BorderColor: colors.Line()}
+							BorderColor:    ui.ColorLine,
 						},
 						Children: []core.Node{
 							core.Text{
 								ContentFunc: func() string { return labelFn(cx) },
-								Style:       typeCaption.Merge(core.Style{FlexShrink: core.NoShrink}),
-								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+								Style:       typeCaption.Merge(core.Style{FlexShrink: core.NoShrink, Color: core.ColorTextMuted}),
 							},
 							core.View{
 								Style: core.Style{

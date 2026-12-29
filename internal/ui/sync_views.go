@@ -123,7 +123,6 @@ func (a *App) syncMetaRowNode(cx *core.Scope, c clip.Clip) core.Node {
 }
 
 func footerSyncStatusView(cx *core.Scope, st *syncController) core.Node {
-	colors := ui.ColorsOf(cx)
 	return core.Show{
 		When: func() bool {
 			if st == nil || !st.connected.Get() {
@@ -152,12 +151,12 @@ func footerSyncStatusView(cx *core.Scope, st *syncController) core.Node {
 						Style: typeCaption,
 						StyleFunc: func() core.Style {
 							if st.syncing.Get() {
-								return core.Style{Color: colors.Accent()}
+								return core.Style{Color: core.ColorAccent}
 							}
 							if st.errorMsg.Get() != "" {
-								return core.Style{Color: colors.Down()}
+								return core.Style{Color: ui.ColorDown}
 							}
-							return core.Style{Color: colors.Muted()}
+							return core.Style{Color: core.ColorTextMuted}
 						},
 					},
 					core.Show{
@@ -170,8 +169,7 @@ func footerSyncStatusView(cx *core.Scope, st *syncController) core.Node {
 									TestID:    "footer-sync-error-info",
 									Focusable: func() bool { return true },
 									LabelFunc: st.errorMsg.Get,
-									Style:     core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-									StyleFunc: func() core.Style { return core.Style{Color: colors.Down()} },
+									Style:     core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Color: ui.ColorDown},
 									Children: []core.Node{
 										core.Icon{SVG: lucide.Info(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}},
 									},
@@ -186,7 +184,6 @@ func footerSyncStatusView(cx *core.Scope, st *syncController) core.Node {
 }
 
 func footerSyncButtonView(cx *core.Scope, st *syncController, onSync, fallbackSync func()) core.Node {
-	colors := ui.ColorsOf(cx)
 	isDisabled := func() bool {
 		if onSync != nil {
 			return false
@@ -239,21 +236,21 @@ func footerSyncButtonView(cx *core.Scope, st *syncController, onSync, fallbackSy
 					StyleFunc: func() core.Style {
 						if isDisabled() {
 							return core.Style{
-								Color:   colors.Muted(),
+								Color:   core.ColorTextMuted,
 								Opacity: core.Alpha(0.45),
 							}
 						}
 						if isSyncing() {
 							return core.Style{
-								Background: colors.Accent().Faded(0.16),
-								Color:      colors.Accent(),
+								Background: core.ColorAccent.Faded(0.16),
+								Color:      core.ColorAccent,
 							}
 						}
 						return core.Style{
-							Color: colors.Muted(),
+							Color: core.ColorTextMuted,
 							Hover: &core.Style{
-								Background: colors.Text().Faded(0.08),
-								Color:      colors.Text(),
+								Background: core.ColorText.Faded(0.08),
+								Color:      core.ColorText,
 							},
 						}
 					},
@@ -283,7 +280,6 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 	if st == nil {
 		return nil
 	}
-	colors := ui.ColorsOf(cx)
 
 	statusText := func() string {
 		if st.syncing.Get() {
@@ -409,8 +405,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 							core.Text{
 								TestID:      "settings-sync-passphrase-status",
 								ContentFunc: st.passphraseSaved.Get,
-								Style:       typeCaption,
-								StyleFunc:   func() core.Style { return core.Style{Color: colors.Up()} },
+								Style:       typeCaption.Merge(core.Style{Color: core.ColorSuccess}),
 							},
 						},
 					}
@@ -427,8 +422,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 							core.Text{
 								TestID:      "settings-sync-passphrase-configured",
 								ContentFunc: func() string { return locales.SyncPassphraseConfigured(cx) },
-								Style:       typeCaption,
-								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+								Style:       typeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 							},
 						},
 					}
@@ -439,17 +433,11 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						TestID: "settings-sync-decrypt-banner",
-						Style:  core.Style{Padding: core.All(spaceMD), Gap: spaceSM},
-						StyleFunc: func() core.Style {
-							return core.Style{
-								Background: colors.Down().Faded(0.10),
-							}
-						},
+						Style:  core.Style{Padding: core.All(spaceMD), Gap: spaceSM, Background: ui.ColorDown.Faded(0.10)},
 						Children: []core.Node{
 							core.Text{
 								ContentFunc: func() string { return locales.SyncDecryptBannerTitle(cx) },
-								Style:       typeCaption,
-								StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
+								Style:       typeCaption.Merge(core.Style{Color: ui.ColorDown}),
 							},
 							core.View{
 								Style: core.Style{Direction: core.Row, Gap: spaceSM},
@@ -483,8 +471,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 							core.Text{
 								TestID:      "settings-sync-error",
 								ContentFunc: st.errorMsg.Get,
-								Style:       typeCaption,
-								StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
+								Style:       typeCaption.Merge(core.Style{Color: ui.ColorDown}),
 							},
 						},
 					}
@@ -499,8 +486,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 							core.Text{
 								TestID:      "settings-sync-message",
 								ContentFunc: st.statusMsg.Get,
-								Style:       typeCaption,
-								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+								Style:       typeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 							},
 						},
 					}
@@ -565,13 +551,12 @@ func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node 
 	if st == nil {
 		return nil
 	}
-	colors := ui.ColorsOf(cx)
 	clipCopy := c
 	return core.Show{
 		When: st.connected.Get,
 		Then: func(cx *core.Scope) core.Node {
 			valChildren := []core.Node{
-				metaValueText(colors, core.Text{
+				metaValueText(core.Text{
 					TestID: "detail-meta-sync-value",
 					ContentFunc: func() string {
 						if st.syncing.Get() {
@@ -609,13 +594,12 @@ func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node 
 							Gap:            spaceMD,
 							Padding:        core.Symmetric(spaceSM, 0),
 							Borders:        core.Edges{Top: 1},
+							BorderColor:    ui.ColorLine,
 						},
-						StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
 						Children: []core.Node{
 							core.Text{
 								ContentFunc: func() string { return locales.MetaSync(cx) },
-								Style:       typeCaption.Merge(core.Style{FlexShrink: core.NoShrink}),
-								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+								Style:       typeCaption.Merge(core.Style{FlexShrink: core.NoShrink, Color: core.ColorTextMuted}),
 							},
 							core.View{
 								Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: spaceXS},
@@ -629,8 +613,7 @@ func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node 
 							return core.Text{
 								TestID:      "upload-error",
 								ContentFunc: st.uploadError.Get,
-								Style:       typeCaption.Merge(core.Style{TextAlign: core.TextAlignRight}),
-								StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
+								Style:       typeCaption.Merge(core.Style{TextAlign: core.TextAlignRight, Color: ui.ColorDown}),
 							}
 						},
 					},
@@ -642,8 +625,7 @@ func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node 
 							return core.Text{
 								TestID:      "upload-status",
 								ContentFunc: st.uploadStatus.Get,
-								Style:       typeCaption.Merge(core.Style{TextAlign: core.TextAlignRight}),
-								StyleFunc:   func() core.Style { return core.Style{Color: colors.Up()} },
+								Style:       typeCaption.Merge(core.Style{TextAlign: core.TextAlignRight, Color: core.ColorSuccess}),
 							}
 						},
 					},
@@ -657,7 +639,6 @@ func uploadSourceFileView(cx *core.Scope, st *syncController, c clip.Clip) core.
 	if st == nil || !isFileLikeKind(c.Kind) || c.FilePath == "" {
 		return nil
 	}
-	colors := ui.ColorsOf(cx)
 	clipCopy := c
 	return core.Show{
 		When: st.connected.Get,
@@ -680,8 +661,7 @@ func uploadSourceFileView(cx *core.Scope, st *syncController, c clip.Clip) core.
 							return core.Text{
 								TestID:      "upload-error",
 								ContentFunc: st.uploadError.Get,
-								Style:       typeCaption,
-								StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
+								Style:       typeCaption.Merge(core.Style{Color: ui.ColorDown}),
 							}
 						},
 					},
@@ -693,8 +673,7 @@ func uploadSourceFileView(cx *core.Scope, st *syncController, c clip.Clip) core.
 							return core.Text{
 								TestID:      "upload-status",
 								ContentFunc: st.uploadStatus.Get,
-								Style:       typeCaption,
-								StyleFunc:   func() core.Style { return core.Style{Color: colors.Up()} },
+								Style:       typeCaption.Merge(core.Style{Color: core.ColorSuccess}),
 							}
 						},
 					},

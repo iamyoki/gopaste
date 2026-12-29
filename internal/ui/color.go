@@ -14,10 +14,13 @@ func colorToNSGo(cv clip.ColorValue) core.Color {
 	return core.RGBA(hex, float32(cv.A)/255.0)
 }
 
-func colorSwatchTile(cx *core.Scope, cv clip.ColorValue, width, height core.Length, radius core.Points, testID string) core.Node {
-	colors := ui.ColorsOf(cx)
+func colorSwatchTile(cv clip.ColorValue, width, height core.Length, radius core.Points, testID string) core.Node {
 	fill := colorToNSGo(cv)
 	hasAlpha := cv.HasAlpha()
+	bg := fill
+	if hasAlpha {
+		bg = ui.ColorInset
+	}
 
 	tile := core.View{
 		TestID: testID,
@@ -27,18 +30,10 @@ func colorSwatchTile(cx *core.Scope, cv clip.ColorValue, width, height core.Leng
 			CornerRadius: radius,
 			BorderCurve:  core.BorderCurveContinuous,
 			BorderWidth:  1,
+			Background:   bg,
+			BorderColor:  ui.ColorLine,
 			Overflow:     core.Hidden,
 			FlexShrink:   core.NoShrink,
-		},
-		StyleFunc: func() core.Style {
-			bg := fill
-			if hasAlpha {
-				bg = colors.Inset()
-			}
-			return core.Style{
-				Background:  bg,
-				BorderColor: colors.Line(),
-			}
 		},
 	}
 	if hasAlpha {
@@ -59,11 +54,10 @@ func colorSwatch(cx *core.Scope, cv clip.ColorValue, size core.Points, testID st
 	if size >= 24 {
 		radius = radiusControl
 	}
-	return colorSwatchTile(cx, cv, core.Pt(size), core.Pt(size), radius, testID)
+	return colorSwatchTile(cv, core.Pt(size), core.Pt(size), radius, testID)
 }
 
 func (a *App) colorFormatsCard(cx *core.Scope, cv clip.ColorValue) core.Node {
-	colors := ui.ColorsOf(cx)
 	type formatEntry struct {
 		label  string
 		value  string
@@ -89,20 +83,17 @@ func (a *App) colorFormatsCard(cx *core.Scope, cv clip.ColorValue) core.Node {
 		}
 		rows = append(rows, core.View{
 			Style: core.Style{
-				Direction:  core.Row,
-				AlignItems: core.AlignCenter,
-				Gap:        spaceSM,
-				Padding:    core.Symmetric(spaceSM, spaceMD),
-				Borders:    borders,
-			},
-			StyleFunc: func() core.Style {
-				return core.Style{BorderColor: colors.Line()}
+				Direction:   core.Row,
+				AlignItems:  core.AlignCenter,
+				Gap:         spaceSM,
+				Padding:     core.Symmetric(spaceSM, spaceMD),
+				Borders:     borders,
+				BorderColor: ui.ColorLine,
 			},
 			Children: []core.Node{
 				core.Text{
-					Content:   e.label,
-					Style:     typeCaption.Merge(core.Style{Width: core.Pt(44), FlexShrink: core.NoShrink}),
-					StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+					Content: e.label,
+					Style:   typeCaption.Merge(core.Style{Width: core.Pt(44), FlexShrink: core.NoShrink, Color: core.ColorTextMuted}),
 				},
 				core.Text{
 					TestID:     e.valID,
@@ -131,13 +122,9 @@ func (a *App) colorFormatsCard(cx *core.Scope, cv clip.ColorValue) core.Node {
 			CornerRadius: radiusCard,
 			BorderCurve:  core.BorderCurveContinuous,
 			BorderWidth:  1,
+			Background:   ui.ColorInset,
+			BorderColor:  ui.ColorLine,
 			Overflow:     core.Hidden,
-		},
-		StyleFunc: func() core.Style {
-			return core.Style{
-				Background:  colors.Inset(),
-				BorderColor: colors.Line(),
-			}
 		},
 		Children: rows,
 	}
@@ -148,7 +135,7 @@ func (a *App) colorDetailNode(cx *core.Scope, c clip.Clip) core.Node {
 	if !ok {
 		return core.Text{Content: c.Text, Selectable: core.SelectableOn, Style: typeCode}
 	}
-	swatchInner := colorSwatchTile(cx, cv, core.Pct(100), core.Pt(88), radiusCard, "color-swatch-preview")
+	swatchInner := colorSwatchTile(cv, core.Pct(100), core.Pt(88), radiusCard, "color-swatch-preview")
 	swatchDrag := core.View{
 		Desktop:  mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(c)),
 		Children: []core.Node{swatchInner},
@@ -161,7 +148,7 @@ func (a *App) colorPreviewNode(cx *core.Scope, c clip.Clip) core.Node {
 	if !ok {
 		return core.Text{Content: c.Text, Selectable: core.SelectableOn, Style: typeCode}
 	}
-	swatchHero := colorSwatchTile(cx, cv, core.Pct(100), core.Pt(180), radiusCard, "color-swatch-preview")
+	swatchHero := colorSwatchTile(cv, core.Pct(100), core.Pt(180), radiusCard, "color-swatch-preview")
 	swatchDrag := core.View{
 		Desktop:  mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(c)),
 		Children: []core.Node{swatchHero},

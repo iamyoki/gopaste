@@ -464,7 +464,7 @@ func (a *App) formatKeyLabel(cx *core.Scope, key string) string {
 
 const settingsControlWidth core.Points = 160
 
-func settingsAlignedError(colors ui.Colors, testID string, msgFn func() string) core.Node {
+func settingsAlignedError(testID string, msgFn func() string) core.Node {
 	return core.Show{
 		When: func() bool { return msgFn() != "" },
 		Then: func(*core.Scope) core.Node {
@@ -474,8 +474,7 @@ func settingsAlignedError(colors ui.Colors, testID string, msgFn func() string) 
 					core.Text{
 						TestID:      testID,
 						ContentFunc: msgFn,
-						Style:       typeCaption,
-						StyleFunc:   func() core.Style { return core.Style{Color: colors.Down()} },
+						Style:       typeCaption.Merge(core.Style{Color: ui.ColorDown}),
 					},
 				},
 			}
@@ -485,7 +484,6 @@ func settingsAlignedError(colors ui.Colors, testID string, msgFn func() string) 
 
 func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 	base.SetScrollbarTheme(cx, ui.ScrollbarTheme(cx))
-	colors := ui.ColorsOf(cx)
 	st := a.settings
 	cx.Effect(func() {
 		if cx.Env().OS() == core.OSMacOS || a.alwaysOnTop.Get() {
@@ -542,19 +540,19 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 			CornerRadius:   radiusControl,
 			BorderCurve:    core.BorderCurveContinuous,
 			BorderWidth:    1,
+			Background:     ui.ColorField,
+			FocusVisible:   ui.FocusRing(0),
 			AlignItems:     core.AlignCenter,
 			JustifyContent: core.JustifyCenter,
 			Cursor:         core.CursorPointer,
 		},
 		StyleFunc: func() core.Style {
-			border := colors.FieldBorder()
+			border := ui.ColorFieldBorder
 			if st.hotkeyRecording.Get() {
-				border = colors.Accent()
+				border = core.ColorAccent
 			}
 			return core.Style{
-				Background:   colors.Field(),
-				BorderColor:  border,
-				FocusVisible: ui.FocusRing(0),
+				BorderColor: border,
 			}
 		},
 		Children: []core.Node{
@@ -569,9 +567,9 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 				Style: typeLabel,
 				StyleFunc: func() core.Style {
 					if st.hotkeyRecording.Get() {
-						return core.Style{Color: colors.Accent()}
+						return core.Style{Color: core.ColorAccent}
 					}
-					return core.Style{Color: colors.Text()}
+					return core.Style{Color: core.ColorText}
 				},
 			},
 		},
@@ -635,7 +633,7 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 				},
 			},
 		},
-		settingsAlignedError(colors, "settings-hotkey-error", st.hotkeyError.Get),
+		settingsAlignedError("settings-hotkey-error", st.hotkeyError.Get),
 		ui.FormSection{
 			TitleFunc: func() string { return locales.SettingsSectionPreferences(cx) },
 			Children: []core.Node{
@@ -690,7 +688,7 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 				},
 			},
 		},
-		settingsAlignedError(colors, "settings-retention-error", st.retError.Get),
+		settingsAlignedError("settings-retention-error", st.retError.Get),
 		ui.FormSection{
 			TitleFunc: func() string { return locales.SettingsSectionSystem(cx) },
 			Children: []core.Node{
@@ -736,20 +734,17 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 			core.Text{
 				TestID:      "settings-app-version",
 				ContentFunc: func() string { return locales.SettingsVersionFooter(cx, formatAppVersion(a.appInfo)) },
-				Style:       typeCaption,
-				StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+				Style:       typeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
 			},
 		},
 	})
 
 	return core.View{
 		TestID: "settings-window",
-		Style:  core.Style{FlexGrow: 1},
-		StyleFunc: func() core.Style {
-			return core.Style{
-				Background: colors.Background(),
-				Color:      colors.Text(),
-			}
+		Style: core.Style{
+			FlexGrow:   1,
+			Background: core.ColorBackground,
+			Color:      core.ColorText,
 		},
 		Children: []core.Node{
 			core.Scroll{
