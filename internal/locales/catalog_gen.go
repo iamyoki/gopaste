@@ -169,6 +169,9 @@ const (
 	textSettingsPromoteOnApplyDetail
 	textSettingsKeepFocusOnApplyLabel
 	textSettingsKeepFocusOnApplyDetail
+	textSettingsWinVLabel
+	textSettingsWinVDetail
+	textSettingsWinVTaken
 	textSettingsSectionRetention
 	textSettingsSectionRetentionFooter
 	textSettingsMaxItemsLabel
@@ -358,6 +361,9 @@ var keyOfText = [numTexts]string{
 	"settingsPromoteOnApplyDetail",
 	"settingsKeepFocusOnApplyLabel",
 	"settingsKeepFocusOnApplyDetail",
+	"settingsWinVLabel",
+	"settingsWinVDetail",
+	"settingsWinVTaken",
 	"settingsSectionRetention",
 	"settingsSectionRetentionFooter",
 	"settingsMaxItemsLabel",
@@ -545,6 +551,9 @@ Move to top on Apply
 Moves the applied clip to the top of history
 Keep panel focused after Apply
 Keeps the panel open and refocused after applying for consecutive pastes
+Take over Win+V
+Open GoPaste instead of Windows clipboard history while running. Still handled by Windows when an elevated window is focused.
+Couldn't take over Win+V. Keeping previous shortcut.
 Retention
 
 Max items
@@ -732,6 +741,9 @@ OCR Text
 开启后，应用记录会更新排序至列表顶部
 应用后保持聚焦面板
 开启后，应用完成不会自动隐藏并回到面板，方便连续操作
+接管 Win+V
+运行期间用 Win+V 打开 GoPaste 代替 Windows 剪贴板历史；管理员窗口在前台时仍由 Windows 响应。
+无法接管 Win+V，已保留原快捷键。
 留存策略
 
 最大条数
@@ -1726,6 +1738,27 @@ func SettingsKeepFocusOnApplyDetail(cx *core.Scope) string {
 func (msgs Messages) SettingsKeepFocusOnApplyDetail() string {
 	return msgs.text(textSettingsKeepFocusOnApplyDetail)
 }
+
+// SettingsWinVLabel says "Take over Win+V"
+// in the language the app shows under cx.
+func SettingsWinVLabel(cx *core.Scope) string { return textFor(cx, textSettingsWinVLabel) }
+
+// SettingsWinVLabel is the package's SettingsWinVLabel in the language of msgs.
+func (msgs Messages) SettingsWinVLabel() string { return msgs.text(textSettingsWinVLabel) }
+
+// SettingsWinVDetail says "Open GoPaste instead of Windows clipboard history while running. Still handled by Windows when an elevated window is focused."
+// in the language the app shows under cx.
+func SettingsWinVDetail(cx *core.Scope) string { return textFor(cx, textSettingsWinVDetail) }
+
+// SettingsWinVDetail is the package's SettingsWinVDetail in the language of msgs.
+func (msgs Messages) SettingsWinVDetail() string { return msgs.text(textSettingsWinVDetail) }
+
+// SettingsWinVTaken says "Couldn't take over Win+V. Keeping previous shortcut."
+// in the language the app shows under cx.
+func SettingsWinVTaken(cx *core.Scope) string { return textFor(cx, textSettingsWinVTaken) }
+
+// SettingsWinVTaken is the package's SettingsWinVTaken in the language of msgs.
+func (msgs Messages) SettingsWinVTaken() string { return msgs.text(textSettingsWinVTaken) }
 
 // SettingsSectionRetention says "Retention"
 // in the language the app shows under cx.

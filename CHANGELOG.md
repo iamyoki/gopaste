@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Added a Windows-only **Take over Win+V** switch in Settings → Interaction: while enabled, GoPaste intercepts the OS-reserved `Win+V` shortcut to toggle the Main Panel instead of opening Windows clipboard history, grays the Global Shortcut row as `Win+V` without losing the saved shortcut, leaves `Win+Shift+V`/`Win+Ctrl+V`/`Win+Alt+V` untouched, and falls back to Windows for elevated foreground windows.
+
 ## [0.6.0] - 2026-12-30
 
 ### Changed

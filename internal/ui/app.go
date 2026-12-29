@@ -69,6 +69,14 @@ func WithSourceNameResolver(fn func(sourceID, fallback string) string) AppOption
 	}
 }
 
+// WithReservedShortcutGrabber attaches the OS adapter that intercepts reserved
+// shortcuts (Win+V on Windows) which RegisterHotKey cannot claim.
+func WithReservedShortcutGrabber(g clip.ReservedShortcutGrabber) AppOption {
+	return func(a *App) {
+		a.reservedShortcut = g
+	}
+}
+
 // WithDragExportDir overrides the directory where Text, Link, and Color Clips
 // materialize temporary files for external drag-out (defaults to
 // filepath.Join(os.TempDir(), "gopaste-drag-export")).
@@ -105,6 +113,7 @@ type App struct {
 	ocr              *ocrState
 	preview          *previewState
 	quickLookFn      func(cx *core.Scope, path string) bool
+	reservedShortcut clip.ReservedShortcutGrabber
 	onSync           func()
 	onSettings       func()
 

@@ -67,6 +67,9 @@ settingsPromoteOnApplyLabel: Move to top on Apply
 settingsPromoteOnApplyDetail: Moves the applied clip to the top of history
 settingsKeepFocusOnApplyLabel: Keep panel focused after Apply
 settingsKeepFocusOnApplyDetail: Keeps the panel open and refocused after applying for consecutive pastes
+settingsWinVLabel: Take over Win+V
+settingsWinVDetail: Open GoPaste instead of Windows clipboard history while running. Still handled by Windows when an elevated window is focused.
+settingsWinVTaken: "Couldn't take over Win+V. Keeping previous shortcut."
 settingsSectionRetention: Retention
 settingsSectionRetentionFooter: ""
 settingsMaxItemsLabel: Max items

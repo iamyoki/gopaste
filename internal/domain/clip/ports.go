@@ -172,6 +172,13 @@ type FocusRestorer interface {
 	Restore() bool
 }
 
+// ReservedShortcutGrabber intercepts an OS-reserved shortcut (such as Win+V on
+// Windows) that RegisterHotKey cannot claim, invoking onTrigger while grabbed.
+type ReservedShortcutGrabber interface {
+	Grab(shortcut string, onTrigger func()) bool
+	Release()
+}
+
 // FocusTracker is optionally implemented by FocusRestorer adapters that can
 // observe OS foreground-window transitions via system events without polling.
 type FocusTracker interface {

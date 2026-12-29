@@ -17,6 +17,9 @@ const (
 	// DefaultSyncRepoName is the suggested GitHub repository name offered when
 	// users create a new repository for sync.
 	DefaultSyncRepoName = "gopaste-sync"
+	// WinVShortcut is the Windows-reserved clipboard history shortcut whose
+	// normalized key binding GoPaste can take over when TakeOverWinV is on.
+	WinVShortcut = "meta+v"
 )
 
 var (
@@ -45,6 +48,7 @@ type Settings struct {
 	NotificationPermissionAsked bool   `json:"notification_permission_asked,omitempty"`
 	PromoteOnApply              bool   `json:"promote_on_apply,omitempty"`
 	KeepFocusOnApply            bool   `json:"keep_focus_on_apply,omitempty"`
+	TakeOverWinV                bool   `json:"take_over_winv,omitempty"`
 }
 
 // IsEncryptionEnabled returns whether client-side Sync Snapshot encryption is

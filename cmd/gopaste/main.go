@@ -89,6 +89,7 @@ func appWithOptions(dataDir string, paster clip.Paster, ocr clip.OCR, focus clip
 			ui.WithOCR(ocr),
 			ui.WithAppIcon(platform.NewAppIcon()),
 			ui.WithSourceNameResolver(platform.ResolveAppName),
+			ui.WithReservedShortcutGrabber(platform.NewReservedShortcutGrabber()),
 			ui.WithSettingsStore(store),
 			ui.WithSecrets(secrets),
 			ui.WithSyncer(syncer),

@@ -150,6 +150,7 @@ type settingsState struct {
 	maxDaysDraft     *core.Signal[int]
 	clearConfirmOpen *core.Signal[bool]
 	retError         *core.Signal[string]
+	winVError        *core.Signal[string]
 	hotKeyReg        *core.Signal[*hotKeyRegistration]
 	window           *desktop.Window
 	hotKeyScope      *core.Scope
@@ -183,12 +184,30 @@ func (a *App) initSettingsWithPrefs(cx *core.Scope, prefs clip.Settings, found b
 		maxDaysDraft:     core.NewSignal(cx, prefs.MaxDays),
 		clearConfirmOpen: core.NewSignal(cx, false),
 		retError:         core.NewSignal(cx, ""),
+		winVError:        core.NewSignal(cx, ""),
 		hotKeyReg:        core.NewSignalFunc[*hotKeyRegistration](cx, nil, nil),
 	}
 	a.settings = st
 
+	cx.Cleanup(func() {
+		if a.reservedShortcut != nil {
+			a.reservedShortcut.Release()
+		}
+	})
 	a.bindHotKeyEffect(cx)
-	a.registerHotKey(prefs.HotKey, false)
+	if prefs.TakeOverWinV && cx.Env().OS() == core.OSWindows && a.grabWinV() {
+		// Win+V is taken over; no NSGo global hotkey is registered.
+	} else {
+		if prefs.TakeOverWinV {
+			prefs.TakeOverWinV = false
+			st.prefs.Set(prefs)
+			_ = a.persistSettings(prefs)
+			if cx.Env().OS() == core.OSWindows {
+				st.winVError.Set(locales.SettingsWinVTaken(cx))
+			}
+		}
+		a.registerHotKey(prefs.HotKey, false)
+	}
 
 	// On first run (no persisted settings), seed the login-item toggle from the OS.
 	if !found && a.launchAtLoginFn == nil {
@@ -271,6 +290,97 @@ func (a *App) registerHotKey(key string, persist bool) {
 	})
 }
 
+func (a *App) grabWinV() bool {
+	if a.reservedShortcut == nil {
+		return false
+	}
+	return a.reservedShortcut.Grab(clip.WinVShortcut, func() {
+		if a.root != nil {
+			a.root.Post(a.toggleMainPanel)
+		}
+	})
+}
+
+func (a *App) releaseRegisteredHotKey() {
+	st := a.settings
+	if st == nil {
+		return
+	}
+	if reg := st.hotKeyReg.GetUntracked(); reg != nil && reg.scope != nil {
+		if reg.scope != st.hotKeyScope {
+			reg.scope.Dispose()
+		}
+		reg.scope = nil
+	}
+	if st.hotKeyScope != nil {
+		st.hotKeyScope.Dispose()
+		st.hotKeyScope = nil
+	}
+	st.hotKeyReg.Set(nil)
+	a.hotKey = nil
+}
+
+func (a *App) winVTakenOver(cx *core.Scope) bool {
+	if a.settings == nil || cx.Env().OS() != core.OSWindows {
+		return false
+	}
+	return a.settings.prefs.Get().TakeOverWinV
+}
+
+func (a *App) winVTakenOverUntracked(cx *core.Scope) bool {
+	if a.settings == nil || cx.Env().OS() != core.OSWindows {
+		return false
+	}
+	return a.settings.prefs.GetUntracked().TakeOverWinV
+}
+
+func (a *App) setTakeOverWinV(cx *core.Scope, on bool) {
+	if a.settings == nil {
+		return
+	}
+	st := a.settings
+	cur := st.prefs.GetUntracked()
+	if cur.TakeOverWinV == on {
+		return
+	}
+	if on {
+		if cx.Env().OS() != core.OSWindows || !a.grabWinV() {
+			st.winVError.Set(locales.SettingsWinVTaken(cx))
+			return
+		}
+		next := cur
+		next.TakeOverWinV = true
+		if err := a.persistSettings(next); err != nil {
+			if a.reservedShortcut != nil {
+				a.reservedShortcut.Release()
+			}
+			st.winVError.Set(err.Error())
+			return
+		}
+		a.releaseRegisteredHotKey()
+		st.prefs.Set(next)
+		st.hotkeyRecording.Set(false)
+		st.hotkeyError.Set("")
+		st.winVError.Set("")
+		return
+	}
+	next := cur
+	next.TakeOverWinV = false
+	if err := a.persistSettings(next); err != nil {
+		st.winVError.Set(err.Error())
+		return
+	}
+	if a.reservedShortcut != nil {
+		a.reservedShortcut.Release()
+	}
+	st.prefs.Set(next)
+	st.winVError.Set("")
+	st.hotkeyRecording.Set(false)
+	if next.HotKey != "" {
+		a.registerHotKey(next.HotKey, false)
+	}
+}
+
 // OpenSettings opens the single-instance Settings window, or shows and focuses
 // it if it is already open (preserving any unsaved drafts).
 func (a *App) OpenSettings() {
@@ -312,7 +422,7 @@ func (a *App) OpenSettings() {
 }
 
 func (a *App) applyHotKey(cx *core.Scope, raw string) {
-	if a.settings == nil {
+	if a.settings == nil || a.winVTakenOverUntracked(cx) {
 		return
 	}
 	st := a.settings
@@ -334,6 +444,9 @@ func (a *App) applyHotKey(cx *core.Scope, raw string) {
 }
 
 func (a *App) resetHotKey(cx *core.Scope) {
+	if a.winVTakenOverUntracked(cx) {
+		return
+	}
 	defaultKey := defaultHotKey(cx.Env().OS())
 	a.applyHotKey(cx, defaultKey)
 }
@@ -450,6 +563,9 @@ func (a *App) persistSettingsAsync(s clip.Settings) {
 }
 
 func (a *App) activeHotKeyLabel(cx *core.Scope) string {
+	if a.winVTakenOver(cx) {
+		return a.formatKeyLabel(cx, clip.WinVShortcut)
+	}
 	key := defaultHotKey(cx.Env().OS())
 	if a.settings != nil {
 		if cur := a.settings.activeHotKey.Get(); cur != "" {
@@ -502,9 +618,13 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 		TestID:    "settings-hotkey-recorder",
 		Ref:       &recorderRef,
 		Role:      core.RoleButton,
-		Focusable: func() bool { return true },
+		Focusable: func() bool { return !a.winVTakenOver(cx) },
+		Disabled:  func() bool { return a.winVTakenOver(cx) },
 		LabelFunc: func() string { return locales.SettingsHotkeyLabel(cx) },
 		OnPress: func(core.PressEvent) {
+			if a.winVTakenOverUntracked(cx) {
+				return
+			}
 			next := !st.hotkeyRecording.GetUntracked()
 			st.hotkeyRecording.Set(next)
 			if next {
@@ -548,15 +668,21 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 			FocusVisible:   ui.FocusRing(0),
 			AlignItems:     core.AlignCenter,
 			JustifyContent: core.JustifyCenter,
-			Cursor:         core.CursorPointer,
+			Disabled:       ui.Dimmed(),
 		},
 		StyleFunc: func() core.Style {
+			taken := a.winVTakenOver(cx)
 			border := ui.ColorFieldBorder
-			if st.hotkeyRecording.Get() {
+			if !taken && st.hotkeyRecording.Get() {
 				border = core.ColorAccent
+			}
+			cursor := core.CursorPointer
+			if taken {
+				cursor = core.CursorDefault
 			}
 			return core.Style{
 				BorderColor: border,
+				Cursor:      cursor,
 			}
 		},
 		Children: []core.Node{
@@ -570,6 +696,9 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 				},
 				Style: typeLabel,
 				StyleFunc: func() core.Style {
+					if a.winVTakenOver(cx) {
+						return core.Style{Color: core.ColorTextMuted}
+					}
 					if st.hotkeyRecording.Get() {
 						return core.Style{Color: core.ColorAccent}
 					}
@@ -608,30 +737,42 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 		ui.FormSection{
 			TitleFunc: func() string { return locales.SettingsSectionShortcut(cx) },
 			Children: []core.Node{
-				ui.FormRow{
-					TitleFunc: func() string { return locales.SettingsHotkeyLabel(cx) },
-					Control: core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceXS},
-						Children: []core.Node{
-							core.Show{
-								When: func() bool { return st.activeHotKey.Get() != defaultHotKey(cx.Env().OS()) },
-								Then: func(cx *core.Scope) core.Node {
-									return ui.IconButton{
-										TestID:    "settings-hotkey-reset",
-										Icon:      lucide.RotateCcw,
-										Size:      26,
-										IconSize:  14,
-										Variant:   ui.IconButtonGhost,
-										LabelFunc: func() string { return locales.SettingsHotkeyReset(cx) },
-										Tooltip:   func() string { return locales.SettingsHotkeyReset(cx) },
-										OnPress: func() {
-											st.hotkeyRecording.Set(false)
-											a.resetHotKey(cx)
+				core.View{
+					StyleFunc: func() core.Style {
+						if a.winVTakenOver(cx) {
+							return *ui.Dimmed()
+						}
+						return core.Style{Opacity: core.Alpha(1)}
+					},
+					Children: []core.Node{
+						ui.FormRow{
+							TitleFunc: func() string { return locales.SettingsHotkeyLabel(cx) },
+							Control: core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceXS},
+								Children: []core.Node{
+									core.Show{
+										When: func() bool {
+											return !a.winVTakenOver(cx) && st.activeHotKey.Get() != defaultHotKey(cx.Env().OS())
 										},
-									}
+										Then: func(cx *core.Scope) core.Node {
+											return ui.IconButton{
+												TestID:    "settings-hotkey-reset",
+												Icon:      lucide.RotateCcw,
+												Size:      26,
+												IconSize:  14,
+												Variant:   ui.IconButtonGhost,
+												LabelFunc: func() string { return locales.SettingsHotkeyReset(cx) },
+												Tooltip:   func() string { return locales.SettingsHotkeyReset(cx) },
+												OnPress: func() {
+													st.hotkeyRecording.Set(false)
+													a.resetHotKey(cx)
+												},
+											}
+										},
+									},
+									recorder,
 								},
 							},
-							recorder,
 						},
 					},
 				},
@@ -661,6 +802,28 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 						OnChange:  a.setKeepFocusOnApply,
 					},
 				},
+				core.Show{
+					When: func() bool { return cx.Env().OS() == core.OSWindows },
+					Then: func(cx *core.Scope) core.Node {
+						return ui.FormRow{
+							TitleFunc:  func() string { return locales.SettingsWinVLabel(cx) },
+							DetailFunc: func() string { return locales.SettingsWinVDetail(cx) },
+							TestID:     "settings-takeover-winv-row",
+							Control: ui.Switch{
+								TestID:    "settings-takeover-winv",
+								LabelFunc: func() string { return locales.SettingsWinVLabel(cx) },
+								Checked:   func() bool { return st.prefs.Get().TakeOverWinV },
+								OnChange:  func(on bool) { a.setTakeOverWinV(cx, on) },
+							},
+						}
+					},
+				},
+			},
+		},
+		core.Show{
+			When: func() bool { return cx.Env().OS() == core.OSWindows },
+			Then: func(*core.Scope) core.Node {
+				return settingsAlignedError("settings-winv-error", st.winVError.Get)
 			},
 		},
 		ui.FormSection{

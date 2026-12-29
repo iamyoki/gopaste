@@ -67,6 +67,9 @@ settingsPromoteOnApplyLabel: 应用后移至顶部
 settingsPromoteOnApplyDetail: 开启后，应用记录会更新排序至列表顶部
 settingsKeepFocusOnApplyLabel: 应用后保持聚焦面板
 settingsKeepFocusOnApplyDetail: 开启后，应用完成不会自动隐藏并回到面板，方便连续操作
+settingsWinVLabel: 接管 Win+V
+settingsWinVDetail: 运行期间用 Win+V 打开 GoPaste 代替 Windows 剪贴板历史；管理员窗口在前台时仍由 Windows 响应。
+settingsWinVTaken: "无法接管 Win+V，已保留原快捷键。"
 settingsSectionRetention: 留存策略
 settingsSectionRetentionFooter: ""
 settingsMaxItemsLabel: 最大条数

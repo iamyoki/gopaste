@@ -40,6 +40,10 @@ _Avoid_: Quick Look 窗口、详情页、预览弹窗
 通过全局快捷键或系统托盘图标唤出、用于浏览、搜索与复用 **Clip History** 的主悬浮面板。
 _Avoid_: 主窗口、剪贴板弹窗、主浮窗
 
+**Reserved Shortcut**:
+由操作系统占用、无法通过常规全局快捷键注册接口占用的快捷键组合（如 Windows 的 `Win+V`）；GoPaste 可在用户显式开启后接管它来呼出 **Main Panel**。
+_Avoid_: 系统快捷键、冲突快捷键、WinV 快捷键
+
 **Live Text**:
 在 **Preview Panel** 的 `Image` 类型 **Clip** 画面上叠加可跨行框选与复制的 **OCR Text** 交互层。
 _Avoid_: 图片选字框、文字叠层、OCR 浮层

@@ -20,6 +20,7 @@ GoPaste is a minimalist, local-first desktop clipboard manager for macOS and Win
 - **Minimalist, local-first, privacy-restrained**: all **Clip History** stays in a local `bbolt` database while skipping **Sensitive Clips**; cloud sync (**Sync Snapshot**) is strictly optional, limited to one user-selected GitHub **Sync Repository** (single-repository GitHub Authorization + optional passphrase encryption), and completely hidden from the UI while disconnected.
 - **Keyboard-first, quiet residency**: starts hidden in the menu bar / system tray (Dock icon hidden on macOS), summoned on demand with fuzzy search, **Apply**, **Preview Panel**, and async offline OCR that stay out of the way of focus.
 - **Consistent cross-OS core with native capabilities**: shares unified core behavior across macOS and Windows while reusing OS-native OCR (Apple Vision / Windows OCR), source app icons, global hotkeys, window behavior, and Quick Look.
+  - Windows only: opt-in **Take over Win+V** switch in Settings → Interaction takes over the OS-reserved `Win+V` shortcut (graying the Global Shortcut row as `Win+V` while keeping the saved shortcut) instead of opening Windows clipboard history; disabled by default, and elevated windows still fall through to Windows.
 
 ## Operating Context
 
