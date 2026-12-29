@@ -68,12 +68,10 @@ func (a *App) initSync(cx *core.Scope) {
 	// Default encryption mode is OFF (opt-in per ADR-0002); read persisted prefs from bbolt.
 	encOn := false
 	repoFullName := ""
-	repoPrivate := true
 	if a.settings != nil {
 		prefs := a.settings.prefs.GetUntracked()
 		encOn = prefs.IsEncryptionEnabled()
 		repoFullName = prefs.SyncRepoFullName
-		repoPrivate = prefs.IsSyncRepoPrivate()
 	}
 	if repoFullName == "" {
 		repoFullName = a.syncer.RepoFullName()
@@ -87,7 +85,6 @@ func (a *App) initSync(cx *core.Scope) {
 		schedule:       a.syncSched,
 		initialEncOn:   encOn,
 		initialRepo:    repoFullName,
-		initialPrivate: repoPrivate,
 		onSynced:       func() { a.refresh(false) },
 		onOpenSettings: a.OpenSettings,
 		notify:         a.showNotification,
@@ -198,12 +195,6 @@ func footerSyncButtonView(cx *core.Scope, st *syncController, onSync, fallbackSy
 							return core.Style{
 								Color:   core.ColorTextMuted,
 								Opacity: core.Alpha(0.45),
-							}
-						}
-						if isSyncing() {
-							return core.Style{
-								Background: core.ColorAccent.Faded(0.16),
-								Color:      core.ColorAccent,
 							}
 						}
 						return core.Style{
@@ -339,42 +330,12 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 			ui.FormRow{
 				TitleFunc: func() string { return locales.SyncRepoLabel(cx) },
 				TestID:    "settings-sync-repo",
-				Control: core.View{
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceXS},
-					Children: []core.Node{
-						ui.Link{
-							TestID:    "settings-sync-repo-link",
-							TextFunc:  st.repo.Get,
-							LabelFunc: st.repo.Get,
-							OnPress: func(core.PressEvent) {
-								st.openRepoPage(st.repo.Get())
-							},
-						},
-						core.Show{
-							When: st.repoPrivate.Get,
-							Then: func(cx *core.Scope) core.Node {
-								return ui.Badge{
-									TestID:   "settings-sync-repo-visibility",
-									TextFunc: func() string { return locales.SyncRepoPrivateChip(cx) },
-									Variant:  ui.BadgeNeutral,
-									Style: core.Style{
-										Background:  ui.ColorInset.Faded(0.68),
-										BorderWidth: 0,
-									},
-								}
-							},
-							Else: func(cx *core.Scope) core.Node {
-								return ui.Badge{
-									TestID:   "settings-sync-repo-visibility",
-									TextFunc: func() string { return locales.SyncRepoPublicChip(cx) },
-									Variant:  ui.BadgeWarn,
-									Style: core.Style{
-										Background:  core.ColorWarning.Faded(0.14),
-										BorderWidth: 0,
-									},
-								}
-							},
-						},
+				Control: ui.Link{
+					TestID:    "settings-sync-repo-link",
+					TextFunc:  st.repo.Get,
+					LabelFunc: st.repo.Get,
+					OnPress: func(core.PressEvent) {
+						st.openRepoPage(st.repo.Get())
 					},
 				},
 			},

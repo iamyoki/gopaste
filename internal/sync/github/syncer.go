@@ -447,15 +447,17 @@ func (s *Syncer) fetchUser(ctx context.Context, tok string) (string, error) {
 }
 
 // ValidateAuthorization verifies that token grants Contents write access to
-// exactly one repository (the user-selected Sync Repository) and returns its
-// metadata. GitHub's /user/repos lists every repository the user can see, so
-// each candidate that allows pushing is dry-run probed via POST /git/blobs
-// with an empty JSON body ({}): GitHub enforces Contents: write (403) and repo
-// visibility (404) before payload validation, so writable repositories return
-// 422 (missing required content) without creating any Git objects. An empty
-// repository may return 409 on the probe (or 422 followed by a read-only
-// GET /contents emptiness check); once selected as the single repository, its
-// first commit is bootstrapped through the Contents API.
+// exactly one private repository (the user-selected Sync Repository) and
+// returns its metadata. GitHub filters /user/repos?visibility=private down to
+// only the private repositories granted to the fine-grained token, so public
+// repositories are never listed or probed. Each candidate that allows pushing
+// is dry-run probed via POST /git/blobs with an empty JSON body ({}): GitHub
+// enforces Contents: write (403) and repo visibility (404) before payload
+// validation, so writable repositories return 422 (missing required content)
+// without creating any Git objects. An empty repository may return 409 on the
+// probe (or 422 followed by a read-only GET /contents emptiness check); once
+// selected as the single repository, its first commit is bootstrapped through
+// the Contents API.
 func (s *Syncer) ValidateAuthorization(ctx context.Context, token string) (RepoInfo, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
@@ -578,7 +580,7 @@ func (s *Syncer) listVisibleRepos(ctx context.Context, token string) ([]RepoInfo
 	}
 	var all []RepoInfo
 	for page := 1; page <= maxVisibleRepoPages; page++ {
-		path := fmt.Sprintf("/user/repos?per_page=%d&affiliation=owner,collaborator,organization_member&page=%d", visibleRepoPageSize, page)
+		path := fmt.Sprintf("/user/repos?visibility=private&per_page=%d&affiliation=owner,collaborator,organization_member&page=%d", visibleRepoPageSize, page)
 		status, raw, err := s.apiRequest(ctx, http.MethodGet, path, token, nil)
 		if err != nil {
 			return nil, fmt.Errorf("github sync: list visible repos: %w", err)
@@ -591,9 +593,10 @@ func (s *Syncer) listVisibleRepos(ctx context.Context, token string) ([]RepoInfo
 			return nil, fmt.Errorf("github sync: parse visible repos: %w", err)
 		}
 		for _, r := range repos {
-			// Skip repos where the user lacks push role entirely; when permissions
-			// is omitted we still probe so we never miss a valid repository.
-			if r.Permissions != nil && !r.Permissions.Push {
+			// Only private repositories are eligible for sync; also skip repos
+			// where the user lacks push role entirely (when permissions is omitted
+			// we still probe so we never miss a valid repository).
+			if !r.Private || (r.Permissions != nil && !r.Permissions.Push) {
 				continue
 			}
 			all = append(all, r.RepoInfo)

@@ -33,7 +33,7 @@ GoPaste is a minimalist, local-first desktop clipboard manager for macOS and Win
 
 - **Multimodal capture & retention**: captures `Text`, `Link`, `Color` (swatch preview and format conversion copy), `Image`, `Video`, `Audio`, and `File` **Clip Kinds**; rolling retention defaults to `200` Clips / `30 days` (configurable or unlimited in Settings; **Pinned Clips** are exempt).
 - **Core surfaces**:
-  - **Main Panel**: sidebar/detail layout with OS-extracted source app icons, fuzzy search, kind filters, scroll-edge fade, IME-friendly focus handling, 8-direction resize with persisted geometry, and one-click `Restore window`.
+  - **Main Panel**: sidebar/detail layout with OS-extracted source app icons, fuzzy search, kind filters, scroll-edge fade, IME-friendly focus handling, 8-direction resize with session-scoped geometry (resets on restart), and one-click `Restore window`.
   - **Preview Panel**: image zoom, file drag-out, save copy, audio playback, system Quick Look, collapsible **OCR Text**, and opt-in cross-line **Live Text** selection.
   - **Sync Snapshot** (optional): GitHub **Sync Repository** snapshot sync with a `10 MiB` manual source-file upload limit and optional passphrase encryption.
 - **Technical constraints**:

@@ -88,7 +88,7 @@ syncSectionTitle: GitHub 同步
 syncSectionFooter: ""
 syncStatusLabel: 状态
 syncStatusSyncing: 正在同步…
-syncRepoLabel: 仓库
+syncRepoLabel: 私有仓库
 syncConnectButton: 连接 GitHub
 syncDisableTitle: 关闭同步
 syncDisableButton: 关闭
@@ -182,7 +182,7 @@ notificationSyncConnectedBody: 剪贴板已开始同步到 {repo}。
 notificationSyncFailedTitle: GitHub 连接失败
 notificationSyncFailedBody: 无法连接到 GitHub，请检查网络后重试。
 notificationSyncFailedMultiRepo: 这个授权可以访问多个仓库，请重新创建一个仅限单个仓库的授权后重试。
-notificationSyncFailedNoRepo: 这个授权无法读写任何仓库，请确认创建时已选择仓库并允许读写权限。
+notificationSyncFailedNoRepo: 这个授权无法读写任何私有仓库，请确认创建时已选择私有仓库并允许读写权限。
 notificationSyncFailedInvalidAuth: 授权无效或已过期，请重新创建授权后重试。
 notificationSyncFailedAccess: 无法访问该仓库，请确认授权时已选中它并允许读写。
 notificationSyncAuthExpiredTitle: GitHub 授权已失效
@@ -192,10 +192,8 @@ syncDisconnectedDetail: 连接 GitHub 后可在多台设备间同步
 syncStepCreateRepo: 创建仓库
 syncStepAuthorizeRepo: 授权仓库
 syncStepPasteAuth: 粘贴令牌
-syncAuthorizeGuideDetail: 在打开的页面中选择「Only select repositories」，勾选要同步的仓库，权限保持 Contents 为 Read and write，生成并复制令牌。请勿选择 All repositories。
+syncAuthorizeGuideDetail: 在打开的页面中选择「Only select repositories」，勾选要同步的私有仓库，权限保持 Contents 为 Read and write，生成并复制令牌。请勿选择 All repositories。
 syncCreateRepoButton: 在 GitHub 创建私有仓库
 syncAuthorizeButton: 在 GitHub 选择仓库并授权
 syncTokenPlaceholder: 粘贴令牌
 syncConnecting: 正在连接…
-syncRepoPrivateChip: 私有
-syncRepoPublicChip: 公开

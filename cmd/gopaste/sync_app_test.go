@@ -147,7 +147,8 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		extras := append([]string(nil), g.extraUserRepos...)
 		g.mu.Unlock()
 		repos := []map[string]any{}
-		if exists {
+		onlyPrivate := r.URL.Query().Get("visibility") == "private"
+		if exists && (!onlyPrivate || private) {
 			repos = append(repos, map[string]any{
 				"name":           repo,
 				"full_name":      g.user + "/" + repo,
@@ -429,8 +430,11 @@ func TestSyncPATConnectSuccessDisconnectAndExpandedUI(t *testing.T) {
 	if !win.Exists("id:settings-sync-repo-link") || !win.Exists("text:alice/gopaste-sync") {
 		t.Fatal("expected repo link showing alice/gopaste-sync")
 	}
-	if !win.Exists("id:settings-sync-repo-visibility") || !win.Exists("text:Private") {
-		t.Fatal("expected private visibility chip next to repo link")
+	if !win.Exists("text:Private repository") {
+		t.Fatal("expected Private repository row title")
+	}
+	if win.Exists("id:settings-sync-repo-visibility") {
+		t.Fatal("expected visibility chip removed")
 	}
 	if !win.Exists("id:settings-sync-encryption") {
 		t.Fatal("expected encryption row after connection")
@@ -516,7 +520,7 @@ func TestSyncConnectValidationFailureAndCancel(t *testing.T) {
 		}
 	})
 
-	t.Run("public repository allowed and chip shows Public", func(t *testing.T) {
+	t.Run("public-only repository is rejected", func(t *testing.T) {
 		gh := newTestGitHubServer(t, "alice", "gopaste-sync")
 		gh.repoPrivate = false
 		dataDir := t.TempDir()
@@ -527,10 +531,18 @@ func TestSyncConnectValidationFailureAndCancel(t *testing.T) {
 		replaceField(win, "id:settings-sync-auth", "github_pat_public_repo")
 		win.Press("id:settings-sync-submit")
 		waitForCondition(t, app, 3*time.Second, func() bool {
-			return win.Exists("id:settings-sync-disconnect")
-		}, "public repo connection")
-		if !win.Exists("id:settings-sync-repo-visibility") || !win.Exists("text:Public") {
-			t.Fatal("expected Public visibility chip")
+			for _, n := range app.Notifications {
+				if strings.Contains(n.Body, "private repository") {
+					return true
+				}
+			}
+			return false
+		}, "public-only repo rejection notification")
+		if win.Exists("id:settings-sync-disconnect") {
+			t.Fatal("expected public-only authorization to be rejected")
+		}
+		if _, ok := secretValue(app, github.SecretTokenKey); ok {
+			t.Fatal("expected rejected authorization not stored in Secrets")
 		}
 	})
 

@@ -12,7 +12,7 @@
   <a href="https://github.com/iamyoki/gopaste/releases/latest"><img src="https://img.shields.io/github/v/release/iamyoki/gopaste?color=2da44e" alt="Latest release" /></a>
   <img src="https://img.shields.io/badge/Go-1.27.5-00ADD8?logo=go&logoColor=white" alt="Go 1.27.5" />
   <a href="https://github.com/iamyoki/gopaste/releases/latest"><img src="https://img.shields.io/badge/macOS-arm64%20%7C%20x64-6e7681?logo=apple&logoColor=white" alt="macOS arm64 | x64" /></a>
-  <a href="https://github.com/iamyoki/gopaste/releases/latest"><img src="https://img.shields.io/badge/Windows-x64-0078D4" alt="Windows x64" /></a>
+  <a href="https://github.com/iamyoki/gopaste/releases/latest"><img src="https://img.shields.io/badge/Windows-x64%20%7C%20arm64-0078D4" alt="Windows x64 | arm64" /></a>
 </p>
 
 <p align="center">
@@ -22,11 +22,11 @@
 ## Features
 
 - **Multimodal capture** — Records `Text`, `Link`, `Color` (with swatch preview and format conversion copy), `Image`, `Video`, `Audio`, and `File` Clips into local `bbolt` storage while skipping sensitive clipboard items.
-- **Floating Main Panel** — Sidebar/detail layout with OS-extracted source app icons, fuzzy search, kind filters, scroll-edge fade, IME-friendly focus handling, 8-direction resize with persisted window geometry, and one-click `Restore window`.
+- **Floating Main Panel** — Sidebar/detail layout with OS-extracted source app icons, fuzzy search, kind filters, scroll-edge fade, IME-friendly focus handling, 8-direction resize with session-scoped window geometry (resets on restart), and one-click `Restore window`.
 - **Apply** — Applies the selected Clip to paste: writes it back to the System Clipboard and pastes it directly into the previously active app, falling back to copy-only when needed (with optional elevated-app notices on Windows).
 - **Built-in Preview Panel** — Press `Space` (or click media) to zoom images, drag files out, save copies, play audio, open system Quick Look, and inspect collapsible OCR results.
 - **Offline OCR & Live Text** — Asynchronous native OCR (Apple Vision on macOS, Windows OCR on Windows) extracts searchable text from images and powers opt-in cross-line Live Text selection in the Preview Panel.
-- **Optional GitHub Sync** — Syncs a **Sync Snapshot** to one user-selected GitHub repository authorized with a fine-grained GitHub Authorization limited to that repository, with optional passphrase encryption and a `10 MiB` manual source-file upload limit.
+- **Optional GitHub Sync** — Syncs a **Sync Snapshot** to one user-selected private GitHub repository authorized with a fine-grained GitHub Authorization limited to that repository, with optional passphrase encryption and a `10 MiB` manual source-file upload limit.
 - **Local retention & localization** — Rolling history limit defaults to `200` Clips / `30 days` (configurable or unlimited in Settings; pinned Clips are exempt), with English and Simplified Chinese (`en`, `zh-Hans`) catalogs.
 
 ## Install
@@ -38,6 +38,7 @@ Download the latest build from [GitHub Releases](https://github.com/iamyoki/gopa
 | macOS (Apple Silicon) | `gopaste-<version>-macos-arm64.dmg` (plus `.sha256` and `install.sh`) |
 | macOS (Intel) | `gopaste-<version>-macos-x64.dmg` (plus `.sha256`) |
 | Windows (x64) | `gopaste-<version>-windows-x64-setup.exe` or portable `gopaste-<version>-windows-x64.exe` (plus `.sha256` and `install.ps1`) |
+| Windows (ARM64) | `gopaste-<version>-windows-arm64-setup.exe` or portable `gopaste-<version>-windows-arm64.exe` (plus `.sha256`) |
 
 > [!NOTE]
 > GoPaste starts hidden in the menu bar / system tray (with the Dock icon hidden on macOS). On Windows, left-clicking the tray icon opens the **Main Panel** at the bottom-right corner and toggles hide on repeat clicks.
@@ -57,7 +58,7 @@ Download the latest build from [GitHub Releases](https://github.com/iamyoki/gopa
 
 ## GitHub Sync Configuration
 
-GitHub Sync asks you to choose one repository and authorize GoPaste with a fine-grained GitHub Authorization limited to that repository (`Contents: Read and write`). The connect flow links directly to GitHub's new-repository page and a prefilled authorization page, then validates that the authorization grants access to exactly one repository. Public and private repositories are both supported and labeled in Settings.
+GitHub Sync asks you to choose one private repository and authorize GoPaste with a fine-grained GitHub Authorization limited to that repository (`Contents: Read and write`). The connect flow links directly to GitHub's new-repository page and a prefilled authorization page, then validates that the authorization grants access to exactly one private repository.
 
 > [!TIP]
 > Sync is completely optional and stays hidden from the **Main Panel** footer and metadata rows while disconnected. Important events such as Apply failures and connection results are delivered as system notifications.

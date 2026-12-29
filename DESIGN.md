@@ -177,7 +177,7 @@ Every text node maps directly to the six aliases in `internal/ui/tokens.go` (4 d
 - **Heading** (`typeHeading` — `20px`, weight `600`, line-height `26px`): Settings window title (`ui.TypeHeading`).
 - **Title** (`typeTitle` — `15px`, weight `600`, line-height `20px`): Group or dialog headings (`ui.TypeTitle`).
 - **Body** (`typeBody` — `13px`, weight `400`, line-height `18px`): Search input, Clip row previews (max 2 lines), detail body copy, Link text, and OCR body (`ui.TypeBody`).
-- **Label** (`typeLabel` — `13px`, weight `500`, line-height `18px`): Header titles, fallback app label, footer shortcut action buttons (`Copy`, `Auto-Paste`), and Settings hotkey recorder (`ui.TypeLabel`).
+- **Label** (`typeLabel` — `13px`, weight `500`, line-height `18px`): Header titles, fallback app label, footer shortcut action buttons (`Copy`, `Apply`), and Settings hotkey recorder (`ui.TypeLabel`).
 - **Caption** (`typeCaption` — `12px`, weight `400`, line-height `16px`): Metadata keys/values, clip counts, relative timestamps, OCR status/empty notes, OCR preview row text, zoom percentage, banners, Settings footer version, and inline validation errors (`ui.TypeCaption`). Uses `weight 600` exclusively for the OCR card header label.
 - **Code** (`typeCode` — `12px`, weight `400`, line-height `18px`, monospace): Color conversion values (`HEX`/`RGB`/`HSL`), media filenames, and technical strings (`ui.TypeCode`).
 
@@ -224,7 +224,7 @@ Borders are strictly `1px` solid (`Border Edge` on outer controls, `Hairline Mis
 
 ## Components
 
-### Primary Shortcut Action Button (`Auto-Paste`)
+### Primary Shortcut Action Button (`Apply`)
 Compact solid-accent trigger combining localized label and subtle keycap glyph (`↵`).
 - Shape: `28px` height, `0 12px` padding, `8px` continuous radius, `1px` accent border.
 - Typography: `typeLabel` (`13px` / `500` / `18px`).
@@ -288,7 +288,7 @@ Interactive key-capture pill matching input well styling.
 - **Do** use semantic `core.Color*` / `ui.Color*` tokens (`core.ColorBackground`, `core.ColorSurface`, `ui.ColorInset`, `ui.ColorField`, `core.ColorText`, `core.ColorTextMuted`, `ui.ColorLine`, `ui.ColorFieldBorder`, `core.ColorAccent`, `core.ColorSuccess`, `core.ColorWarning`, `ui.ColorDown`) so light and dark modes stay synchronized automatically.
 - **Do** apply `core.BorderCurveContinuous` with the three established radii (`4px`, `8px`, `12px`) and `1px` borders.
 - **Do** express depth inside panels with `Recessed Well` (`#f1f1f1` / `#282828`) and `1px` `Hairline Mist` dividers rather than card shadows.
-- **Do** reserve `Electric Utility Blue` (`#007aff` / `#0a84ff`) for interactive intent (`Auto-Paste`, links, active focus border, OCR icon) and keep category toolbar icons neutral monochrome.
+- **Do** reserve `Electric Utility Blue` (`#007aff` / `#0a84ff`) for interactive intent (`Apply`, links, active focus border, OCR icon) and keep category toolbar icons neutral monochrome.
 - **Do** keep `>= 8pt` (`spaceSM`) right-edge scrollbar clearance in `clip-list-content` and `>= 10pt` (`spaceMD = 12pt`) in `detail-scroll-content` so overlay scrollbars remain draggable on Windows.
 
 ### Don't:

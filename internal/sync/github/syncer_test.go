@@ -455,12 +455,16 @@ func TestSyncerValidateAuthorizationWriteProbe(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/user/repos":
+			if got := r.URL.Query().Get("visibility"); got != "private" {
+				t.Errorf("expected visibility=private query param, got %q", got)
+			}
 			_ = json.NewEncoder(w).Encode([]map[string]any{
 				{"name": "a", "full_name": "alice/a", "private": true, "permissions": map[string]any{"push": false}},
+				{"name": "pub", "full_name": "alice/pub", "private": false, "permissions": map[string]any{"push": true}},
 				{"name": "b", "full_name": "alice/b", "private": true, "permissions": map[string]any{"push": true}},
 				{"name": "c", "full_name": "alice/c", "private": true},
 			})
-		case r.Method == http.MethodPost && r.URL.Path == "/repos/alice/a/git/blobs":
+		case r.Method == http.MethodPost && (r.URL.Path == "/repos/alice/a/git/blobs" || r.URL.Path == "/repos/alice/pub/git/blobs"):
 			probedReadOnly = true
 			w.WriteHeader(http.StatusForbidden)
 		case r.Method == http.MethodPost && r.URL.Path == "/repos/alice/b/git/blobs":

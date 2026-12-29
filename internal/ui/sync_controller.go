@@ -97,7 +97,6 @@ type syncControllerOptions struct {
 	schedule       syncSchedule
 	initialEncOn   bool
 	initialRepo    string
-	initialPrivate bool
 	savePrefs      func(mutate func(*clip.Settings)) error
 	onSynced       func()
 	onOpenSettings func()
@@ -122,7 +121,6 @@ type syncController struct {
 	hasSynced              *core.Signal[bool]
 	lastSyncedAt           *core.Signal[time.Time]
 	repo                   *core.Signal[string]
-	repoPrivate            *core.Signal[bool]
 	connectOpen            *core.Signal[bool]
 	connecting             *core.Signal[bool]
 	authDraft              *core.Signal[string]
@@ -179,7 +177,6 @@ func newSyncController(opts syncControllerOptions) *syncController {
 		hasSynced:              core.NewSignal(cx, false),
 		lastSyncedAt:           core.NewSignal(cx, time.Time{}),
 		repo:                   core.NewSignal(cx, ""),
-		repoPrivate:            core.NewSignal(cx, opts.initialPrivate),
 		connectOpen:            core.NewSignal(cx, false),
 		connecting:             core.NewSignal(cx, false),
 		authDraft:              core.NewSignal(cx, ""),
@@ -651,7 +648,6 @@ func (c *syncController) connect() {
 			c.authDraft.Set("")
 			c.connected.Set(true)
 			c.repo.Set(repoInfo.FullName)
-			c.repoPrivate.Set(repoInfo.Private)
 			c.errorMsg.Set("")
 			c.statusMsg.Set("")
 			if c.notify != nil {
@@ -696,7 +692,6 @@ func (c *syncController) resetConnectionState() {
 	c.lastSyncedAt.Set(time.Time{})
 	c.reenteringPassphrase = false
 	c.repo.Set("")
-	c.repoPrivate.Set(true)
 	c.connectOpen.Set(false)
 	c.connecting.Set(false)
 	c.authDraft.Set("")

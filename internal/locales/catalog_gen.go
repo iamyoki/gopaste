@@ -288,8 +288,6 @@ const (
 	textSyncAuthorizeButton
 	textSyncTokenPlaceholder
 	textSyncConnecting
-	textSyncRepoPrivateChip
-	textSyncRepoPublicChip
 	numTexts
 )
 
@@ -479,8 +477,6 @@ var keyOfText = [numTexts]string{
 	"syncAuthorizeButton",
 	"syncTokenPlaceholder",
 	"syncConnecting",
-	"syncRepoPrivateChip",
-	"syncRepoPublicChip",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -568,7 +564,7 @@ GitHub Sync
 
 Status
 Syncing…
-Repository
+Private repository
 Connect GitHub
 Turn off sync
 Turn Off
@@ -653,7 +649,7 @@ GitHub connected
 GitHub connection failed
 Couldn't connect to GitHub. Check your network and try again.
 That authorization can access multiple repositories. Create a new authorization limited to one repository and try again.
-That authorization can't read or write any repository. Check that a repository was selected and granted Read and write access.
+That authorization can't read or write any private repository. Check that a private repository was selected and granted Read and write access.
 The authorization is invalid or expired. Create a new one and try again.
 Couldn't access that repository. Make sure it was selected and allowed read/write access.
 GitHub authorization expired
@@ -663,13 +659,11 @@ Connect GitHub to sync across devices
 Create repository
 Authorize repository
 Paste token
-On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the token. Do not choose All repositories.
+On the GitHub page, choose “Only select repositories”, select the private repository to sync, keep Contents at Read and write, then generate and copy the token. Do not choose All repositories.
 Create private repository on GitHub
 Choose repository & authorize
 Paste token
 Connecting…
-Private
-Public
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -757,7 +751,7 @@ GitHub 同步
 
 状态
 正在同步…
-仓库
+私有仓库
 连接 GitHub
 关闭同步
 关闭
@@ -842,7 +836,7 @@ GitHub 已连接
 GitHub 连接失败
 无法连接到 GitHub，请检查网络后重试。
 这个授权可以访问多个仓库，请重新创建一个仅限单个仓库的授权后重试。
-这个授权无法读写任何仓库，请确认创建时已选择仓库并允许读写权限。
+这个授权无法读写任何私有仓库，请确认创建时已选择私有仓库并允许读写权限。
 授权无效或已过期，请重新创建授权后重试。
 无法访问该仓库，请确认授权时已选中它并允许读写。
 GitHub 授权已失效
@@ -852,13 +846,11 @@ GitHub 授权已失效
 创建仓库
 授权仓库
 粘贴令牌
-在打开的页面中选择「Only select repositories」，勾选要同步的仓库，权限保持 Contents 为 Read and write，生成并复制令牌。请勿选择 All repositories。
+在打开的页面中选择「Only select repositories」，勾选要同步的私有仓库，权限保持 Contents 为 Read and write，生成并复制令牌。请勿选择 All repositories。
 在 GitHub 创建私有仓库
 在 GitHub 选择仓库并授权
 粘贴令牌
 正在连接…
-私有
-公开
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -1984,7 +1976,7 @@ func SyncStatusSyncing(cx *core.Scope) string { return textFor(cx, textSyncStatu
 // SyncStatusSyncing is the package's SyncStatusSyncing in the language of msgs.
 func (msgs Messages) SyncStatusSyncing() string { return msgs.text(textSyncStatusSyncing) }
 
-// SyncRepoLabel says "Repository"
+// SyncRepoLabel says "Private repository"
 // in the language the app shows under cx.
 func SyncRepoLabel(cx *core.Scope) string { return textFor(cx, textSyncRepoLabel) }
 
@@ -3043,7 +3035,7 @@ func (msgs Messages) NotificationSyncFailedMultiRepo() string {
 	return msgs.text(textNotificationSyncFailedMultiRepo)
 }
 
-// NotificationSyncFailedNoRepo says "That authorization can't read or write any repository. Check that a repository was selected and granted Read and write access."
+// NotificationSyncFailedNoRepo says "That authorization can't read or write any private repository. Check that a private repository was selected and granted Read and write access."
 // in the language the app shows under cx.
 func NotificationSyncFailedNoRepo(cx *core.Scope) string {
 	return textFor(cx, textNotificationSyncFailedNoRepo)
@@ -3133,7 +3125,7 @@ func SyncStepPasteAuth(cx *core.Scope) string { return textFor(cx, textSyncStepP
 // SyncStepPasteAuth is the package's SyncStepPasteAuth in the language of msgs.
 func (msgs Messages) SyncStepPasteAuth() string { return msgs.text(textSyncStepPasteAuth) }
 
-// SyncAuthorizeGuideDetail says "On the GitHub page, choose “Only select repositories”, select the repository to sync, keep Contents at Read and write, then generate and copy the token. Do not choose All repositories."
+// SyncAuthorizeGuideDetail says "On the GitHub page, choose “Only select repositories”, select the private repository to sync, keep Contents at Read and write, then generate and copy the token. Do not choose All repositories."
 // in the language the app shows under cx.
 func SyncAuthorizeGuideDetail(cx *core.Scope) string {
 	return textFor(cx, textSyncAuthorizeGuideDetail)
@@ -3171,17 +3163,3 @@ func SyncConnecting(cx *core.Scope) string { return textFor(cx, textSyncConnecti
 
 // SyncConnecting is the package's SyncConnecting in the language of msgs.
 func (msgs Messages) SyncConnecting() string { return msgs.text(textSyncConnecting) }
-
-// SyncRepoPrivateChip says "Private"
-// in the language the app shows under cx.
-func SyncRepoPrivateChip(cx *core.Scope) string { return textFor(cx, textSyncRepoPrivateChip) }
-
-// SyncRepoPrivateChip is the package's SyncRepoPrivateChip in the language of msgs.
-func (msgs Messages) SyncRepoPrivateChip() string { return msgs.text(textSyncRepoPrivateChip) }
-
-// SyncRepoPublicChip says "Public"
-// in the language the app shows under cx.
-func SyncRepoPublicChip(cx *core.Scope) string { return textFor(cx, textSyncRepoPublicChip) }
-
-// SyncRepoPublicChip is the package's SyncRepoPublicChip in the language of msgs.
-func (msgs Messages) SyncRepoPublicChip() string { return msgs.text(textSyncRepoPublicChip) }
