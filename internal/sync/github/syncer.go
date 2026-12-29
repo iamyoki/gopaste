@@ -158,20 +158,20 @@ type Snapshot struct {
 
 // SnapshotClip is the portable, machine-independent representation of a Clip.
 type SnapshotClip struct {
-	ID        string    `json:"id"`
-	Kind      clip.Kind `json:"kind"`
-	Hash      string    `json:"hash"`
-	Text      string    `json:"text,omitempty"`
-	URL       string    `json:"url,omitempty"`
-	FileName  string    `json:"file_name,omitempty"`
-	FileSize  int64     `json:"file_size,omitempty"`
+	ID        string          `json:"id"`
+	Kind      clip.Kind       `json:"kind"`
+	Hash      string          `json:"hash"`
+	Text      string          `json:"text,omitempty"`
+	URL       string          `json:"url,omitempty"`
+	FileName  string          `json:"file_name,omitempty"`
+	FileSize  int64           `json:"file_size,omitempty"`
 	OCRText   string          `json:"ocr_text,omitempty"`
 	OCRBlocks []clip.OCRBlock `json:"ocr_blocks,omitempty"`
 	Pinned    bool            `json:"pinned,omitempty"`
-	MediaFile string    `json:"media_file,omitempty"`
-	MediaSize int64     `json:"media_size,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	MediaFile string          `json:"media_file,omitempty"`
+	MediaSize int64           `json:"media_size,omitempty"`
+	CreatedAt time.Time       `json:"created_at"`
+	UpdatedAt time.Time       `json:"updated_at"`
 }
 
 // Syncer implements clip.Syncer backed by a private GitHub repository.
@@ -181,10 +181,10 @@ type Syncer struct {
 	cfg     Config
 	client  *http.Client
 
-	mu              sync.RWMutex
-	encrypt         bool
-	owner           string
-	repo            string
+	mu               sync.RWMutex
+	encrypt          bool
+	owner            string
+	repo             string
 	lastPullHeadSHA  string
 	lastPullEnc      bool
 	lastPullPassHash [32]byte

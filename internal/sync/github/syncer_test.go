@@ -97,22 +97,22 @@ func (m *memMedia) FindMedia(hash string) (string, bool) {
 
 // fakeGitHub implements the subset of GitHub REST / Git Data API used by Syncer.
 type fakeGitHub struct {
-	mu            sync.Mutex
-	server        *httptest.Server
-	owner         string
-	repoName      string
-	repoExists    bool
-	repoPrivate   bool
-	createdRepo   bool
-	createdPriv   bool
-	createdAuto   bool
-	blobs         map[string][]byte
-	trees         map[string][]fakeTreeEntry
-	commits       map[string]fakeCommit
-	refs          map[string]string
-	lastTreeReq   fakeTreeRequest
-	lastCommitReq fakeCommit
-	lastRefPatch  fakeRefPatch
+	mu              sync.Mutex
+	server          *httptest.Server
+	owner           string
+	repoName        string
+	repoExists      bool
+	repoPrivate     bool
+	createdRepo     bool
+	createdPriv     bool
+	createdAuto     bool
+	blobs           map[string][]byte
+	trees           map[string][]fakeTreeEntry
+	commits         map[string]fakeCommit
+	refs            map[string]string
+	lastTreeReq     fakeTreeRequest
+	lastCommitReq   fakeCommit
+	lastRefPatch    fakeRefPatch
 	uploads         map[string][]byte
 	uploadCalls     int
 	blobCreateCalls int
@@ -945,13 +945,13 @@ func TestSyncerRateLimitErrorParsing(t *testing.T) {
 	httpDate := time.Now().Add(20 * time.Second).UTC().Format(http.TimeFormat)
 
 	cases := []struct {
-		name      string
-		status    int
-		headers   map[string]string
-		body      string
-		wantRL    bool
-		minRetry  time.Duration
-		maxRetry  time.Duration
+		name     string
+		status   int
+		headers  map[string]string
+		body     string
+		wantRL   bool
+		minRetry time.Duration
+		maxRetry time.Duration
 	}{
 		{
 			name:     "429 Retry-After seconds",
@@ -998,10 +998,10 @@ func TestSyncerRateLimitErrorParsing(t *testing.T) {
 			maxRetry: 60 * time.Second,
 		},
 		{
-			name:    "403 permission denied is NOT RateLimitError",
-			status:  http.StatusForbidden,
-			body:    `{"message":"Resource not accessible by integration"}`,
-			wantRL:  false,
+			name:   "403 permission denied is NOT RateLimitError",
+			status: http.StatusForbidden,
+			body:   `{"message":"Resource not accessible by integration"}`,
+			wantRL: false,
 		},
 	}
 

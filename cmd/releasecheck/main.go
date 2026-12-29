@@ -17,13 +17,13 @@ var (
 )
 
 type options struct {
-	tag          string
-	nsgoPath     string
+	tag           string
+	nsgoPath      string
 	changelogPath string
-	notesOut     string
-	prevTag      string
-	repo         string
-	githubOutput string
+	notesOut      string
+	prevTag       string
+	repo          string
+	githubOutput  string
 }
 
 type result struct {

@@ -53,7 +53,7 @@ type indexedFieldSource struct {
 	field   func(Clip) string
 }
 
-func (s indexedFieldSource) Len() int           { return len(s.indices) }
+func (s indexedFieldSource) Len() int            { return len(s.indices) }
 func (s indexedFieldSource) String(i int) string { return s.field(s.clips[s.indices[i]]) }
 
 const minFuzzyKindTokenLen = 3

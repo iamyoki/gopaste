@@ -44,6 +44,9 @@ jobs:
       - name: Check targets and catalogs
         run: go tool nsgo check -target macos,windows
 
+      - name: Check formatting and go.mod tidiness
+        run: go run ./cmd/repocheck
+
   test:
     name: Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

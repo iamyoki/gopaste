@@ -13,11 +13,11 @@ import (
 )
 
 var (
-	backdropUser32          = syscall.NewLazyDLL("user32.dll")
-	backdropGetWindowRect   = backdropUser32.NewProc("GetWindowRect")
-	backdropSetWindowPos    = backdropUser32.NewProc("SetWindowPos")
-	backdropIsIconic        = backdropUser32.NewProc("IsIconic")
-	backdropIsWindowVisible = backdropUser32.NewProc("IsWindowVisible")
+	backdropUser32                = syscall.NewLazyDLL("user32.dll")
+	backdropGetWindowRect         = backdropUser32.NewProc("GetWindowRect")
+	backdropSetWindowPos          = backdropUser32.NewProc("SetWindowPos")
+	backdropIsIconic              = backdropUser32.NewProc("IsIconic")
+	backdropIsWindowVisible       = backdropUser32.NewProc("IsWindowVisible")
 	backdropPostMessageW          = backdropUser32.NewProc("PostMessageW")
 	backdropRegisterWindowMessage = backdropUser32.NewProc("RegisterWindowMessageW")
 	wmAppRefreshAcrylic           = registerBackdropMessage()
@@ -40,16 +40,16 @@ type winWindowPos struct {
 }
 
 const (
-	gwlStyle            = ^uintptr(15) // GWL_STYLE (-16)
-	wsPopup             = 0x80000000
-	wmNcCalcSize        = 0x0083
+	gwlStyle           = ^uintptr(15) // GWL_STYLE (-16)
+	wsPopup            = 0x80000000
+	wmNcCalcSize       = 0x0083
 	wmWindowPosChanged = 0x0047
 	swpNoSize          = 0x0001
-	swpNoMove           = 0x0002
-	swpNoZOrder         = 0x0004
-	swpNoActivate       = 0x0010
-	swpFrameChanged     = 0x0020
-	swpShowWindow       = 0x0040
+	swpNoMove          = 0x0002
+	swpNoZOrder        = 0x0004
+	swpNoActivate      = 0x0010
+	swpFrameChanged    = 0x0020
+	swpShowWindow      = 0x0040
 )
 
 func registerBackdropMessage() uintptr {

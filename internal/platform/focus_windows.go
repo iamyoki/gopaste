@@ -39,11 +39,11 @@ var (
 )
 
 const (
-	gaRoot                    = 2
-	eventSystemForeground     = 0x0003
-	winEventOutOfContext      = 0x0000
-	winEventSkipOwnProcess    = 0x0002
-	wmQuitMsg                 = 0x0012
+	gaRoot                 = 2
+	eventSystemForeground  = 0x0003
+	winEventOutOfContext   = 0x0000
+	winEventSkipOwnProcess = 0x0002
+	wmQuitMsg              = 0x0012
 )
 
 type guiThreadRect struct {

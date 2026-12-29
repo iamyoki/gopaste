@@ -14,12 +14,12 @@ import (
 )
 
 const (
-	kvkANSIV                 uint16 = 0x09
-	kCGEventFlagMaskCommand  uint64 = 1 << 20
-	kCGHIDEventTap           uint32 = 0
-	applicationServicesPath         = "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
-	coreGraphicsFramework           = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
-	coreFoundationFramework         = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+	kvkANSIV                uint16 = 0x09
+	kCGEventFlagMaskCommand uint64 = 1 << 20
+	kCGHIDEventTap          uint32 = 0
+	applicationServicesPath        = "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
+	coreGraphicsFramework          = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+	coreFoundationFramework        = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
 )
 
 var (

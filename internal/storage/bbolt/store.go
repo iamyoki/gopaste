@@ -44,22 +44,22 @@ var (
 )
 
 type clipRecord struct {
-	ID        string    `json:"id"`
-	Kind      clip.Kind `json:"kind"`
-	Hash      string    `json:"hash"`
-	Text      string    `json:"text,omitempty"`
-	URL       string    `json:"url,omitempty"`
-	FilePath  string    `json:"file_path,omitempty"`
-	FileName  string    `json:"file_name,omitempty"`
-	FileSize  int64     `json:"file_size,omitempty"`
-	MediaPath string    `json:"media_path,omitempty"`
+	ID        string          `json:"id"`
+	Kind      clip.Kind       `json:"kind"`
+	Hash      string          `json:"hash"`
+	Text      string          `json:"text,omitempty"`
+	URL       string          `json:"url,omitempty"`
+	FilePath  string          `json:"file_path,omitempty"`
+	FileName  string          `json:"file_name,omitempty"`
+	FileSize  int64           `json:"file_size,omitempty"`
+	MediaPath string          `json:"media_path,omitempty"`
 	Source    string          `json:"source,omitempty"`
 	SourceID  string          `json:"source_id,omitempty"`
 	OCRText   string          `json:"ocr_text,omitempty"`
 	OCRBlocks []clip.OCRBlock `json:"ocr_blocks,omitempty"`
 	Pinned    bool            `json:"pinned,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	CreatedAt time.Time       `json:"created_at"`
+	UpdatedAt time.Time       `json:"updated_at"`
 }
 
 func toRecord(c clip.Clip) clipRecord {

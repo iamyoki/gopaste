@@ -12,43 +12,43 @@ import (
 )
 
 var (
-	previewGetWindowLongPtrW  = backdropUser32.NewProc("GetWindowLongPtrW")
-	previewSetWindowLongPtrW  = backdropUser32.NewProc("SetWindowLongPtrW")
-	previewCallWindowProcW    = backdropUser32.NewProc("CallWindowProcW")
-	previewDefWindowProcW     = backdropUser32.NewProc("DefWindowProcW")
-	previewGetForegroundWin   = backdropUser32.NewProc("GetForegroundWindow")
-	previewSetForegroundWin   = backdropUser32.NewProc("SetForegroundWindow")
-	previewSetCapture         = backdropUser32.NewProc("SetCapture")
-	previewReleaseCapture     = backdropUser32.NewProc("ReleaseCapture")
-	previewGetCursorPos       = backdropUser32.NewProc("GetCursorPos")
-	previewIsZoomed           = backdropUser32.NewProc("IsZoomed")
-	previewShowWindow         = backdropUser32.NewProc("ShowWindow")
-	previewSubclassCallback   = syscall.NewCallback(previewWndProc)
-	previewSubclassesMu       sync.RWMutex
-	previewSubclasses         = make(map[uintptr]*previewSubclassState)
+	previewGetWindowLongPtrW = backdropUser32.NewProc("GetWindowLongPtrW")
+	previewSetWindowLongPtrW = backdropUser32.NewProc("SetWindowLongPtrW")
+	previewCallWindowProcW   = backdropUser32.NewProc("CallWindowProcW")
+	previewDefWindowProcW    = backdropUser32.NewProc("DefWindowProcW")
+	previewGetForegroundWin  = backdropUser32.NewProc("GetForegroundWindow")
+	previewSetForegroundWin  = backdropUser32.NewProc("SetForegroundWindow")
+	previewSetCapture        = backdropUser32.NewProc("SetCapture")
+	previewReleaseCapture    = backdropUser32.NewProc("ReleaseCapture")
+	previewGetCursorPos      = backdropUser32.NewProc("GetCursorPos")
+	previewIsZoomed          = backdropUser32.NewProc("IsZoomed")
+	previewShowWindow        = backdropUser32.NewProc("ShowWindow")
+	previewSubclassCallback  = syscall.NewCallback(previewWndProc)
+	previewSubclassesMu      sync.RWMutex
+	previewSubclasses        = make(map[uintptr]*previewSubclassState)
 )
 
 const (
-	prevGwlpWndProc        = ^uintptr(3)  // GWLP_WNDPROC (-4)
-	prevGwlpHwndParent     = ^uintptr(7)  // GWLP_HWNDPARENT (-8)
-	prevGwlExStyle         = ^uintptr(19) // GWL_EXSTYLE (-20)
-	prevWsExNoActivate     = 0x08000000
-	prevMaNoActivate       = 3
-	prevHtCaption          = 2
-	prevWmMouseActivate    = 0x0021
-	prevWmNcDestroy        = 0x0082
-	prevWmNcLButtonDown    = 0x00A1
-	prevWmNcLButtonUp      = 0x00A2
-	prevWmNcLButtonDblClk  = 0x00A3
-	prevWmMouseMove        = 0x0200
-	prevWmLButtonUp        = 0x0202
-	prevWmCaptureChanged   = 0x0215
-	prevSwpNoSize          = 0x0001
-	prevSwpNoMove          = 0x0002
-	prevSwpNoSendChange    = 0x0400
-	prevHwndTopmost        = ^uintptr(0)
-	prevSwMaximize         = 3
-	prevSwRestore          = 9
+	prevGwlpWndProc       = ^uintptr(3)  // GWLP_WNDPROC (-4)
+	prevGwlpHwndParent    = ^uintptr(7)  // GWLP_HWNDPARENT (-8)
+	prevGwlExStyle        = ^uintptr(19) // GWL_EXSTYLE (-20)
+	prevWsExNoActivate    = 0x08000000
+	prevMaNoActivate      = 3
+	prevHtCaption         = 2
+	prevWmMouseActivate   = 0x0021
+	prevWmNcDestroy       = 0x0082
+	prevWmNcLButtonDown   = 0x00A1
+	prevWmNcLButtonUp     = 0x00A2
+	prevWmNcLButtonDblClk = 0x00A3
+	prevWmMouseMove       = 0x0200
+	prevWmLButtonUp       = 0x0202
+	prevWmCaptureChanged  = 0x0215
+	prevSwpNoSize         = 0x0001
+	prevSwpNoMove         = 0x0002
+	prevSwpNoSendChange   = 0x0400
+	prevHwndTopmost       = ^uintptr(0)
+	prevSwMaximize        = 3
+	prevSwRestore         = 9
 )
 
 type previewCursorPoint struct {
