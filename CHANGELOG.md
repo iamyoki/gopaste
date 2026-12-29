@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed Main Panel blank-area window dragging after NSGo v0.8.0 by opening it with `PanelOptions.Floating: true` (NSGo 0.8 ignores `WindowDrag` on non-floating panels).
 - Fixed sidebar resize lag by moving the Clip list to a virtualized `core.List` with reactive recycled rows, persisted the remembered sidebar width (debounced save; `Settings.SidebarWidth`), showed the footer restore button when the sidebar width differs from default, and made restore reset the sidebar width too.
 - Changed Main Panel opening focus: the selected Clip row keeps the keyboard context instead of auto-focusing search-input, so Space opens the Preview Panel immediately; the first typed key (including the first key of a Chinese IME composition) moves focus into search-input through NSGo `FocusOnTyping`, and Backspace still edits the query from the list context.
+- Added drag-out for Text, Link and Color clips (clip rows plus Link detail and Color detail swatch): NSGo v0.8 `DragFiles` only drags files to external apps, so these clips materialize a cached export file on demand under `CacheDir()/drag-export` (`.txt`; Windows `.url` / macOS `.webloc` for Links), while Image, File, Video and Audio keep dragging their original file paths.
 
 ## [0.4.4] - 2026-12-29
 

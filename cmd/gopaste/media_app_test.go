@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -389,19 +390,47 @@ func TestClipListRowDragFilesAndPreservedInteractions(t *testing.T) {
 		}
 	}
 
-	// Text, Link, and Color rows must NOT attach DragFiles.
+	// Text, Link, and Color rows drag a generated cached file out: NSGo 0.8
+	// drags files to external apps, while desktop.StartDrag only carries
+	// application-defined value types.
+	linkExt := ".url"
+	if runtime.GOOS == "darwin" {
+		linkExt = ".webloc"
+	}
 	for _, tc := range []struct {
 		selector string
 		label    string
+		ext      string
+		contains string
 	}{
-		{"id:clip-row-4", "text"},
-		{"id:clip-row-5", "link"},
-		{"id:clip-row-6", "color"},
+		{"id:clip-row-4", "text", ".txt", "plain draggable test text"},
+		{"id:clip-row-5", "link", linkExt, "https://example.com/item"},
+		{"id:clip-row-6", "color", ".txt", "#ff5500"},
 	} {
-		v := panel.Find(tc.selector)
-		if v.Props.DragFiles != nil || len(v.Props.DragFileList()) != 0 {
-			t.Fatalf("%s row (%s) unexpectedly attached DragFiles: %v", tc.label, tc.selector, v.Props.DragFileList())
+		got := panel.DragFilesOut(tc.selector, core.DragCopied)
+		if len(got) != 1 {
+			t.Fatalf("%s DragFilesOut(%s) = %v, want one generated file", tc.label, tc.selector, got)
 		}
+		if ext := filepath.Ext(got[0]); ext != tc.ext {
+			t.Fatalf("%s generated drag file ext = %q, want %q (path %q)", tc.label, ext, tc.ext, got[0])
+		}
+		data, err := os.ReadFile(got[0])
+		if err != nil {
+			t.Fatalf("%s drag file %q unreadable: %v", tc.label, got[0], err)
+		}
+		if !strings.Contains(string(data), tc.contains) {
+			t.Fatalf("%s drag file content = %q, want substring %q", tc.label, string(data), tc.contains)
+		}
+	}
+
+	// Detail link and color swatch also drag out the generated file.
+	panel.Press("id:clip-row-5")
+	if got := panel.DragFilesOut("id:detail-link", core.DragCopied); len(got) != 1 || filepath.Ext(got[0]) != linkExt {
+		t.Fatalf("detail-link DragFilesOut = %v, want one %s file", got, linkExt)
+	}
+	panel.Press("id:clip-row-6")
+	if got := panel.DragFilesOut("id:color-swatch-preview", core.DragCopied); len(got) != 1 || filepath.Ext(got[0]) != ".txt" {
+		t.Fatalf("color-swatch-preview DragFilesOut = %v, want one .txt file", got)
 	}
 
 	// Short single click on a draggable file row selects it without hiding the panel.

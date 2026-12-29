@@ -49,6 +49,7 @@ type mediaThumbs struct {
 	sizes       map[string]int64
 	missing     map[string]bool
 	statPending map[string]bool
+	dragExports map[string]string
 }
 
 func newMediaThumbs(root *core.Scope) *mediaThumbs {
@@ -316,23 +317,40 @@ func clipSuggestedName(c clip.Clip) string {
 }
 
 func (m *mediaThumbs) dragFilesProps(c clip.Clip) core.DesktopViewProps {
-	initial := clipFilePath(c)
-	if initial == "" || !filepath.IsAbs(initial) {
-		return core.DesktopViewProps{}
+	if initial := clipFilePath(c); initial != "" && filepath.IsAbs(initial) {
+		return core.DesktopViewProps{
+			DragFiles: func() []string {
+				path := m.displayPath(c)
+				if path == "" || !filepath.IsAbs(path) {
+					return nil
+				}
+				if m != nil && m.isPathMissing(path) {
+					return nil
+				}
+				return []string{path}
+			},
+			OnDragFilesEnd: func(core.DragOperation) {},
+		}
 	}
-	return core.DesktopViewProps{
-		DragFiles: func() []string {
-			path := m.displayPath(c)
-			if path == "" || !filepath.IsAbs(path) {
+	if dragExportSupportedKind(c.Kind) {
+		return core.DesktopViewProps{
+			DragFiles: func() []string {
+				if path := m.exportDragFile(c); path != "" {
+					return []string{path}
+				}
 				return nil
-			}
-			if m != nil && m.isPathMissing(path) {
-				return nil
-			}
-			return []string{path}
-		},
-		OnDragFilesEnd: func(core.DragOperation) {},
+			},
+			OnDragFilesEnd: func(core.DragOperation) {},
+		}
 	}
+	return core.DesktopViewProps{}
+}
+
+func (m *mediaThumbs) supportsDragFiles(c clip.Clip) bool {
+	if p := clipFilePath(c); p != "" && filepath.IsAbs(p) {
+		return true
+	}
+	return dragExportSupportedKind(c.Kind)
 }
 
 func saveClipFile(cx *core.Scope, c clip.Clip) {

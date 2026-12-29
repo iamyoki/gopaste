@@ -149,7 +149,11 @@ func (a *App) colorDetailNode(cx *core.Scope, c clip.Clip) core.Node {
 		return core.Text{Content: c.Text, Selectable: core.SelectableOn, Style: typeCode}
 	}
 	swatchInner := colorSwatchTile(cx, cv, core.Pct(100), core.Pt(88), radiusCard, "color-swatch-preview")
-	return vstack(core.Style{Gap: spaceMD}, swatchInner, a.colorFormatsCard(cx, cv))
+	swatchDrag := core.View{
+		Desktop:  mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(c)),
+		Children: []core.Node{swatchInner},
+	}
+	return vstack(core.Style{Gap: spaceMD}, swatchDrag, a.colorFormatsCard(cx, cv))
 }
 
 func (a *App) colorPreviewNode(cx *core.Scope, c clip.Clip) core.Node {
@@ -158,5 +162,9 @@ func (a *App) colorPreviewNode(cx *core.Scope, c clip.Clip) core.Node {
 		return core.Text{Content: c.Text, Selectable: core.SelectableOn, Style: typeCode}
 	}
 	swatchHero := colorSwatchTile(cx, cv, core.Pct(100), core.Pt(180), radiusCard, "color-swatch-preview")
-	return vstack(core.Style{Gap: spaceMD}, swatchHero, a.colorFormatsCard(cx, cv))
+	swatchDrag := core.View{
+		Desktop:  mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(c)),
+		Children: []core.Node{swatchHero},
+	}
+	return vstack(core.Style{Gap: spaceMD}, swatchDrag, a.colorFormatsCard(cx, cv))
 }

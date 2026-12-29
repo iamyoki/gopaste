@@ -311,7 +311,7 @@ func (a *App) clipRowShape(c clip.Clip) clipRowShape {
 		Icon:         strings.TrimSpace(c.SourceID) != "",
 		Preview:      preview != "",
 		ImagePreview: c.Kind == clip.KindImage && preview != "",
-		FileDrag:     hasFileBackedPath(c.Kind),
+		FileDrag:     a.media.supportsDragFiles(c),
 	}
 	if c.Kind == clip.KindColor {
 		if cv, ok := clip.ParseCSSColor(c.Text); ok {
@@ -690,7 +690,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				href = c.Text
 			}
 			bodyNode = core.View{
-				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+				Desktop: mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(c)),
 				Style:   core.Style{MinWidth: core.Pt(0)},
 				Children: []core.Node{
 					ui.Link{
