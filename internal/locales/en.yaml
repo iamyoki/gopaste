@@ -87,7 +87,6 @@ settingsVersionFooter: "GoPaste {version}"
 syncSectionTitle: GitHub Sync
 syncSectionFooter: ""
 syncStatusLabel: Status
-syncStatusConnected: "Connected as @{user}"
 syncStatusSyncing: Syncing…
 syncRepoLabel: Repository
 syncConnectButton: Connect GitHub
@@ -96,17 +95,12 @@ syncDisableButton: Turn Off
 syncNowButton: Sync Now
 syncFooterDisconnectedTooltip: Connect GitHub in Settings to enable sync
 syncFooterSyncTooltip: Sync now
-syncFooterSynced: " · Synced"
-syncFooterSyncing: " · Syncing…"
-syncFooterFailed: " · Sync failed"
 syncEncryptionLabel: Enable Encryption
 syncEncryptionDetail: Optional; stores encrypted data in your repository
 syncPassphraseLabel: Encryption passphrase
 syncPassphrasePlaceholder: Enter passphrase
 syncPassphraseSave: Save
 syncPassphraseReset: Reset
-syncPassphraseSaved: Passphrase saved.
-syncPassphraseConfigured: Passphrase is set.
 syncPassphraseRequired: Enter a passphrase or disable encryption.
 syncDecryptConfirmTitle: Turn off encryption?
 syncDecryptConfirmDesc: Remote data will be stored as plaintext and the saved passphrase cleared.
@@ -117,9 +111,9 @@ syncDecryptResetRemote: Reset with Local Data
 syncResetRemoteConfirmTitle: Overwrite remote data?
 syncResetRemoteConfirmDesc: Replaces remote data with your local history (encrypted if passphrase is entered).
 syncResetRemoteConfirmAction: Overwrite
-syncEncryptionEnabledRewritten: Encryption enabled and synced.
-syncEncryptionDisabledRewritten: Encryption turned off and synced.
-syncRemoteResetDone: Remote reset with local data.
+syncEncryptionEnabledRewritten: Encryption enabled and synced
+syncEncryptionDisabledRewritten: Encryption turned off and synced
+syncRemoteResetDone: Remote reset with local data
 syncLastSynced: Synced
 syncErrorPrefix: "Sync error: {error}"
 syncBusy: Sync is in progress. Please try again.
@@ -172,16 +166,16 @@ settingsNotificationsDetail: Important reminders are sent as system notification
 settingsNotificationsSystemOff: Notifications are off in system settings
 settingsNotificationsOpenSystem: Open Notification Settings
 settingsAccessibilityLabel: Accessibility
-settingsAccessibilityDetail: Used for automatic pasting
-settingsAccessibilityDeniedDetail: Not granted; automatic pasting is unavailable
+settingsAccessibilityDetail: Used to apply clips
+settingsAccessibilityDeniedDetail: Not granted; Apply is unavailable
 settingsAccessibilityGrant: Open Permission Settings
 notificationPasteCopiedTitle: Copied — paste manually
-notificationPasteElevatedBody: Target app is running as administrator and can't be pasted into automatically, but the content was copied — paste it manually.
-notificationPasteFocusRestoreBody: Couldn't switch back to the previous app. The content was copied — switch back and press Ctrl+V.
-notificationPasteFailedTitle: Automatic paste failed
+notificationPasteElevatedBody: Target app is running as administrator and can't be pasted into. The content was copied — paste it manually.
+notificationPasteFocusRestoreBody: Couldn't switch back to the previous app. The content was copied — switch back and paste manually.
+notificationPasteFailedTitle: Apply failed
 notificationPasteFailedBody: The content was copied — paste it manually.
 notificationAccessibilityTitle: Accessibility permission needed
-notificationAccessibilityBody: Enable it so GoPaste can paste automatically. The content was copied.
+notificationAccessibilityBody: Enable it so GoPaste can apply clips. The content was copied.
 notificationActionOpenSettings: Open Settings
 notificationSyncConnectedTitle: GitHub connected
 notificationSyncConnectedBody: "Clipboard sync started for {repo}."

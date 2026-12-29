@@ -160,7 +160,7 @@ A disciplined neutral palette derived from NSGo's `core.DefaultTheme()` paired w
 - **Cyan Info** (`#0891b2` light / `#64d2ff` dark): 2px keyboard `FocusRing` outline (`ui.FocusRing`) and informational tone.
 - **Emerald Up** (`#059669` light / `#79bea1` dark): Success and synced status (`colors.Up`).
 - **Amber Warn** (`#b45309` light / `#e6b567` dark): OCR/audio error and warning messages (`colors.Warn`).
-- **Crimson Down** (`#b4444c` light / `#e58f95` dark): Destructive delete button hover/active tint (`14%`/`22%` fill) and Settings validation errors (`colors.Down`).
+- **Crimson Down** (`#b4444c` light / `#e58f95` dark): Destructive delete button hover/active tint (`14%`/`22%` fill), Settings validation errors, and the macOS missing-Accessibility red dot badge on the More button (`colors.Down`).
 
 **The One Accent Rule.** Electric Utility Blue is reserved for interactive intent (primary action, links, active focus border, OCR glyph) and the Link / file-like row previews that replace the removed Clip Kind glyphs; never apply it to passive backgrounds, decorative borders, or category toolbar icons.
 

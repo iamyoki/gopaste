@@ -498,6 +498,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 		prevLC = lc
 		if lc == core.LifecycleActive {
 			a.cancelPendingFocusCapture()
+			a.refreshNotificationPermission(cx)
 			a.refreshAccessibilityPermission(cx)
 			return
 		}

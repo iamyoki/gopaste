@@ -29,7 +29,7 @@ func syncStepHeading(cx *core.Scope, number int, title func(*core.Scope) string)
 		Children: []core.Node{
 			core.Text{
 				Content: strconv.Itoa(number) + ".",
-				Style:   typeLabel.Merge(core.Style{Color: core.ColorAccent}),
+				Style:   typeLabel.Merge(core.Style{Color: core.ColorTextMuted}),
 			},
 			core.Text{
 				ContentFunc: func() string { return title(cx) },
@@ -245,10 +245,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 		if st.syncing.Get() {
 			return locales.SyncStatusSyncing(cx)
 		}
-		msg := strings.TrimSpace(st.statusMsg.Get())
-		msg = strings.TrimSuffix(msg, "。")
-		msg = strings.TrimSuffix(msg, ".")
-		return msg
+		return strings.TrimSpace(st.statusMsg.Get())
 	}
 
 	connectExpanded := core.View{
@@ -361,9 +358,8 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 									TextFunc: func() string { return locales.SyncRepoPrivateChip(cx) },
 									Variant:  ui.BadgeNeutral,
 									Style: core.Style{
-										Background:  ui.ColorInset,
+										Background:  ui.ColorInset.Faded(0.68),
 										BorderWidth: 0,
-										Opacity:     core.Alpha(0.68),
 									},
 								}
 							},
@@ -373,8 +369,8 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 									TextFunc: func() string { return locales.SyncRepoPublicChip(cx) },
 									Variant:  ui.BadgeWarn,
 									Style: core.Style{
+										Background:  core.ColorWarning.Faded(0.14),
 										BorderWidth: 0,
-										Opacity:     core.Alpha(0.8),
 									},
 								}
 							},
@@ -398,69 +394,65 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 				Then: func(cx *core.Scope) core.Node {
 					return ui.FormRow{
 						TitleFunc: func() string { return locales.SyncPassphraseLabel(cx) },
-						Control: core.View{
-							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceXS},
-							Children: []core.Node{
-								core.Show{
-									When: func() bool {
-										return st.passphraseEditing.Get() || !st.passphraseConfigured.Get()
+						Control: core.Show{
+							When: func() bool {
+								return st.passphraseEditing.Get() || !st.passphraseConfigured.Get()
+							},
+							Then: func(cx *core.Scope) core.Node {
+								return core.View{
+									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceXS},
+									Children: []core.Node{
+										ui.Field{
+											TestID:          "settings-sync-passphrase",
+											Ref:             &st.passphraseRef,
+											Value:           st.passphraseDraft.Get,
+											Masked:          true,
+											PlaceholderFunc: func() string { return locales.SyncPassphrasePlaceholder(cx) },
+											Style:           core.Style{Width: core.Pt(settingsControlWidth), Padding: core.Symmetric(spaceXS, spaceSM)},
+											OnChange:        st.passphraseDraft.Set,
+										},
+										ui.Button{
+											TestID:   "settings-sync-passphrase-save",
+											TextFunc: func() string { return locales.SyncPassphraseSave(cx) },
+											Variant:  ui.ButtonOutline,
+											OnPress:  st.savePassphrase,
+										},
 									},
-									Then: func(cx *core.Scope) core.Node {
-										return core.View{
-											Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceXS},
+								}
+							},
+							Else: func(cx *core.Scope) core.Node {
+								return core.View{
+									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceXS},
+									Children: []core.Node{
+										core.View{
+											TestID:    "settings-sync-passphrase-display",
+											LabelFunc: func() string { return locales.SyncPassphraseLabel(cx) },
+											Style: core.Style{
+												Direction:    core.Row,
+												AlignItems:   core.AlignCenter,
+												Width:        core.Pt(settingsControlWidth),
+												Height:       core.Pt(28),
+												Padding:      core.Symmetric(0, spaceSM),
+												CornerRadius: radiusControl,
+												BorderWidth:  1,
+												BorderColor:  ui.ColorFieldBorder,
+												Background:   ui.ColorField,
+											},
 											Children: []core.Node{
-												ui.Field{
-													TestID:          "settings-sync-passphrase",
-													Ref:             &st.passphraseRef,
-													Value:           st.passphraseDraft.Get,
-													Masked:          true,
-													PlaceholderFunc: func() string { return locales.SyncPassphrasePlaceholder(cx) },
-													Style:           core.Style{Width: core.Pt(settingsControlWidth), Padding: core.Symmetric(spaceXS, spaceSM)},
-													OnChange:        st.passphraseDraft.Set,
-												},
-												ui.Button{
-													TestID:   "settings-sync-passphrase-save",
-													TextFunc: func() string { return locales.SyncPassphraseSave(cx) },
-													Variant:  ui.ButtonOutline,
-													OnPress:  st.savePassphrase,
+												core.Text{
+													Content: "••••••••",
+													Style:   typeBody.Merge(core.Style{Color: core.ColorTextMuted}),
 												},
 											},
-										}
+										},
+										ui.Button{
+											TestID:   "settings-sync-passphrase-reset",
+											TextFunc: func() string { return locales.SyncPassphraseReset(cx) },
+											Variant:  ui.ButtonOutline,
+											OnPress:  st.resetPassphrase,
+										},
 									},
-									Else: func(cx *core.Scope) core.Node {
-										return core.View{
-											Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: spaceXS},
-											Children: []core.Node{
-												core.View{
-													TestID: "settings-sync-passphrase-display",
-													Style: core.Style{
-														Direction:    core.Row,
-														AlignItems:   core.AlignCenter,
-														Width:        core.Pt(settingsControlWidth),
-														Height:       core.Pt(28),
-														Padding:      core.Symmetric(0, spaceSM),
-														CornerRadius: radiusControl,
-														BorderWidth:  1,
-														BorderColor:  ui.ColorFieldBorder,
-														Background:   ui.ColorField,
-													},
-													Children: []core.Node{
-														core.Text{
-															Content: "••••••••",
-															Style:   typeBody.Merge(core.Style{Color: core.ColorTextMuted}),
-														},
-													},
-												},
-												ui.Button{
-													TestID:   "settings-sync-passphrase-reset",
-													TextFunc: func() string { return locales.SyncPassphraseReset(cx) },
-													Variant:  ui.ButtonOutline,
-													OnPress:  st.resetPassphrase,
-												},
-											},
-										}
-									},
-								},
+								}
 							},
 						},
 					}

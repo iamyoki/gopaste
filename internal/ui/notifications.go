@@ -108,8 +108,11 @@ func (a *App) setNotificationsEnabled(cx *core.Scope, on bool) {
 func (a *App) openNotificationPermissionSettings(cx *core.Scope) {
 	cx.OpenPermissionSettings(core.PermissionNotifications, func(opened bool) {
 		if !opened {
-			if cx.Env().OS() == core.OSWindows {
+			switch cx.Env().OS() {
+			case core.OSWindows:
 				cx.OpenURL("ms-settings:notifications", nil)
+			case core.OSMacOS:
+				cx.OpenURL(notificationSettingsURL, nil)
 			}
 		}
 		cx.NotificationPermission(func(p core.NotificationPermission) {
@@ -187,6 +190,7 @@ func syncConnectFailureNotification(cx *core.Scope, err error) core.Notification
 
 func syncConnectFailureBody(cx *core.Scope, err error) string {
 	var urlErr *url.Error
+	var rlErr *clip.RateLimitError
 	switch {
 	case errors.Is(err, clip.ErrSyncMultiRepo):
 		return locales.NotificationSyncFailedMultiRepo(cx)
@@ -194,6 +198,8 @@ func syncConnectFailureBody(cx *core.Scope, err error) string {
 		return locales.NotificationSyncFailedNoRepo(cx)
 	case errors.Is(err, clip.ErrSyncUnauthorized):
 		return locales.NotificationSyncFailedInvalidAuth(cx)
+	case errors.As(err, &rlErr):
+		return formatSyncError(cx, err)
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled), errors.As(err, &urlErr):
 		return locales.NotificationSyncFailedBody(cx)
 	default:

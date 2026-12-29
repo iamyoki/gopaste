@@ -87,7 +87,6 @@ settingsVersionFooter: "GoPaste {version}"
 syncSectionTitle: GitHub 同步
 syncSectionFooter: ""
 syncStatusLabel: 状态
-syncStatusConnected: "已连接：@{user}"
 syncStatusSyncing: 正在同步…
 syncRepoLabel: 仓库
 syncConnectButton: 连接 GitHub
@@ -96,17 +95,12 @@ syncDisableButton: 关闭
 syncNowButton: 立即同步
 syncFooterDisconnectedTooltip: 请先在设置中连接 GitHub 以启用同步
 syncFooterSyncTooltip: 立即同步
-syncFooterSynced: " · 已同步"
-syncFooterSyncing: " · 同步中…"
-syncFooterFailed: " · 同步失败"
 syncEncryptionLabel: 启用加密
 syncEncryptionDetail: 可选，开启后非明文存储在仓库
 syncPassphraseLabel: 加密口令
 syncPassphrasePlaceholder: 输入加密口令
 syncPassphraseSave: 保存
 syncPassphraseReset: 重设
-syncPassphraseSaved: 口令已保存。
-syncPassphraseConfigured: 已设置加密口令。
 syncPassphraseRequired: 请先设置加密口令，或关闭加密开关。
 syncDecryptConfirmTitle: 确认关闭加密？
 syncDecryptConfirmDesc: 远端数据将转为明文存储，并清除已保存的口令。
@@ -117,9 +111,9 @@ syncDecryptResetRemote: 用本地数据重置
 syncResetRemoteConfirmTitle: 确认覆盖远端数据？
 syncResetRemoteConfirmDesc: 将用当前本地数据覆盖远端（口令框非空则加密存储）。
 syncResetRemoteConfirmAction: 确认覆盖
-syncEncryptionEnabledRewritten: 已开启加密并同步。
-syncEncryptionDisabledRewritten: 已关闭加密并同步。
-syncRemoteResetDone: 已用本地数据重置远端。
+syncEncryptionEnabledRewritten: 已开启加密并同步
+syncEncryptionDisabledRewritten: 已关闭加密并同步
+syncRemoteResetDone: 已用本地数据重置远端
 syncLastSynced: 已同步
 syncErrorPrefix: "同步失败：{error}"
 syncBusy: 正在同步中，请稍后再试。
@@ -172,16 +166,16 @@ settingsNotificationsDetail: 重要提醒会通过系统通知发送
 settingsNotificationsSystemOff: 系统已关闭通知
 settingsNotificationsOpenSystem: 打开系统通知设置
 settingsAccessibilityLabel: 辅助功能
-settingsAccessibilityDetail: 用于自动粘贴
-settingsAccessibilityDeniedDetail: 未授权，自动粘贴不可用
+settingsAccessibilityDetail: 用于应用剪贴板内容
+settingsAccessibilityDeniedDetail: 未授权，无法直接应用
 settingsAccessibilityGrant: 去授权
 notificationPasteCopiedTitle: 已复制，请手动粘贴
-notificationPasteElevatedBody: 目标应用以管理员身份运行，无法自动粘贴，但已复制，请手动粘贴。
-notificationPasteFocusRestoreBody: 无法切回原应用，内容已复制，请切回后按 Ctrl+V 粘贴。
-notificationPasteFailedTitle: 自动粘贴失败
+notificationPasteElevatedBody: 目标应用以管理员身份运行，无法直接应用，但已复制，请手动粘贴。
+notificationPasteFocusRestoreBody: 无法切回原应用，内容已复制，请切回后手动粘贴。
+notificationPasteFailedTitle: 应用失败
 notificationPasteFailedBody: 内容已复制，请手动粘贴。
 notificationAccessibilityTitle: 需要开启辅助功能权限
-notificationAccessibilityBody: 开启后 GoPaste 才能自动粘贴，内容已复制。
+notificationAccessibilityBody: 开启后 GoPaste 才能直接应用，内容已复制。
 notificationActionOpenSettings: 打开设置
 notificationSyncConnectedTitle: GitHub 已连接
 notificationSyncConnectedBody: 剪贴板已开始同步到 {repo}。
@@ -192,7 +186,7 @@ notificationSyncFailedNoRepo: 这个授权无法读写任何仓库，请确认�
 notificationSyncFailedInvalidAuth: 授权无效或已过期，请重新创建授权后重试。
 notificationSyncFailedAccess: 无法访问该仓库，请确认授权时已选中它并允许读写。
 notificationSyncAuthExpiredTitle: GitHub 授权已失效
-notificationSyncAuthExpiredBody: 请重新连接 GitHub 同步。
+notificationSyncAuthExpiredBody: 请在设置中重新连接 GitHub 同步。
 syncDisconnectedTitle: 同步剪贴板
 syncDisconnectedDetail: 连接 GitHub 后可在多台设备间同步
 syncStepCreateRepo: 创建仓库

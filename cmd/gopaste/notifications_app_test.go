@@ -81,7 +81,7 @@ func TestSettingsSystemPermissionRowsPerPlatform(t *testing.T) {
 	})
 }
 
-func TestSyncSyncAuthExpiredNotifiesAndClearsConnection(t *testing.T) {
+func TestSyncAuthExpiredNotifiesAndClearsConnection(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
 	gh := newTestGitHubServer(t, "alice", "gopaste-sync")
@@ -115,10 +115,12 @@ func TestSyncSyncAuthExpiredNotifiesAndClearsConnection(t *testing.T) {
 	if !found {
 		t.Fatalf("expected auth-expired notification, got %+v", app.Notifications)
 	}
-	// Pressing the notification opens Settings.
+	// Close Settings and verify pressing the notification re-opens it.
+	win.Close()
+	app.Settle()
 	app.PressNotification("sync:auth-expired")
 	app.Settle()
 	if !app.Surface("id:settings-window").Exists("id:settings-sync-connect") {
-		t.Fatal("expected notification press to keep/open Settings")
+		t.Fatal("expected notification press to open Settings")
 	}
 }

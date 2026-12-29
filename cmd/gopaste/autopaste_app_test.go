@@ -259,7 +259,7 @@ func TestAutoPasteAccessibilityDeniedDegradesGracefully(t *testing.T) {
 		t.Fatalf("notification title = %q", n.Title)
 	}
 
-	// Red dot badge on the More button guides to Settings → System → Permissions.
+	// Red dot badge on the More button guides to Settings → System → Accessibility.
 	app.HotKey("ctrl+v")
 	panel = app.Surface("id:main-panel")
 	if !panel.Exists("id:more-menu-badge") {
@@ -298,7 +298,7 @@ func TestAutoPasteNonAccessibilityErrorNotifies(t *testing.T) {
 		t.Fatal("expected a system notification for generic paste failure")
 	}
 	n := app.Notifications[len(app.Notifications)-1]
-	if !strings.Contains(n.Title, "Automatic paste failed") {
+	if !strings.Contains(n.Title, "Apply failed") {
 		t.Fatalf("notification title = %q", n.Title)
 	}
 }

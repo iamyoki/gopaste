@@ -205,12 +205,22 @@ func (s Settings) Validate() error {
 		return ErrInvalidRetention
 	}
 	if full := strings.TrimSpace(s.SyncRepoFullName); full != "" {
-		owner, name, ok := strings.Cut(full, "/")
-		if !ok || strings.TrimSpace(owner) == "" || strings.TrimSpace(name) == "" || strings.Contains(name, "/") {
+		if _, _, ok := SplitSyncRepoFullName(full); !ok {
 			return ErrInvalidSyncRepoFullName
 		}
 	}
 	return nil
+}
+
+// SplitSyncRepoFullName validates and splits an "owner/repo" full name into
+// trimmed owner and repository name components.
+func SplitSyncRepoFullName(fullName string) (owner, name string, ok bool) {
+	fullName = strings.TrimSpace(fullName)
+	owner, name, found := strings.Cut(fullName, "/")
+	if !found || strings.TrimSpace(owner) == "" || strings.TrimSpace(name) == "" || strings.Contains(name, "/") {
+		return "", "", false
+	}
+	return strings.TrimSpace(owner), strings.TrimSpace(name), true
 }
 
 func isValidHotKey(key string) bool {

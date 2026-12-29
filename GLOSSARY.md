@@ -58,7 +58,7 @@ _Avoid_: 同步目录、云仓库、备份仓库
 
 **GitHub Authorization**:
 用户授予 GoPaste 使用的 GitHub 凭据；GoPaste 只读写用户指定的单个 **Sync Repository**，该凭据保存在操作系统钥匙串中并由用户随时撤销。
-_Avoid_: token、PAT、密钥
+_Avoid_: token、PAT、密钥（连接引导的粘贴输入框按界面约定例外使用“粘贴令牌” / “Paste token”）
 
 **System Notification**:
 由操作系统通知中心展示、在 **Main Panel** 失焦或关闭后仍可见的提醒。

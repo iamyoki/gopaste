@@ -43,7 +43,7 @@ Download the latest build from [GitHub Releases](https://github.com/iamyoki/gopa
 > GoPaste starts hidden in the menu bar / system tray (with the Dock icon hidden on macOS). On Windows, left-clicking the tray icon opens the **Main Panel** at the bottom-right corner and toggles hide on repeat clicks.
 
 > [!IMPORTANT]
-> On macOS, **Apply** (apply to paste) requires Accessibility permission (**Privacy & Security → Accessibility**). Without it, GoPaste still copies the selected Clip and sends a System Notification; a red dot on the More button guides you to Settings → System → Permissions.
+> On macOS, **Apply** (apply to paste) requires Accessibility permission (**Privacy & Security → Accessibility**). Without it, GoPaste still copies the selected Clip and sends a System Notification; a red dot on the More button guides you to Settings → System → Accessibility.
 
 ## Keyboard Shortcuts
 

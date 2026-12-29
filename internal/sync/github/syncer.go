@@ -259,26 +259,12 @@ func (s *Syncer) SetRepoFullName(fullName string) {
 	s.mu.Unlock()
 }
 
-func splitRepoFullName(fullName string) (owner, name string, ok bool) {
-	fullName = strings.TrimSpace(fullName)
-	owner, name, found := strings.Cut(fullName, "/")
-	if !found || strings.TrimSpace(owner) == "" || strings.TrimSpace(name) == "" || strings.Contains(name, "/") {
-		return "", "", false
-	}
-	return strings.TrimSpace(owner), strings.TrimSpace(name), true
-}
-
 func (s *Syncer) repoParts() (string, string, error) {
-	owner, name, ok := splitRepoFullName(s.RepoFullName())
+	owner, name, ok := clip.SplitSyncRepoFullName(s.RepoFullName())
 	if !ok {
 		return "", "", clip.ErrNotConfigured
 	}
 	return owner, name, nil
-}
-
-func (s *Syncer) repoName() string {
-	_, name, _ := splitRepoFullName(s.RepoFullName())
-	return name
 }
 
 func (s *Syncer) repoBasePath(owner, name string) string {
@@ -442,9 +428,6 @@ func (s *Syncer) fetchUser(ctx context.Context, tok string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("github sync: get user: %w", err)
 	}
-	if status == http.StatusUnauthorized {
-		return "", fmt.Errorf("%w: HTTP %d: %s", ErrUnauthorized, status, strings.TrimSpace(string(raw)))
-	}
 	if status != http.StatusOK {
 		return "", fmt.Errorf("github sync: get user HTTP %d: %s", status, strings.TrimSpace(string(raw)))
 	}
@@ -594,53 +577,39 @@ func (s *Syncer) listVisibleRepos(ctx context.Context, token string) ([]RepoInfo
 }
 
 func (s *Syncer) probeRepoWriteAccess(ctx context.Context, token string, repo RepoInfo) (accessible, empty bool, err error) {
-	owner, name, ok := splitRepoFullName(repo.FullName)
+	owner, name, ok := clip.SplitSyncRepoFullName(repo.FullName)
 	if !ok || repo.Name == "" {
 		return false, false, nil
 	}
-	status, _, err := s.apiRequest(ctx, http.MethodPost, s.repoBasePath(owner, name)+"/git/blobs", token, map[string]any{
+	status, raw, err := s.apiRequest(ctx, http.MethodPost, s.repoBasePath(owner, name)+"/git/blobs", token, map[string]any{
 		"content":  base64.StdEncoding.EncodeToString([]byte("gopaste-sync-permission-check")),
 		"encoding": "base64",
 	})
 	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return false, false, err
-		}
-		if errors.Is(err, ErrUnauthorized) {
-			return false, false, err
-		}
-		var rlErr *RateLimitError
-		if errors.As(err, &rlErr) {
-			return false, false, err
-		}
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			return false, false, err
-		}
+		return false, false, err
 	}
 	switch status {
 	case http.StatusCreated, http.StatusOK:
 		return true, false, nil
 	case http.StatusConflict:
-		return true, true, nil
+		if strings.Contains(strings.ToLower(string(raw)), "empty") {
+			return true, true, nil
+		}
+		return false, false, nil
 	default:
 		return false, false, nil
 	}
 }
 
 func (s *Syncer) initializeEmptyRepo(ctx context.Context, token string, repo RepoInfo) error {
-	owner, name, ok := splitRepoFullName(repo.FullName)
+	owner, name, ok := clip.SplitSyncRepoFullName(repo.FullName)
 	if !ok {
 		return fmt.Errorf("github sync: invalid repository %q", repo.FullName)
-	}
-	branch := strings.TrimSpace(repo.DefaultBranch)
-	if branch == "" {
-		branch = s.cfg.Branch
 	}
 	payload := map[string]any{
 		"message": "chore: initialize GoPaste sync repository",
 		"content": base64.StdEncoding.EncodeToString([]byte("GoPaste sync repository\n")),
-		"branch":  branch,
+		"branch":  s.cfg.Branch,
 	}
 	status, raw, err := s.apiRequest(ctx, http.MethodPut, s.repoBasePath(owner, name)+"/contents/README.md", token, payload)
 	if err != nil {
@@ -659,9 +628,8 @@ type gitTreeEntry struct {
 	SHA  string `json:"sha"`
 }
 
-func (s *Syncer) createBlob(ctx context.Context, tok, owner string, data []byte) (string, error) {
-	path := fmt.Sprintf("/repos/%s/%s/git/blobs", url.PathEscape(owner), url.PathEscape(s.repoName()))
-	status, raw, err := s.apiRequest(ctx, http.MethodPost, path, tok, map[string]any{
+func (s *Syncer) createBlob(ctx context.Context, tok, repoBase string, data []byte) (string, error) {
+	status, raw, err := s.apiRequest(ctx, http.MethodPost, repoBase+"/git/blobs", tok, map[string]any{
 		"content":  base64.StdEncoding.EncodeToString(data),
 		"encoding": "base64",
 	})
@@ -680,9 +648,8 @@ func (s *Syncer) createBlob(ctx context.Context, tok, owner string, data []byte)
 	return res.SHA, nil
 }
 
-func (s *Syncer) getBlob(ctx context.Context, tok, owner, sha string) ([]byte, error) {
-	path := fmt.Sprintf("/repos/%s/%s/git/blobs/%s", url.PathEscape(owner), url.PathEscape(s.repoName()), url.PathEscape(sha))
-	status, raw, err := s.apiRequest(ctx, http.MethodGet, path, tok, nil)
+func (s *Syncer) getBlob(ctx context.Context, tok, repoBase, sha string) ([]byte, error) {
+	status, raw, err := s.apiRequest(ctx, http.MethodGet, repoBase+"/git/blobs/"+url.PathEscape(sha), tok, nil)
 	if err != nil {
 		return nil, fmt.Errorf("github sync: get blob: %w", err)
 	}
@@ -699,11 +666,10 @@ func (s *Syncer) getBlob(ctx context.Context, tok, owner, sha string) ([]byte, e
 	return decodeGitHubBase64(res.Content)
 }
 
-func (s *Syncer) getContentBytes(ctx context.Context, tok, owner, filePath string) ([]byte, bool, error) {
+func (s *Syncer) getContentBytes(ctx context.Context, tok, repoBase, filePath string) ([]byte, bool, error) {
 	escapedPath := escapeRepoPath(filePath)
-	path := fmt.Sprintf("/repos/%s/%s/contents/%s?ref=%s",
-		url.PathEscape(owner),
-		url.PathEscape(s.repoName()),
+	path := fmt.Sprintf("%s/contents/%s?ref=%s",
+		repoBase,
 		escapedPath,
 		url.QueryEscape(s.cfg.Branch),
 	)
@@ -726,7 +692,7 @@ func (s *Syncer) getContentBytes(ctx context.Context, tok, owner, filePath strin
 		return nil, false, fmt.Errorf("github sync: parse content %s: %w", filePath, err)
 	}
 	if res.Content == "" && res.SHA != "" {
-		data, err := s.getBlob(ctx, tok, owner, res.SHA)
+		data, err := s.getBlob(ctx, tok, repoBase, res.SHA)
 		if err != nil {
 			return nil, false, err
 		}
@@ -739,8 +705,7 @@ func (s *Syncer) getContentBytes(ctx context.Context, tok, owner, filePath strin
 	return data, true, nil
 }
 
-func (s *Syncer) remoteHeadSHA(ctx context.Context, tok, owner string) (string, bool) {
-	repoBase := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(s.repoName()))
+func (s *Syncer) remoteHeadSHA(ctx context.Context, tok, repoBase string) (string, bool) {
 	refPath := repoBase + "/git/refs/heads/" + url.PathEscape(s.cfg.Branch)
 	status, raw, err := s.apiRequest(ctx, http.MethodGet, refPath, tok, nil)
 	if err != nil || status != http.StatusOK {
@@ -757,12 +722,11 @@ func (s *Syncer) remoteHeadSHA(ctx context.Context, tok, owner string) (string, 
 	return refRes.Object.SHA, true
 }
 
-func (s *Syncer) remoteHeadTree(ctx context.Context, tok, owner string) (string, map[string]gitTreeEntry, bool) {
-	commitSHA, ok := s.remoteHeadSHA(ctx, tok, owner)
+func (s *Syncer) remoteHeadTree(ctx context.Context, tok, repoBase string) (string, map[string]gitTreeEntry, bool) {
+	commitSHA, ok := s.remoteHeadSHA(ctx, tok, repoBase)
 	if !ok {
 		return "", nil, false
 	}
-	repoBase := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(s.repoName()))
 	status, raw, err := s.apiRequest(ctx, http.MethodGet, repoBase+"/git/commits/"+url.PathEscape(commitSHA), tok, nil)
 	if err != nil || status != http.StatusOK {
 		return "", nil, false
@@ -879,12 +843,13 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 			return err
 		}
 	}
-	owner, _, err := s.repoParts()
+	owner, repoName, err := s.repoParts()
 	if err != nil {
 		return err
 	}
+	repoBase := s.repoBasePath(owner, repoName)
 
-	_, remoteEntries, _ := s.remoteHeadTree(ctx, tok, owner)
+	_, remoteEntries, _ := s.remoteHeadTree(ctx, tok, repoBase)
 
 	type pendingBlob struct {
 		mediaPath string
@@ -990,7 +955,7 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 						return
 					}
 				}
-				sha, blobErr := s.createBlob(uploadCtx, tok, owner, blobBytes)
+				sha, blobErr := s.createBlob(uploadCtx, tok, repoBase, blobBytes)
 				if blobErr != nil {
 					setErr(blobErr)
 					return
@@ -1038,7 +1003,7 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 			return err
 		}
 	}
-	snapSHA, err := s.createBlob(ctx, tok, owner, snapBytes)
+	snapSHA, err := s.createBlob(ctx, tok, repoBase, snapBytes)
 	if err != nil {
 		return err
 	}
@@ -1065,7 +1030,6 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 	}
 
 	// Build a fresh tree with NO base_tree so deleted images are excluded.
-	repoBase := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(s.repoName()))
 	status, raw, err := s.apiRequest(ctx, http.MethodPost, repoBase+"/git/trees", tok, map[string]any{
 		"tree": treeEntries,
 	})
@@ -1138,12 +1102,12 @@ func (s *Syncer) PullSnapshotWithTombstones(ctx context.Context) ([]clip.Clip, m
 	if err != nil {
 		return nil, nil, err
 	}
-	owner, _, err := s.repoParts()
+	owner, name, err := s.repoParts()
 	if err != nil {
 		return nil, nil, err
 	}
-	repoPath := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(s.repoName()))
-	status, raw, err := s.apiRequest(ctx, http.MethodGet, repoPath, tok, nil)
+	repoBase := s.repoBasePath(owner, name)
+	status, raw, err := s.apiRequest(ctx, http.MethodGet, repoBase, tok, nil)
 	if err != nil {
 		return nil, nil, fmt.Errorf("github sync: check repo: %w", err)
 	}
@@ -1163,7 +1127,7 @@ func (s *Syncer) PullSnapshotWithTombstones(ctx context.Context) ([]clip.Clip, m
 	var passHash [32]byte
 	var pass string
 	if !isOverride {
-		headSHA, headOK = s.remoteHeadSHA(ctx, tok, owner)
+		headSHA, headOK = s.remoteHeadSHA(ctx, tok, repoBase)
 		if headOK && headSHA != "" {
 			s.mu.RLock()
 			cachedHead := s.lastPullHeadSHA
@@ -1195,7 +1159,7 @@ func (s *Syncer) PullSnapshotWithTombstones(ctx context.Context) ([]clip.Clip, m
 		}
 	}
 
-	snapBytes, found, err := s.getContentBytes(ctx, tok, owner, snapshotEncPath)
+	snapBytes, found, err := s.getContentBytes(ctx, tok, repoBase, snapshotEncPath)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1213,7 +1177,7 @@ func (s *Syncer) PullSnapshotWithTombstones(ctx context.Context) ([]clip.Clip, m
 			return nil, nil, err
 		}
 	} else {
-		snapBytes, found, err = s.getContentBytes(ctx, tok, owner, snapshotPlainPath)
+		snapBytes, found, err = s.getContentBytes(ctx, tok, repoBase, snapshotPlainPath)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1301,7 +1265,7 @@ func (s *Syncer) PullSnapshotWithTombstones(ctx context.Context) ([]clip.Clip, m
 				defer func() { <-sem }()
 
 				sc := snap.Clips[i]
-				blob, ok, dlErr := s.getContentBytes(dlCtx, tok, owner, sc.MediaFile)
+				blob, ok, dlErr := s.getContentBytes(dlCtx, tok, repoBase, sc.MediaFile)
 				if dlErr != nil {
 					setErr(dlErr)
 					return
@@ -1421,10 +1385,11 @@ func (s *Syncer) UploadMedia(ctx context.Context, c clip.Clip, maxBytes int64) e
 		return clip.ErrFileTooLarge
 	}
 
-	owner, _, err := s.repoParts()
+	owner, repoName, err := s.repoParts()
 	if err != nil {
 		return err
 	}
+	repoBase := s.repoBasePath(owner, repoName)
 
 	name := sanitizeUploadName(c.FileName)
 	if name == "" {
@@ -1453,7 +1418,7 @@ func (s *Syncer) UploadMedia(ctx context.Context, c clip.Clip, maxBytes int64) e
 		"branch":  s.cfg.Branch,
 	}
 	escaped := escapeRepoPath(uploadPath)
-	contentEndpoint := fmt.Sprintf("/repos/%s/%s/contents/%s", url.PathEscape(owner), url.PathEscape(s.repoName()), escaped)
+	contentEndpoint := fmt.Sprintf("%s/contents/%s", repoBase, escaped)
 	// Include existing SHA when replacing an already-uploaded file.
 	if getStatus, getRaw, getErr := s.apiRequest(ctx, http.MethodGet, contentEndpoint+"?ref="+url.QueryEscape(s.cfg.Branch), tok, nil); getErr == nil && getStatus == http.StatusOK {
 		var existing struct {

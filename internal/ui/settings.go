@@ -279,6 +279,8 @@ func (a *App) OpenSettings() {
 	}
 	st := a.settings
 	if st.window != nil && !st.window.Closed() {
+		a.refreshNotificationPermission(a.root)
+		a.refreshAccessibilityPermission(a.root)
 		st.window.Show()
 		st.window.Focus()
 		return
@@ -298,6 +300,7 @@ func (a *App) OpenSettings() {
 		Key:    "gopaste-settings",
 	}, a.settingsWindowView)
 	st.window = win
+	a.refreshNotificationPermission(a.root)
 	a.refreshAccessibilityPermission(a.root)
 	if win != nil {
 		win.OnClose(a.root, func() {
@@ -720,7 +723,12 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 					},
 					Then: func(cx *core.Scope) core.Node {
 						return core.View{
-							Style: core.Style{Padding: core.Symmetric(spaceXS, spaceMD)},
+							Style: core.Style{
+								Direction:  core.Row,
+								AlignItems: core.AlignCenter,
+								Gap:        spaceSM,
+								Padding:    core.Symmetric(spaceXS, spaceMD),
+							},
 							Children: []core.Node{
 								core.Text{
 									TestID:      "settings-notifications-system-off",

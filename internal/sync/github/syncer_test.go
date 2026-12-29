@@ -978,9 +978,6 @@ func TestSyncerRepoFullName(t *testing.T) {
 	if got := s.RepoFullName(); got != "alice/my-custom-clips" {
 		t.Fatalf("RepoFullName() = %q, want alice/my-custom-clips", got)
 	}
-	if len(s.RepoFullName()) == 0 {
-		t.Fatal("expected non-empty repo full name")
-	}
 }
 func TestSyncerRateLimitErrorParsing(t *testing.T) {
 	resetUnix := fmt.Sprintf("%d", time.Now().Add(45*time.Second).Unix())

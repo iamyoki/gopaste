@@ -18,7 +18,7 @@ GoPaste is a minimalist, local-first desktop clipboard manager for macOS and Win
 ## Positioning
 
 - **Minimalist, local-first, privacy-restrained**: all **Clip History** stays in a local `bbolt` database while skipping **Sensitive Clips**; cloud sync (**Sync Snapshot**) is strictly optional, limited to one user-selected GitHub **Sync Repository** (single-repository GitHub Authorization + optional passphrase encryption), and completely hidden from the UI while disconnected.
-- **Keyboard-first, quiet residency**: starts hidden in the menu bar / system tray (Dock icon hidden on macOS), summoned on demand with fuzzy search, **Auto-Paste**, **Preview Panel**, and async offline OCR that stay out of the way of focus.
+- **Keyboard-first, quiet residency**: starts hidden in the menu bar / system tray (Dock icon hidden on macOS), summoned on demand with fuzzy search, **Apply**, **Preview Panel**, and async offline OCR that stay out of the way of focus.
 - **Consistent cross-OS core with native capabilities**: shares unified core behavior across macOS and Windows while reusing OS-native OCR (Apple Vision / Windows OCR), source app icons, global hotkeys, window behavior, and Quick Look.
 
 ## Operating Context
@@ -26,7 +26,7 @@ GoPaste is a minimalist, local-first desktop clipboard manager for macOS and Win
 - Targets: macOS (`macos_arm64` / `macos_x64`) and Windows (`windows_x64` / `windows_arm64`) native desktops (no web DOM).
 - Residency & shortcuts:
   - Starts hidden in the menu bar / system tray (on Windows, left-clicking the tray icon toggles the **Main Panel** at the bottom-right corner).
-  - Default global shortcut: `Ctrl+V` (macOS) / `Alt+V` (Windows), configurable in Settings. In-panel keys: `Enter` (**Auto-Paste**), `Shift+Enter` (copy only), `Space` (toggle **Preview Panel** when the list has focus; yields to the search field and IME composition), `↑/↓` (select a Clip and blur the search field; `←/→` cycle **Clip Kinds** when the search field is empty or unfocused, otherwise move the caret), `Esc` (dismiss dialog, close **Preview Panel**, clear search, or hide **Main Panel**).
+  - Default global shortcut: `Ctrl+V` (macOS) / `Alt+V` (Windows), configurable in Settings. In-panel keys: `Enter` (**Apply**), `Shift+Enter` (copy only), `Space` (toggle **Preview Panel** when the list has focus; yields to the search field and IME composition), `↑/↓` (select a Clip and blur the search field; `←/→` cycle **Clip Kinds** when the search field is empty or unfocused, otherwise move the caret), `Esc` (dismiss dialog, close **Preview Panel**, clear search, or hide **Main Panel**).
 - Localization: `en` and `zh-Hans` catalogs (`internal/locales/`), with `en-XA` / `ar-XB` pseudo-locale support.
 
 ## Capabilities and Constraints
@@ -38,8 +38,8 @@ GoPaste is a minimalist, local-first desktop clipboard manager for macOS and Win
   - **Sync Snapshot** (optional): GitHub **Sync Repository** snapshot sync with a `10 MiB` manual source-file upload limit and optional passphrase encryption.
 - **Technical constraints**:
   - Stack: `Go 1.27.5` + `NSGo` (`cmd/gopaste/nsgo.yaml` is the version source of truth, `single_instance: strict`; `-target web` is unsupported because `bbolt` excludes `js/wasm`).
-  - macOS **Apply** requires Accessibility permission (`Privacy & Security → Accessibility`); when missing, GoPaste falls back to copy-only and guides the user via a System Notification, a red dot on More, and Settings → System → Permissions.
-  - Follow `GLOSSARY.md` canonical domain terms (**System Clipboard**, **Clip**, **Clip History**, **Clip Kind**, **Pinned Clip**, **Sensitive Clip**, **Auto-Paste**, **Preview Panel**, **Main Panel**, **Live Text**, **OCR Text**, **Sync Snapshot**).
+  - macOS **Apply** requires Accessibility permission (`Privacy & Security → Accessibility`); when missing, GoPaste falls back to copy-only and guides the user via a System Notification, a red dot on More, and Settings → System → Accessibility.
+  - Follow `GLOSSARY.md` canonical domain terms (**System Clipboard**, **Clip**, **Clip History**, **Clip Kind**, **Pinned Clip**, **Sensitive Clip**, **Apply**, **Preview Panel**, **Main Panel**, **Live Text**, **OCR Text**, **Sync Snapshot**).
 - **Runtime UI inspection & verification**:
   - Regression, layout, and state checks use `nsgotest` (`task test`). For live visual inspection of this native desktop app (no web DOM), use `task dev-automation` + `go tool nsgo mcp ./cmd/gopaste` rather than `browser_*` or `impeccable shot`.
   - Read `app://state` and use custom tools `show_panel(pin: true)`, `open_preview`, `open_settings`, and `set_filter` (works right after hot reload without waiting for the global hotkey); pass `bounds: true` to `snapshot` and an explicit visible `window` ID to `screenshot`.

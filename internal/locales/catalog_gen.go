@@ -66,7 +66,6 @@ var Parameters = map[string][]string{
 	"SettingsHotkeyUnsupported":     {"shortcut"},
 	"SettingsDaysOption":            {"days"},
 	"SettingsVersionFooter":         {"version"},
-	"SyncStatusConnected":           {"user"},
 	"SyncErrorPrefix":               {"error_"},
 	"SyncErrorRateLimited":          {"seconds"},
 	"UploadFailed":                  {"error_"},
@@ -90,7 +89,6 @@ type Translation struct {
 	SettingsHotkeyUnsupported     func(shortcut string) string
 	SettingsDaysOption            func(days string) string
 	SettingsVersionFooter         func(version string) string
-	SyncStatusConnected           func(user string) string
 	SyncErrorPrefix               func(error_ string) string
 	SyncErrorRateLimited          func(seconds string) string
 	UploadFailed                  func(error_ string) string
@@ -197,17 +195,12 @@ const (
 	textSyncNowButton
 	textSyncFooterDisconnectedTooltip
 	textSyncFooterSyncTooltip
-	textSyncFooterSynced
-	textSyncFooterSyncing
-	textSyncFooterFailed
 	textSyncEncryptionLabel
 	textSyncEncryptionDetail
 	textSyncPassphraseLabel
 	textSyncPassphrasePlaceholder
 	textSyncPassphraseSave
 	textSyncPassphraseReset
-	textSyncPassphraseSaved
-	textSyncPassphraseConfigured
 	textSyncPassphraseRequired
 	textSyncDecryptConfirmTitle
 	textSyncDecryptConfirmDesc
@@ -393,17 +386,12 @@ var keyOfText = [numTexts]string{
 	"syncNowButton",
 	"syncFooterDisconnectedTooltip",
 	"syncFooterSyncTooltip",
-	"syncFooterSynced",
-	"syncFooterSyncing",
-	"syncFooterFailed",
 	"syncEncryptionLabel",
 	"syncEncryptionDetail",
 	"syncPassphraseLabel",
 	"syncPassphrasePlaceholder",
 	"syncPassphraseSave",
 	"syncPassphraseReset",
-	"syncPassphraseSaved",
-	"syncPassphraseConfigured",
 	"syncPassphraseRequired",
 	"syncDecryptConfirmTitle",
 	"syncDecryptConfirmDesc",
@@ -587,17 +575,12 @@ Turn Off
 Sync Now
 Connect GitHub in Settings to enable sync
 Sync now
- · Synced
- · Syncing…
- · Sync failed
 Enable Encryption
 Optional; stores encrypted data in your repository
 Encryption passphrase
 Enter passphrase
 Save
 Reset
-Passphrase saved.
-Passphrase is set.
 Enter a passphrase or disable encryption.
 Turn off encryption?
 Remote data will be stored as plaintext and the saved passphrase cleared.
@@ -608,9 +591,9 @@ Reset with Local Data
 Overwrite remote data?
 Replaces remote data with your local history (encrypted if passphrase is entered).
 Overwrite
-Encryption enabled and synced.
-Encryption turned off and synced.
-Remote reset with local data.
+Encryption enabled and synced
+Encryption turned off and synced
+Remote reset with local data
 Synced
 Sync is in progress. Please try again.
 Could not decrypt. Check your passphrase.
@@ -655,16 +638,16 @@ Important reminders are sent as system notifications
 Notifications are off in system settings
 Open Notification Settings
 Accessibility
-Used for automatic pasting
-Not granted; automatic pasting is unavailable
+Used to apply clips
+Not granted; Apply is unavailable
 Open Permission Settings
 Copied — paste manually
-Target app is running as administrator and can't be pasted into automatically, but the content was copied — paste it manually.
-Couldn't switch back to the previous app. The content was copied — switch back and press Ctrl+V.
-Automatic paste failed
+Target app is running as administrator and can't be pasted into. The content was copied — paste it manually.
+Couldn't switch back to the previous app. The content was copied — switch back and paste manually.
+Apply failed
 The content was copied — paste it manually.
 Accessibility permission needed
-Enable it so GoPaste can paste automatically. The content was copied.
+Enable it so GoPaste can apply clips. The content was copied.
 Open Settings
 GitHub connected
 GitHub connection failed
@@ -781,17 +764,12 @@ GitHub 同步
 立即同步
 请先在设置中连接 GitHub 以启用同步
 立即同步
- · 已同步
- · 同步中…
- · 同步失败
 启用加密
 可选，开启后非明文存储在仓库
 加密口令
 输入加密口令
 保存
 重设
-口令已保存。
-已设置加密口令。
 请先设置加密口令，或关闭加密开关。
 确认关闭加密？
 远端数据将转为明文存储，并清除已保存的口令。
@@ -802,9 +780,9 @@ GitHub 同步
 确认覆盖远端数据？
 将用当前本地数据覆盖远端（口令框非空则加密存储）。
 确认覆盖
-已开启加密并同步。
-已关闭加密并同步。
-已用本地数据重置远端。
+已开启加密并同步
+已关闭加密并同步
+已用本地数据重置远端
 已同步
 正在同步中，请稍后再试。
 无法解密，请检查加密口令。
@@ -849,16 +827,16 @@ GitHub 同步
 系统已关闭通知
 打开系统通知设置
 辅助功能
-用于自动粘贴
-未授权，自动粘贴不可用
+用于应用剪贴板内容
+未授权，无法直接应用
 去授权
 已复制，请手动粘贴
-目标应用以管理员身份运行，无法自动粘贴，但已复制，请手动粘贴。
-无法切回原应用，内容已复制，请切回后按 Ctrl+V 粘贴。
-自动粘贴失败
+目标应用以管理员身份运行，无法直接应用，但已复制，请手动粘贴。
+无法切回原应用，内容已复制，请切回后手动粘贴。
+应用失败
 内容已复制，请手动粘贴。
 需要开启辅助功能权限
-开启后 GoPaste 才能自动粘贴，内容已复制。
+开启后 GoPaste 才能直接应用，内容已复制。
 打开设置
 GitHub 已连接
 GitHub 连接失败
@@ -868,7 +846,7 @@ GitHub 连接失败
 授权无效或已过期，请重新创建授权后重试。
 无法访问该仓库，请确认授权时已选中它并允许读写。
 GitHub 授权已失效
-请重新连接 GitHub 同步。
+请在设置中重新连接 GitHub 同步。
 同步剪贴板
 连接 GitHub 后可在多台设备间同步
 创建仓库
@@ -960,7 +938,6 @@ func init() {
 		i18n.MessageSpec{Key: "settingsHotkeyUnsupported", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsDaysOption", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsVersionFooter", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "syncStatusConnected", Params: []i18n.Param{{Name: "user", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "syncErrorPrefix", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "syncErrorRateLimited", Params: []i18n.Param{{Name: "seconds", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "uploadFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
@@ -1022,9 +999,6 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SettingsVersionFooter != nil {
 		s.SettingsVersionFooter = t.SettingsVersionFooter
-	}
-	if t.SyncStatusConnected != nil {
-		s.SyncStatusConnected = t.SyncStatusConnected
 	}
 	if t.SyncErrorPrefix != nil {
 		s.SyncErrorPrefix = t.SyncErrorPrefix
@@ -2003,51 +1977,6 @@ func SyncStatusLabel(cx *core.Scope) string { return textFor(cx, textSyncStatusL
 // SyncStatusLabel is the package's SyncStatusLabel in the language of msgs.
 func (msgs Messages) SyncStatusLabel() string { return msgs.text(textSyncStatusLabel) }
 
-// SyncStatusConnected says "Connected as @{user}"
-// in the language the app shows under cx.
-func SyncStatusConnected(cx *core.Scope, user string) string {
-	return For(cx).SyncStatusConnected(user)
-}
-
-// SyncStatusConnected is the package's SyncStatusConnected in the language of msgs.
-func (msgs Messages) SyncStatusConnected(user string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SyncStatusConnected(user))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "syncStatusConnected", user); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].SyncStatusConnected; f != nil {
-					return f(user)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "syncStatusConnected", user); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].SyncStatusConnected; f != nil {
-					return f(user)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "Connected as @" + msgs.arg(user)
-		case "zh-Hans":
-			return "已连接：@" + user
-		}
-	}
-}
-
 // SyncStatusSyncing says "Syncing…"
 // in the language the app shows under cx.
 func SyncStatusSyncing(cx *core.Scope) string { return textFor(cx, textSyncStatusSyncing) }
@@ -2108,27 +2037,6 @@ func SyncFooterSyncTooltip(cx *core.Scope) string { return textFor(cx, textSyncF
 // SyncFooterSyncTooltip is the package's SyncFooterSyncTooltip in the language of msgs.
 func (msgs Messages) SyncFooterSyncTooltip() string { return msgs.text(textSyncFooterSyncTooltip) }
 
-// SyncFooterSynced says " · Synced"
-// in the language the app shows under cx.
-func SyncFooterSynced(cx *core.Scope) string { return textFor(cx, textSyncFooterSynced) }
-
-// SyncFooterSynced is the package's SyncFooterSynced in the language of msgs.
-func (msgs Messages) SyncFooterSynced() string { return msgs.text(textSyncFooterSynced) }
-
-// SyncFooterSyncing says " · Syncing…"
-// in the language the app shows under cx.
-func SyncFooterSyncing(cx *core.Scope) string { return textFor(cx, textSyncFooterSyncing) }
-
-// SyncFooterSyncing is the package's SyncFooterSyncing in the language of msgs.
-func (msgs Messages) SyncFooterSyncing() string { return msgs.text(textSyncFooterSyncing) }
-
-// SyncFooterFailed says " · Sync failed"
-// in the language the app shows under cx.
-func SyncFooterFailed(cx *core.Scope) string { return textFor(cx, textSyncFooterFailed) }
-
-// SyncFooterFailed is the package's SyncFooterFailed in the language of msgs.
-func (msgs Messages) SyncFooterFailed() string { return msgs.text(textSyncFooterFailed) }
-
 // SyncEncryptionLabel says "Enable Encryption"
 // in the language the app shows under cx.
 func SyncEncryptionLabel(cx *core.Scope) string { return textFor(cx, textSyncEncryptionLabel) }
@@ -2174,24 +2082,6 @@ func SyncPassphraseReset(cx *core.Scope) string { return textFor(cx, textSyncPas
 
 // SyncPassphraseReset is the package's SyncPassphraseReset in the language of msgs.
 func (msgs Messages) SyncPassphraseReset() string { return msgs.text(textSyncPassphraseReset) }
-
-// SyncPassphraseSaved says "Passphrase saved."
-// in the language the app shows under cx.
-func SyncPassphraseSaved(cx *core.Scope) string { return textFor(cx, textSyncPassphraseSaved) }
-
-// SyncPassphraseSaved is the package's SyncPassphraseSaved in the language of msgs.
-func (msgs Messages) SyncPassphraseSaved() string { return msgs.text(textSyncPassphraseSaved) }
-
-// SyncPassphraseConfigured says "Passphrase is set."
-// in the language the app shows under cx.
-func SyncPassphraseConfigured(cx *core.Scope) string {
-	return textFor(cx, textSyncPassphraseConfigured)
-}
-
-// SyncPassphraseConfigured is the package's SyncPassphraseConfigured in the language of msgs.
-func (msgs Messages) SyncPassphraseConfigured() string {
-	return msgs.text(textSyncPassphraseConfigured)
-}
 
 // SyncPassphraseRequired says "Enter a passphrase or disable encryption."
 // in the language the app shows under cx.
@@ -2283,7 +2173,7 @@ func (msgs Messages) SyncResetRemoteConfirmAction() string {
 	return msgs.text(textSyncResetRemoteConfirmAction)
 }
 
-// SyncEncryptionEnabledRewritten says "Encryption enabled and synced."
+// SyncEncryptionEnabledRewritten says "Encryption enabled and synced"
 // in the language the app shows under cx.
 func SyncEncryptionEnabledRewritten(cx *core.Scope) string {
 	return textFor(cx, textSyncEncryptionEnabledRewritten)
@@ -2294,7 +2184,7 @@ func (msgs Messages) SyncEncryptionEnabledRewritten() string {
 	return msgs.text(textSyncEncryptionEnabledRewritten)
 }
 
-// SyncEncryptionDisabledRewritten says "Encryption turned off and synced."
+// SyncEncryptionDisabledRewritten says "Encryption turned off and synced"
 // in the language the app shows under cx.
 func SyncEncryptionDisabledRewritten(cx *core.Scope) string {
 	return textFor(cx, textSyncEncryptionDisabledRewritten)
@@ -2305,7 +2195,7 @@ func (msgs Messages) SyncEncryptionDisabledRewritten() string {
 	return msgs.text(textSyncEncryptionDisabledRewritten)
 }
 
-// SyncRemoteResetDone says "Remote reset with local data."
+// SyncRemoteResetDone says "Remote reset with local data"
 // in the language the app shows under cx.
 func SyncRemoteResetDone(cx *core.Scope) string { return textFor(cx, textSyncRemoteResetDone) }
 
@@ -2943,7 +2833,7 @@ func (msgs Messages) SettingsAccessibilityLabel() string {
 	return msgs.text(textSettingsAccessibilityLabel)
 }
 
-// SettingsAccessibilityDetail says "Used for automatic pasting"
+// SettingsAccessibilityDetail says "Used to apply clips"
 // in the language the app shows under cx.
 func SettingsAccessibilityDetail(cx *core.Scope) string {
 	return textFor(cx, textSettingsAccessibilityDetail)
@@ -2954,7 +2844,7 @@ func (msgs Messages) SettingsAccessibilityDetail() string {
 	return msgs.text(textSettingsAccessibilityDetail)
 }
 
-// SettingsAccessibilityDeniedDetail says "Not granted; automatic pasting is unavailable"
+// SettingsAccessibilityDeniedDetail says "Not granted; Apply is unavailable"
 // in the language the app shows under cx.
 func SettingsAccessibilityDeniedDetail(cx *core.Scope) string {
 	return textFor(cx, textSettingsAccessibilityDeniedDetail)
@@ -2987,7 +2877,7 @@ func (msgs Messages) NotificationPasteCopiedTitle() string {
 	return msgs.text(textNotificationPasteCopiedTitle)
 }
 
-// NotificationPasteElevatedBody says "Target app is running as administrator and can't be pasted into automatically, but the content was copied — paste it manually."
+// NotificationPasteElevatedBody says "Target app is running as administrator and can't be pasted into. The content was copied — paste it manually."
 // in the language the app shows under cx.
 func NotificationPasteElevatedBody(cx *core.Scope) string {
 	return textFor(cx, textNotificationPasteElevatedBody)
@@ -2998,7 +2888,7 @@ func (msgs Messages) NotificationPasteElevatedBody() string {
 	return msgs.text(textNotificationPasteElevatedBody)
 }
 
-// NotificationPasteFocusRestoreBody says "Couldn't switch back to the previous app. The content was copied — switch back and press Ctrl+V."
+// NotificationPasteFocusRestoreBody says "Couldn't switch back to the previous app. The content was copied — switch back and paste manually."
 // in the language the app shows under cx.
 func NotificationPasteFocusRestoreBody(cx *core.Scope) string {
 	return textFor(cx, textNotificationPasteFocusRestoreBody)
@@ -3009,7 +2899,7 @@ func (msgs Messages) NotificationPasteFocusRestoreBody() string {
 	return msgs.text(textNotificationPasteFocusRestoreBody)
 }
 
-// NotificationPasteFailedTitle says "Automatic paste failed"
+// NotificationPasteFailedTitle says "Apply failed"
 // in the language the app shows under cx.
 func NotificationPasteFailedTitle(cx *core.Scope) string {
 	return textFor(cx, textNotificationPasteFailedTitle)
@@ -3042,7 +2932,7 @@ func (msgs Messages) NotificationAccessibilityTitle() string {
 	return msgs.text(textNotificationAccessibilityTitle)
 }
 
-// NotificationAccessibilityBody says "Enable it so GoPaste can paste automatically. The content was copied."
+// NotificationAccessibilityBody says "Enable it so GoPaste can apply clips. The content was copied."
 // in the language the app shows under cx.
 func NotificationAccessibilityBody(cx *core.Scope) string {
 	return textFor(cx, textNotificationAccessibilityBody)

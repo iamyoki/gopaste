@@ -121,7 +121,6 @@ type syncController struct {
 	connected              *core.Signal[bool]
 	hasSynced              *core.Signal[bool]
 	lastSyncedAt           *core.Signal[time.Time]
-	user                   *core.Signal[string]
 	repo                   *core.Signal[string]
 	repoPrivate            *core.Signal[bool]
 	connectOpen            *core.Signal[bool]
@@ -132,7 +131,6 @@ type syncController struct {
 	errorMsg               *core.Signal[string]
 	encryptionOn           *core.Signal[bool]
 	passphraseDraft        *core.Signal[string]
-	passphraseSaved        *core.Signal[string]
 	passphraseConfigured   *core.Signal[bool]
 	passphraseEditing      *core.Signal[bool]
 	decryptFailed          *core.Signal[bool]
@@ -180,7 +178,6 @@ func newSyncController(opts syncControllerOptions) *syncController {
 		connected:              core.NewSignal(cx, false),
 		hasSynced:              core.NewSignal(cx, false),
 		lastSyncedAt:           core.NewSignal(cx, time.Time{}),
-		user:                   core.NewSignal(cx, ""),
 		repo:                   core.NewSignal(cx, ""),
 		repoPrivate:            core.NewSignal(cx, opts.initialPrivate),
 		connectOpen:            core.NewSignal(cx, false),
@@ -191,7 +188,6 @@ func newSyncController(opts syncControllerOptions) *syncController {
 		errorMsg:               core.NewSignal(cx, ""),
 		encryptionOn:           core.NewSignal(cx, opts.initialEncOn),
 		passphraseDraft:        core.NewSignal(cx, ""),
-		passphraseSaved:        core.NewSignal(cx, ""),
 		passphraseConfigured:   core.NewSignal(cx, false),
 		passphraseEditing:      core.NewSignal(cx, false),
 		decryptFailed:          core.NewSignal(cx, false),
@@ -312,7 +308,7 @@ func (c *syncController) start() {
 			c.connected.Set(true)
 			c.repo.Set(syncer.RepoFullName())
 		})
-		login, err := syncer.AuthenticatedUser(bgCtx)
+		_, err = syncer.AuthenticatedUser(bgCtx)
 		if bgCtx.Err() != nil {
 			return
 		}
@@ -330,7 +326,6 @@ func (c *syncController) start() {
 				return
 			}
 			c.connected.Set(true)
-			c.user.Set(login)
 			c.repo.Set(syncer.RepoFullName())
 			c.runSync(false, true)
 		})
@@ -395,28 +390,7 @@ func (c *syncController) handleSyncError(err error, fromAutoSync bool) {
 	}
 	if errors.Is(err, clip.ErrSyncUnauthorized) {
 		wasConnected := c.connected.GetUntracked()
-		c.connected.Set(false)
-		c.hasSynced.Set(false)
-		c.lastSyncedAt.Set(time.Time{})
-		c.user.Set("")
-		c.repo.Set("")
-		c.repoPrivate.Set(true)
-		_ = c.persistPrefs(func(p *clip.Settings) {
-			p.SyncRepoFullName = ""
-			p.SetSyncRepoPrivate(true)
-		})
-		if c.syncer != nil {
-			c.syncer.SetRepoFullName("")
-			c.syncer.ResetSession()
-		}
-		if c.secrets != nil && c.syncer != nil {
-			tokenKey := c.syncer.TokenKey()
-			secrets := c.secrets
-			bgCtx := c.rootCtx
-			go func() {
-				_ = secrets.Delete(bgCtx, tokenKey)
-			}()
-		}
+		c.resetConnectionState()
 		if wasConnected && c.notify != nil {
 			c.notify(syncAuthExpiredNotification(c.root))
 		}
@@ -607,6 +581,16 @@ func (c *syncController) connect() {
 				}
 			}
 		}
+		resetConnectFailure := func(err error) {
+			c.connecting.Set(false)
+			c.connectOpen.Set(true)
+			c.authDraft.Set("")
+			syncer.SetRepoFullName("")
+			syncer.ResetSession()
+			if c.notify != nil {
+				c.notify(syncConnectFailureNotification(root, err))
+			}
+		}
 		fail := func(err error) {
 			cleanupToken()
 			if connectCtx.Err() != nil {
@@ -616,14 +600,7 @@ func (c *syncController) connect() {
 				if c.connectGen != gen || c.rootCtx.Err() != nil {
 					return
 				}
-				c.connecting.Set(false)
-				c.connectOpen.Set(true)
-				c.authDraft.Set("")
-				syncer.SetRepoFullName("")
-				syncer.ResetSession()
-				if c.notify != nil {
-					c.notify(syncConnectFailureNotification(root, err))
-				}
+				resetConnectFailure(err)
 			})
 		}
 
@@ -641,9 +618,12 @@ func (c *syncController) connect() {
 			return
 		}
 		stored = true
+		if connectCtx.Err() != nil {
+			cleanupToken()
+			return
+		}
 		syncer.SetRepoFullName(repoInfo.FullName)
-		login, err := syncer.AuthenticatedUser(ctx)
-		if err != nil {
+		if _, err := syncer.AuthenticatedUser(ctx); err != nil {
 			fail(err)
 			return
 		}
@@ -654,22 +634,15 @@ func (c *syncController) connect() {
 
 		root.Post(func() {
 			if c.connectGen != gen || c.rootCtx.Err() != nil {
-				cleanupToken()
+				go cleanupToken()
 				return
 			}
 			if err := c.persistPrefs(func(p *clip.Settings) {
 				p.SyncRepoFullName = repoInfo.FullName
 				p.SetSyncRepoPrivate(repoInfo.Private)
 			}); err != nil {
-				cleanupToken()
-				c.connecting.Set(false)
-				c.connectOpen.Set(true)
-				c.authDraft.Set("")
-				syncer.SetRepoFullName("")
-				syncer.ResetSession()
-				if c.notify != nil {
-					c.notify(syncConnectFailureNotification(root, err))
-				}
+				go cleanupToken()
+				resetConnectFailure(err)
 				return
 			}
 			c.sessionGen++
@@ -677,12 +650,8 @@ func (c *syncController) connect() {
 			c.connectOpen.Set(false)
 			c.authDraft.Set("")
 			c.connected.Set(true)
-			c.hasSynced.Set(true)
-			c.lastSyncedAt.Set(c.now())
-			c.user.Set(login)
 			c.repo.Set(repoInfo.FullName)
 			c.repoPrivate.Set(repoInfo.Private)
-			c.connectOpen.Set(false)
 			c.errorMsg.Set("")
 			c.statusMsg.Set("")
 			if c.notify != nil {
@@ -693,10 +662,7 @@ func (c *syncController) connect() {
 	}()
 }
 
-func (c *syncController) disconnect() {
-	if c.root == nil {
-		return
-	}
+func (c *syncController) resetConnectionState() {
 	c.connectGen++
 	c.passphraseGen++
 	c.sessionGen++
@@ -729,7 +695,6 @@ func (c *syncController) disconnect() {
 	c.hasSynced.Set(false)
 	c.lastSyncedAt.Set(time.Time{})
 	c.reenteringPassphrase = false
-	c.user.Set("")
 	c.repo.Set("")
 	c.repoPrivate.Set(true)
 	c.connectOpen.Set(false)
@@ -738,7 +703,6 @@ func (c *syncController) disconnect() {
 	c.syncing.Set(false)
 	c.statusMsg.Set("")
 	c.errorMsg.Set("")
-	c.passphraseSaved.Set("")
 	c.passphraseDraft.Set("")
 	c.passphraseConfigured.Set(false)
 	c.passphraseEditing.Set(false)
@@ -750,6 +714,13 @@ func (c *syncController) disconnect() {
 	c.rateLimitUntil = time.Time{}
 }
 
+func (c *syncController) disconnect() {
+	if c.root == nil {
+		return
+	}
+	c.resetConnectionState()
+}
+
 func (c *syncController) setEncryptionEnabled(on bool) {
 	if c.syncer == nil || c.syncing.GetUntracked() {
 		return
@@ -759,7 +730,6 @@ func (c *syncController) setEncryptionEnabled(on bool) {
 		// snapshot.enc rewrite happen when a non-empty passphrase is saved.
 		c.encryptionOn.Set(true)
 		c.errorMsg.Set("")
-		c.passphraseSaved.Set("")
 		return
 	}
 	// Encrypted -> Plaintext: require secondary confirmation when connected or
@@ -784,7 +754,6 @@ type forcedTransitionOpts struct {
 	checkPassGen bool
 	successMsg   func(*core.Scope) string
 	clearDraft   bool
-	savedMsg     func(*core.Scope) string
 }
 
 // runForcedEncryptionTransition executes a single cancellable ForcePushSnapshot
@@ -820,9 +789,6 @@ func (c *syncController) runForcedEncryptionTransition(opts forcedTransitionOpts
 			if c.sessionGen == sessGen && (!opts.checkPassGen || c.passphraseGen == passGen) {
 				c.syncing.Set(false)
 				c.handleSyncError(err, false)
-				if opts.savedMsg != nil {
-					c.passphraseSaved.Set("")
-				}
 			}
 		})
 	}
@@ -865,9 +831,6 @@ func (c *syncController) runForcedEncryptionTransition(opts forcedTransitionOpts
 			if err := c.persistPrefs(func(p *clip.Settings) { p.SetEncryptionEnabled(opts.targetEnc) }); err != nil {
 				c.syncing.Set(false)
 				c.errorMsg.Set(err.Error())
-				if opts.savedMsg != nil {
-					c.passphraseSaved.Set("")
-				}
 				return
 			}
 			syncer.SetEncryptionEnabled(opts.targetEnc)
@@ -879,9 +842,6 @@ func (c *syncController) runForcedEncryptionTransition(opts forcedTransitionOpts
 			c.passphraseEditing.Set(false)
 			if opts.clearDraft {
 				c.passphraseDraft.Set("")
-				c.passphraseSaved.Set("")
-			} else if opts.savedMsg != nil {
-				c.passphraseSaved.Set(opts.savedMsg(root))
 			}
 			c.decryptFailed.Set(false)
 			c.reenteringPassphrase = false
@@ -909,7 +869,6 @@ func (c *syncController) confirmDisableEncryption() {
 		c.encryptionOn.Set(false)
 		c.passphraseDraft.Set("")
 		c.passphraseConfigured.Set(false)
-		c.passphraseSaved.Set("")
 		c.decryptFailed.Set(false)
 		c.reenteringPassphrase = false
 		c.errorMsg.Set("")
@@ -936,7 +895,6 @@ func (c *syncController) savePassphrase() {
 	pass := c.passphraseDraft.GetUntracked()
 	if pass == "" {
 		c.errorMsg.Set(locales.SyncPassphraseRequired(root))
-		c.passphraseSaved.Set("")
 		return
 	}
 
@@ -959,7 +917,7 @@ func (c *syncController) savePassphrase() {
 			passphrase:   pass,
 			checkPassGen: true,
 			successMsg:   locales.SyncEncryptionEnabledRewritten,
-			savedMsg:     locales.SyncPassphraseSaved,
+			clearDraft:   true,
 		})
 		return
 	}
@@ -984,7 +942,6 @@ func (c *syncController) savePassphrase() {
 						return
 					}
 					c.errorMsg.Set(formatSyncError(root, err))
-					c.passphraseSaved.Set("")
 				})
 				return
 			}
@@ -1010,7 +967,6 @@ func (c *syncController) savePassphrase() {
 			c.passphraseConfigured.Set(true)
 			c.passphraseEditing.Set(false)
 			c.passphraseDraft.Set("")
-			c.passphraseSaved.Set(locales.SyncPassphraseSaved(root))
 		})
 	}()
 }
@@ -1042,7 +998,6 @@ func (c *syncController) retryDecryptWithPassphrase(pass string, passGen uint64)
 			if c.sessionGen == sessGen && c.passphraseGen == passGen {
 				c.syncing.Set(false)
 				c.reenteringPassphrase = true
-				c.passphraseSaved.Set("")
 				c.handleSyncError(err, false)
 			}
 		})
@@ -1080,7 +1035,6 @@ func (c *syncController) retryDecryptWithPassphrase(pass string, passGen uint64)
 			if err := c.persistPrefs(func(p *clip.Settings) { p.SetEncryptionEnabled(true) }); err != nil {
 				c.syncing.Set(false)
 				c.errorMsg.Set(err.Error())
-				c.passphraseSaved.Set("")
 				return
 			}
 			if syncer != nil {
@@ -1096,7 +1050,6 @@ func (c *syncController) retryDecryptWithPassphrase(pass string, passGen uint64)
 			c.decryptFailed.Set(false)
 			c.reenteringPassphrase = false
 			c.errorMsg.Set("")
-			c.passphraseSaved.Set(locales.SyncPassphraseSaved(root))
 			c.statusMsg.Set(locales.SyncLastSynced(root))
 			c.notifySynced()
 		})
@@ -1179,6 +1132,9 @@ func (c *syncController) uploadClipSource(it clip.Clip) {
 				case errors.Is(err, clip.ErrFileTooLarge):
 					c.uploadError.Set(locales.UploadTooLarge(root))
 				case errors.Is(err, clip.ErrSyncNotAuthenticated):
+					c.uploadError.Set(locales.UploadNotConnected(root))
+				case errors.Is(err, clip.ErrSyncUnauthorized):
+					c.handleSyncError(err, false)
 					c.uploadError.Set(locales.UploadNotConnected(root))
 				default:
 					c.uploadError.Set(locales.UploadFailed(root, formatSyncError(root, err)))
