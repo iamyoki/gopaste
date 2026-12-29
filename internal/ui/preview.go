@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -128,9 +129,9 @@ func (p *previewState) stepZoom(delta int) {
 		p.clampCurrentPan()
 		return
 	}
-	for i := len(imageZoomLevels) - 1; i >= 0; i-- {
-		if imageZoomLevels[i] < cur {
-			p.zoomPct.Set(imageZoomLevels[i])
+	for _, imageZoomLevel := range slices.Backward(imageZoomLevels) {
+		if imageZoomLevel < cur {
+			p.zoomPct.Set(imageZoomLevel)
 			p.clampCurrentPan()
 			return
 		}

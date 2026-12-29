@@ -10,9 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Added `go fmt ./...` to `task check` and a formatting check to CI, and formatted the existing Go files that were not gofmt-clean.
 - Split CI and Release into [`.github/workflows/test.yml`](.github/workflows/test.yml) (push/PR checks and tests) and [`.github/workflows/release.yml`](.github/workflows/release.yml) (tag-triggered lightweight `nsgo check`/`go fmt`/tag validation plus dual-platform release build & publish) to eliminate duplicate test runs and runner contention during releases.
+- Applied and reviewed repo-wide `go fix ./...` modernizations (`range`-over-int, `slices`, `maps`, `strings.Cut`/`SplitSeq`/`FieldsSeq`, `errors.AsType`, and embedded struct literal cleanup) following the NSGo v0.8.0 upgrade (#30).
 
 ### Fixed
 - Window geometry (Main Panel position/size, Preview Panel size, sidebar width) is remembered in memory only for the current session and resets to defaults on restart; the footer restore button works within the session and hides after restart. Removed `Settings.SidebarWidth`, `Settings.PreviewWidth`/`PreviewHeight`, and the legacy `Settings.Panel*` geometry fields and persistence code.
+- Removed the dead `secs` local variable in `RateLimitError.Error()` (`internal/domain/clip/ports.go`), which `go fix`'s `minmax` rewrite exposed as an unused-variable compile error (#30).
 
 ## [0.5.0] - 2026-12-29
 

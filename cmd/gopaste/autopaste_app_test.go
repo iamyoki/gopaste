@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -257,13 +258,7 @@ func TestAutoPasteAccessibilityDeniedDegradesGracefully(t *testing.T) {
 	}
 
 	panel.Press("id:open-accessibility-settings")
-	found := false
-	for _, p := range app.PermissionSettings {
-		if p == core.PermissionAccessibility {
-			found = true
-			break
-		}
-	}
+	found := slices.Contains(app.PermissionSettings, core.PermissionAccessibility)
 	if !found {
 		t.Fatalf("PermissionSettings = %v, want %v", app.PermissionSettings, core.PermissionAccessibility)
 	}
@@ -633,8 +628,8 @@ func TestApplyElevatedTargetSkipsPasterAndShowsBanner(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
 	focus := &fakeElevatedFocusRestorer{
-		fakeFocusRestorer: fakeFocusRestorer{restoreOK: true},
-		elevated:          true,
+		restoreOK: true,
+		elevated:  true,
 	}
 	paster := &fakePaster{}
 	app := nsgotest.StartApp(t, appWithPasterAndFocus(t.TempDir(), paster, focus), desktopEnv(core.OSWindows))

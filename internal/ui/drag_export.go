@@ -57,7 +57,7 @@ func sanitizeDragFileStem(raw string, maxRunes int) string {
 }
 
 func firstNonEmptyLine(s string) string {
-	for _, line := range strings.Split(s, "\n") {
+	for line := range strings.SplitSeq(s, "\n") {
 		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
 		if line != "" {
 			return line

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -814,9 +815,7 @@ func newFakeTombstoneStore() *fakeTombstoneStore {
 
 func (s *fakeTombstoneStore) ListTombstones(_ context.Context) (map[string]time.Time, error) {
 	out := make(map[string]time.Time, len(s.tombstones))
-	for k, v := range s.tombstones {
-		out[k] = v
-	}
+	maps.Copy(out, s.tombstones)
 	return out, nil
 }
 

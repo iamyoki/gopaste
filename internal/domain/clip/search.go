@@ -69,7 +69,7 @@ func (s kindKeywordsSource) String(i int) string {
 }
 
 func splitMixedQuery(q string) (cjkTokens, asciiTokens []string) {
-	for _, part := range strings.Fields(q) {
+	for part := range strings.FieldsSeq(q) {
 		var cur strings.Builder
 		curIsCJK := false
 		hasCur := false

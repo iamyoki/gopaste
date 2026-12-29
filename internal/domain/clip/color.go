@@ -159,7 +159,7 @@ func splitColorArgs(body string) (args []string, alphaStr string, ok bool) {
 			return nil, "", false
 		}
 		args = make([]string, 3)
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			p := strings.TrimSpace(parts[i])
 			if p == "" || strings.ContainsAny(p, " \t") {
 				return nil, "", false
@@ -177,12 +177,12 @@ func splitColorArgs(body string) (args []string, alphaStr string, ok bool) {
 
 	// Modern space-separated syntax: "c1 c2 c3" or "c1 c2 c3 / a".
 	mainPart := body
-	if slash := strings.IndexByte(body, '/'); slash >= 0 {
-		if strings.IndexByte(body[slash+1:], '/') >= 0 {
+	if before, after, ok := strings.Cut(body, "/"); ok {
+		if strings.IndexByte(after, '/') >= 0 {
 			return nil, "", false
 		}
-		mainPart = body[:slash]
-		alphaStr = strings.TrimSpace(body[slash+1:])
+		mainPart = before
+		alphaStr = strings.TrimSpace(after)
 		if alphaStr == "" || strings.ContainsAny(alphaStr, " \t") {
 			return nil, "", false
 		}

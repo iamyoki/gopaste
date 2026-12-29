@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -87,12 +88,7 @@ func isPresenceSensitiveFormat(format string) bool {
 }
 
 func hasPresenceSensitiveFormat(formats []string) bool {
-	for _, f := range formats {
-		if isPresenceSensitiveFormat(f) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(formats, isPresenceSensitiveFormat)
 }
 
 func hasHistoryOptOutFormat(formats []string) bool {

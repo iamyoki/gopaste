@@ -1014,8 +1014,8 @@ func (f *fakeStructuredOCRAdapter) RecognizeStructured(_ context.Context, _ []by
 func makeSizedPNG(t *testing.T, w, h int) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			img.SetRGBA(x, y, color.RGBA{R: 240, G: 240, B: 240, A: 255})
 		}
 	}

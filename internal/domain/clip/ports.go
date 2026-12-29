@@ -49,10 +49,6 @@ func (e *RateLimitError) Error() string {
 	if e == nil {
 		return "clip: sync rate limited"
 	}
-	secs := int(e.RetryAfter.Round(time.Second).Seconds())
-	if secs < 1 {
-		secs = 1
-	}
 	if e.Message != "" {
 		return "clip: sync rate limited (" + e.Message + ")"
 	}

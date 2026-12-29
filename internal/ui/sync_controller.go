@@ -389,8 +389,7 @@ func (c *syncController) handleSyncError(err error, fromAutoSync bool) {
 	if errors.Is(err, clip.ErrSyncDecryptionFailed) {
 		c.decryptFailed.Set(true)
 	}
-	var rlErr *clip.RateLimitError
-	if errors.As(err, &rlErr) {
+	if rlErr, ok := errors.AsType[*clip.RateLimitError](err); ok {
 		backoff := rlErr.RetryAfter
 		if backoff <= 0 {
 			backoff = 60 * time.Second

@@ -92,7 +92,7 @@ func isWinPresenceSensitive(name string) bool {
 }
 
 func openWinClipboardRetry(ctx context.Context) bool {
-	for attempt := 0; attempt < 8; attempt++ {
+	for attempt := range 8 {
 		if ctx.Err() != nil {
 			return false
 		}
@@ -156,7 +156,7 @@ func readWinDropFiles(h uintptr) []string {
 	}
 	paths := make([]string, 0, count)
 	var buf []uint16
-	for i := uintptr(0); i < count; i++ {
+	for i := range count {
 		length, _, _ := procDragQueryFileW.Call(h, i, 0, 0)
 		if length == 0 {
 			continue

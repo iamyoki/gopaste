@@ -201,7 +201,7 @@ func TestStoreConcurrentSaveMediaAndGC(t *testing.T) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		for i := 0; i < 40; i++ {
+		for i := range 40 {
 			payload := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, byte(i), byte(i>>8))
 			if _, _, err := svc.Capture(ctx, clip.CaptureInput{Kind: clip.KindImage, ImageData: payload}); err != nil {
 				errCh <- err
@@ -211,7 +211,7 @@ func TestStoreConcurrentSaveMediaAndGC(t *testing.T) {
 	}()
 	go func() {
 		defer wg.Done()
-		for i := 0; i < 40; i++ {
+		for range 40 {
 			if _, err := store.ClearUnpinned(ctx); err != nil {
 				errCh <- err
 				return

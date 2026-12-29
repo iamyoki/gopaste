@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -647,8 +648,8 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 
 		reqs := panel.Window()
 		orderIdx := -1
-		for i := len(reqs) - 1; i >= 0; i-- {
-			if reqs[i].Action == nsgotest.WindowOrderFront {
+		for i, req := range slices.Backward(reqs) {
+			if req.Action == nsgotest.WindowOrderFront {
 				orderIdx = i
 				break
 			}
@@ -855,9 +856,9 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 				reqs := panel.Window()
 				var latestPlace nsgotest.WindowRequest
 				var foundPlace bool
-				for i := len(reqs) - 1; i >= 0; i-- {
-					if reqs[i].Action == nsgotest.WindowSetAnchor || (reqs[i].Action == nsgotest.WindowShow && reqs[i].Placement != 0) {
-						latestPlace = reqs[i]
+				for _, req := range slices.Backward(reqs) {
+					if req.Action == nsgotest.WindowSetAnchor || (req.Action == nsgotest.WindowShow && req.Placement != 0) {
+						latestPlace = req
 						foundPlace = true
 						break
 					}
@@ -906,9 +907,9 @@ func TestMainPanelDragPersistsAcrossPreviewAndTrayFlows(t *testing.T) {
 				reqs := panel.Window()
 				var latestPlace nsgotest.WindowRequest
 				var foundPlace bool
-				for i := len(reqs) - 1; i >= 0; i-- {
-					if reqs[i].Action == nsgotest.WindowSetAnchor || (reqs[i].Action == nsgotest.WindowShow && reqs[i].Placement != 0) {
-						latestPlace = reqs[i]
+				for _, req := range slices.Backward(reqs) {
+					if req.Action == nsgotest.WindowSetAnchor || (req.Action == nsgotest.WindowShow && req.Placement != 0) {
+						latestPlace = req
 						foundPlace = true
 						break
 					}
