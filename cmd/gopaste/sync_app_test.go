@@ -25,35 +25,46 @@ import (
 	"gopaste/internal/ui"
 )
 
+type testTreeReqEntry struct {
+	Path string  `json:"path"`
+	Mode string  `json:"mode"`
+	Type string  `json:"type"`
+	SHA  *string `json:"sha"`
+}
+
 // testGitHubServer mocks GitHub fine-grained authorization + REST / Git Data API for headless app tests.
 type testGitHubServer struct {
-	mu             sync.Mutex
-	server         *httptest.Server
-	user           string
-	repo           string
-	repoExists     bool
-	repoPrivate    bool
-	multiRepo      bool
-	extraUserRepos []string
-	unauthorized   bool
-	connectGate    chan struct{}
-	uploadCalls    atomic.Int32
-	pushCalls      atomic.Int32
-	pullCalls      atomic.Int32
-	apiCalls       atomic.Int32
-	nextSyncStatus atomic.Int32
-	retryAfter     string
-	blobs          map[string][]byte
-	trees          map[string][]map[string]any
-	commits        map[string]map[string]any
-	refs           map[string]string
-	lastSnapRaw    []byte
-	lastSnapPath   string
-	lastTreePaths  []string
-	blobSeq        atomic.Int64
-	treeSeq        atomic.Int64
-	commitSeq      atomic.Int64
-	seedSeq        atomic.Int64
+	mu                 sync.Mutex
+	server             *httptest.Server
+	user               string
+	repo               string
+	repoExists         bool
+	repoPrivate        bool
+	multiRepo          bool
+	extraUserRepos     []string
+	unauthorized       bool
+	connectGate        chan struct{}
+	uploadCalls        atomic.Int32
+	pushCalls          atomic.Int32
+	pullCalls          atomic.Int32
+	apiCalls           atomic.Int32
+	nextSyncStatus     atomic.Int32
+	retryAfter         string
+	blobs              map[string][]byte
+	trees              map[string][]map[string]any
+	commits            map[string]map[string]any
+	refs               map[string]string
+	lastSnapRaw        []byte
+	lastSnapPath       string
+	lastTreePaths      []string
+	lastTreeBase       string
+	lastTreeReqEntries []testTreeReqEntry
+	lastCommitParents  []string
+	lastRefForce       bool
+	blobSeq            atomic.Int64
+	treeSeq            atomic.Int64
+	commitSeq          atomic.Int64
+	seedSeq            atomic.Int64
 }
 
 func newTestGitHubServer(t *testing.T, user, repo string) *testGitHubServer {
@@ -117,6 +128,48 @@ func (g *testGitHubServer) seedEncryptedSnapshot(t *testing.T, snap github.Snaps
 	}
 	g.commits[commitID] = map[string]any{"tree": treeID, "parents": []string{}}
 	g.refs["main"] = commitID
+}
+
+func (g *testGitHubServer) isAncestorLocked(ancestor, descendant string) bool {
+	if ancestor == "" || ancestor == descendant {
+		return true
+	}
+	visited := make(map[string]bool)
+	queue := []string{descendant}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		if cur == "" || visited[cur] {
+			continue
+		}
+		visited[cur] = true
+		c, ok := g.commits[cur]
+		if !ok {
+			continue
+		}
+		switch parents := c["parents"].(type) {
+		case []string:
+			for _, p := range parents {
+				if p == ancestor {
+					return true
+				}
+				if !visited[p] {
+					queue = append(queue, p)
+				}
+			}
+		case []any:
+			for _, pv := range parents {
+				p, _ := pv.(string)
+				if p == ancestor {
+					return true
+				}
+				if !visited[p] {
+					queue = append(queue, p)
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
@@ -245,23 +298,60 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	case r.Method == http.MethodPost && r.URL.Path == repoPrefix+"/git/trees":
 		var req struct {
-			Tree []map[string]any `json:"tree"`
+			BaseTree string             `json:"base_tree"`
+			Tree     []testTreeReqEntry `json:"tree"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		sha := fmt.Sprintf("tree-%d", g.treeSeq.Add(1))
-		var paths []string
 		g.mu.Lock()
-		g.trees[sha] = req.Tree
-		for _, entry := range req.Tree {
-			p, _ := entry["path"].(string)
-			bsha, _ := entry["sha"].(string)
-			paths = append(paths, p)
-			if p == "snapshot.json" || p == "snapshot.enc" {
-				g.lastSnapPath = p
-				g.lastSnapRaw = append([]byte(nil), g.blobs[bsha]...)
+		merged := make(map[string]map[string]any)
+		if req.BaseTree != "" {
+			baseEntries, ok := g.trees[req.BaseTree]
+			if !ok {
+				g.mu.Unlock()
+				w.WriteHeader(http.StatusNotFound)
+				_ = json.NewEncoder(w).Encode(map[string]any{"message": "base_tree not found"})
+				return
+			}
+			for _, e := range baseEntries {
+				p, _ := e["path"].(string)
+				merged[p] = e
 			}
 		}
+		for _, entry := range req.Tree {
+			if entry.SHA == nil {
+				delete(merged, entry.Path)
+				continue
+			}
+			mode := entry.Mode
+			if mode == "" {
+				mode = "100644"
+			}
+			typ := entry.Type
+			if typ == "" {
+				typ = "blob"
+			}
+			merged[entry.Path] = map[string]any{
+				"path": entry.Path,
+				"mode": mode,
+				"type": typ,
+				"sha":  *entry.SHA,
+			}
+			if entry.Path == "snapshot.json" || entry.Path == "snapshot.enc" {
+				g.lastSnapPath = entry.Path
+				g.lastSnapRaw = append([]byte(nil), g.blobs[*entry.SHA]...)
+			}
+		}
+		resolved := make([]map[string]any, 0, len(merged))
+		paths := make([]string, 0, len(merged))
+		for p, e := range merged {
+			paths = append(paths, p)
+			resolved = append(resolved, e)
+		}
+		g.trees[sha] = resolved
 		g.lastTreePaths = paths
+		g.lastTreeBase = req.BaseTree
+		g.lastTreeReqEntries = append([]testTreeReqEntry(nil), req.Tree...)
 		g.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"sha": sha})
@@ -283,8 +373,17 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		var req map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		sha := fmt.Sprintf("commit-%d", g.commitSeq.Add(1))
+		var parents []string
+		if rawParents, ok := req["parents"].([]any); ok {
+			for _, pv := range rawParents {
+				if p, ok := pv.(string); ok {
+					parents = append(parents, p)
+				}
+			}
+		}
 		g.mu.Lock()
 		g.commits[sha] = req
+		g.lastCommitParents = parents
 		g.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"sha": sha})
@@ -335,7 +434,14 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		g.mu.Lock()
-		_, exists := g.refs[branch]
+		curHead, exists := g.refs[branch]
+		g.lastRefForce = req.Force
+		if exists && !req.Force && !g.isAncestorLocked(curHead, req.SHA) {
+			g.mu.Unlock()
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_ = json.NewEncoder(w).Encode(map[string]any{"message": "Update is not a fast forward"})
+			return
+		}
 		if exists {
 			g.refs[branch] = req.SHA
 		}
@@ -1433,4 +1539,130 @@ func TestManualUploadTimestampPerClipAndTooltip(t *testing.T) {
 			t.Fatalf("after restart uploaded video sync meta = %q, want %q", got, "Just now")
 		}
 	})
+}
+
+func TestSyncAppIncrementalCommitsNoOpSkipAndEncryptionCompaction(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	gh := newTestGitHubServer(t, "alice", "gopaste-sync")
+	dataDir := t.TempDir()
+	app := nsgotest.StartApp(
+		t,
+		makeSyncTestApp(dataDir, gh, nil, ui.WithSyncSchedule(200*time.Millisecond, 0, 0)),
+		desktopEnv(core.OSWindows),
+		nsgotest.Secrets(map[string]string{
+			github.SecretTokenKey: "gho_e2e_inc",
+		}),
+	)
+
+	// 1. Wait for initial connect & pull, then copy a note to trigger the initial
+	// orphan compaction commit on the empty branch.
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return !panel.Find("id:footer-sync-btn").Props.Disabled
+	}, "initial connect & pull complete")
+	simulateCopy(app, "initial-note")
+	app.Advance(300 * time.Millisecond)
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return gh.pushCalls.Load() >= 1
+	}, "initial orphan snapshot push")
+	gh.mu.Lock()
+	if gh.lastTreeBase != "" || len(gh.lastCommitParents) != 0 || !gh.lastRefForce {
+		gh.mu.Unlock()
+		t.Fatalf("initial push must be orphan compact, got base_tree=%q parents=%v force=%v",
+			gh.lastTreeBase, gh.lastCommitParents, gh.lastRefForce)
+	}
+	gh.mu.Unlock()
+
+	// 2. Copy an image -> incremental commit (non-empty base_tree, 1 parent, force=false).
+	pngBytes := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 'I', 'H', 'D', 'R', 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde}
+	imgHash := clip.ComputeHash(clip.KindImage, pngBytes)
+	pushesBeforeAdd := gh.pushCalls.Load()
+	simulateImageCopy(app, pngBytes)
+	app.Advance(300 * time.Millisecond)
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return gh.pushCalls.Load() == pushesBeforeAdd+1
+	}, "incremental image add push")
+	gh.mu.Lock()
+	addBase := gh.lastTreeBase
+	addParents := append([]string(nil), gh.lastCommitParents...)
+	addForce := gh.lastRefForce
+	gh.mu.Unlock()
+	if addBase == "" || len(addParents) != 1 || addForce {
+		t.Fatalf("image add expected incremental commit, got base_tree=%q parents=%v force=%v", addBase, addParents, addForce)
+	}
+
+	// 3. Consecutive no-op manual sync MUST skip push.
+	panel = app.Surface("id:main-panel")
+	pushesBeforeNoOp := gh.pushCalls.Load()
+	pullsBeforeNoOp := gh.pullCalls.Load()
+	panel.Press("id:footer-sync-btn")
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return gh.pullCalls.Load() > pullsBeforeNoOp
+	}, "no-op manual sync completes pull check")
+	app.Advance(300 * time.Millisecond)
+	app.Settle()
+	if got := gh.pushCalls.Load(); got != pushesBeforeNoOp {
+		t.Fatalf("expected no-op sync to skip push, got pushCalls=%d want=%d", got, pushesBeforeNoOp)
+	}
+
+	// 4. Delete the image clip -> incremental delete commit with sha:null entry.
+	pushesBeforeDel := gh.pushCalls.Load()
+	panel.Press("id:clip-row-0")
+	app.Settle()
+	panel.Press("id:delete-btn")
+	app.Advance(300 * time.Millisecond)
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return gh.pushCalls.Load() == pushesBeforeDel+1
+	}, "incremental image delete push")
+	gh.mu.Lock()
+	delBase := gh.lastTreeBase
+	delParents := append([]string(nil), gh.lastCommitParents...)
+	delForce := gh.lastRefForce
+	delEntries := append([]testTreeReqEntry(nil), gh.lastTreeReqEntries...)
+	delPaths := append([]string(nil), gh.lastTreePaths...)
+	gh.mu.Unlock()
+	if delBase == "" || len(delParents) != 1 || delForce {
+		t.Fatalf("image delete expected incremental commit, got base_tree=%q parents=%v force=%v", delBase, delParents, delForce)
+	}
+	var sawNullDel bool
+	for _, e := range delEntries {
+		if strings.HasPrefix(e.Path, "media/"+imgHash) && e.SHA == nil {
+			sawNullDel = true
+		}
+	}
+	if !sawNullDel {
+		t.Fatalf("expected sha:null deletion entry for media/%s*, got entries=%+v", imgHash, delEntries)
+	}
+	for _, p := range delPaths {
+		if strings.HasPrefix(p, "media/"+imgHash) {
+			t.Fatalf("expected deleted image removed from resulting tree, got paths=%v", delPaths)
+		}
+	}
+
+	// 5. Toggle encryption ON and save passphrase -> immediate orphan compaction commit.
+	// Drain any lingering 200ms debounce timer from deleteClip before starting the transition.
+	app.Advance(250 * time.Millisecond)
+	win := openSettingsFromTray(t, app)
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		return !win.Find("id:settings-sync-now").Props.Disabled && !win.Find("id:settings-sync-encryption").Props.Disabled
+	}, "sync idle before toggling encryption")
+	win.Press("id:settings-sync-encryption")
+	app.Settle()
+	win.Type("id:settings-sync-passphrase", "compact-pass-99")
+	win.Press("id:settings-sync-passphrase-save")
+	waitForCondition(t, app, 3*time.Second, func() bool {
+		gh.mu.Lock()
+		defer gh.mu.Unlock()
+		return gh.lastSnapPath == "snapshot.enc" && github.IsEncryptedEnvelope(gh.lastSnapRaw)
+	}, "encryption toggle orphan compaction push")
+	gh.mu.Lock()
+	encBase := gh.lastTreeBase
+	encParents := append([]string(nil), gh.lastCommitParents...)
+	encForce := gh.lastRefForce
+	gh.mu.Unlock()
+	if encBase != "" || len(encParents) != 0 || !encForce {
+		t.Fatalf("encryption toggle expected orphan compaction, got base_tree=%q parents=%v force=%v", encBase, encParents, encForce)
+	}
 }
