@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"time"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -152,6 +154,28 @@ func (a *App) exitIncognito() {
 	a.refresh(true)
 }
 
+func (a *App) incognitoBackdropNode(cx *core.Scope) core.Node {
+	return core.View{
+		TestID: "incognito-sidebar-backdrop",
+		Style:  ui.FillRest,
+		StyleFunc: func() core.Style {
+			bg := core.RGBA(0x000000, 0)
+			if a.incognito.Get() {
+				bg = core.RGBA(0x000000, 0.34)
+			}
+			st := core.Style{Background: bg}
+			if !cx.Env().ReduceMotion() {
+				st.Transition = core.Transition{
+					Duration:   220 * time.Millisecond,
+					Easing:     core.EaseInOut,
+					Properties: core.TransitionBackground,
+				}
+			}
+			return st
+		},
+	}
+}
+
 func (a *App) incognitoActiveButtonNode(cx *core.Scope) core.Node {
 	return core.Show{
 		When: a.incognito.Get,
@@ -172,18 +196,28 @@ func (a *App) incognitoActiveButtonNode(cx *core.Scope) core.Node {
 						Padding:      core.Symmetric(0, spaceSM),
 						CornerRadius: radiusControl,
 						BorderCurve:  core.BorderCurveContinuous,
-						BorderWidth:  1,
-						BorderColor:  core.ColorAccent.Faded(0.32),
-						Background:   core.ColorAccent.Faded(0.14),
-						Color:        core.ColorAccent,
+						Background:   core.ColorText.Faded(0.10),
+						Color:        core.ColorText,
 						FlexShrink:   core.NoShrink,
 						Hover: &core.Style{
-							Background: core.ColorAccent.Faded(0.20),
+							Background: core.ColorText.Faded(0.14),
 						},
 						Active: &core.Style{
-							Background: core.ColorAccent.Faded(0.26),
+							Background: core.ColorText.Faded(0.18),
 						},
 						FocusVisible: ui.FocusRing(0),
+					},
+					StyleFunc: func() core.Style {
+						if cx.Env().ReduceMotion() {
+							return core.Style{}
+						}
+						return core.Style{
+							Transition: core.Transition{
+								Duration:   150 * time.Millisecond,
+								Easing:     core.EaseInOut,
+								Properties: core.TransitionBackground,
+							},
+						}
 					},
 					Children: []core.Node{
 						core.Icon{

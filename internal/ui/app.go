@@ -634,6 +634,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 						OnOpenChange:   func(open bool) { a.sidebarOpen.Set(open) },
 						ToggleLabel:    locales.ToggleSidebar(cx),
 						ResizeLabel:    locales.ResizeSidebar(cx),
+						Backdrop:       []core.Node{a.incognitoBackdropNode(cx)},
 						SidebarActions: []core.Node{a.kindIconToolbar(cx)},
 						Sidebar: []core.Node{
 							core.View{
