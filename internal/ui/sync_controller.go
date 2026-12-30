@@ -100,6 +100,7 @@ type syncControllerOptions struct {
 	savePrefs      func(mutate func(*clip.Settings)) error
 	onSynced       func()
 	onOpenSettings func()
+	isIncognito    func() bool
 	notify         func(core.Notification)
 }
 
@@ -115,6 +116,7 @@ type syncController struct {
 	savePrefs      func(mutate func(*clip.Settings)) error
 	onSynced       func()
 	onOpenSettings func()
+	isIncognito    func() bool
 	notify         func(core.Notification)
 
 	connected              *core.Signal[bool]
@@ -172,6 +174,7 @@ func newSyncController(opts syncControllerOptions) *syncController {
 		savePrefs:              opts.savePrefs,
 		onSynced:               opts.onSynced,
 		onOpenSettings:         opts.onOpenSettings,
+		isIncognito:            opts.isIncognito,
 		notify:                 opts.notify,
 		connected:              core.NewSignal(cx, false),
 		hasSynced:              core.NewSignal(cx, false),
@@ -329,7 +332,14 @@ func (c *syncController) start() {
 	}()
 }
 
+func (c *syncController) isIncognitoActive() bool {
+	return c != nil && c.isIncognito != nil && c.isIncognito()
+}
+
 func (c *syncController) syncNow() {
+	if c.isIncognitoActive() {
+		return
+	}
 	if !c.connected.GetUntracked() {
 		if c.onOpenSettings != nil {
 			c.onOpenSettings()
@@ -351,7 +361,7 @@ func (c *syncController) syncNow() {
 }
 
 func (c *syncController) scheduleAutoSync() {
-	if c.root == nil || !c.connected.GetUntracked() {
+	if c.root == nil || c.isIncognitoActive() || !c.connected.GetUntracked() {
 		return
 	}
 	c.stopTimers()
@@ -360,7 +370,7 @@ func (c *syncController) scheduleAutoSync() {
 }
 
 func (c *syncController) tryAutoSync() {
-	if c.root == nil || !c.connected.GetUntracked() {
+	if c.root == nil || c.isIncognitoActive() || !c.connected.GetUntracked() {
 		return
 	}
 	_, minInterval, _ := c.schedule.resolved()
@@ -421,7 +431,7 @@ func (c *syncController) handleSyncError(err error, fromAutoSync bool) {
 }
 
 func (c *syncController) runSync(pushAfterMerge, fromAutoSync bool) {
-	if c.svc == nil || c.root == nil {
+	if c.svc == nil || c.root == nil || c.isIncognitoActive() {
 		return
 	}
 	if c.syncing.GetUntracked() {

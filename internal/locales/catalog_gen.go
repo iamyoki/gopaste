@@ -59,6 +59,7 @@ func For(cx *core.Scope) Messages {
 // its method, for code that calls the messages by name, such as a
 // binding that declares them to another language.
 var Parameters = map[string][]string{
+	"IncognitoExitConfirmDesc":       {"count"},
 	"OcrErrorPrefix":                 {"error_"},
 	"HotkeyHint":                     {"shortcut"},
 	"SettingsHotkeyCurrent":          {"shortcut"},
@@ -85,6 +86,7 @@ var Parameters = map[string][]string{
 // catalog.
 type Translation struct {
 	Texts                          map[string]string
+	IncognitoExitConfirmDesc       func(count string) string
 	OcrErrorPrefix                 func(error_ string) string
 	HotkeyHint                     func(shortcut string) string
 	SettingsHotkeyCurrent          func(shortcut string) string
@@ -118,6 +120,12 @@ const (
 	textMenuClear
 	textMenuClearShort
 	textMenuSync
+	textMenuIncognito
+	textMenuExitIncognito
+	textIncognitoActive
+	textIncognitoActiveTooltip
+	textIncognitoExitConfirmTitle
+	textIncognitoExitConfirmAction
 	textMenuSettings
 	textMenuQuit
 	textSearchPlaceholder
@@ -324,6 +332,12 @@ var keyOfText = [numTexts]string{
 	"menuClear",
 	"menuClearShort",
 	"menuSync",
+	"menuIncognito",
+	"menuExitIncognito",
+	"incognitoActive",
+	"incognitoActiveTooltip",
+	"incognitoExitConfirmTitle",
+	"incognitoExitConfirmAction",
 	"menuSettings",
 	"menuQuit",
 	"searchPlaceholder",
@@ -528,6 +542,12 @@ Always on top
 Clear Unpinned
 Clear
 Sync
+Incognito Mode
+Exit Incognito Mode
+Incognito
+Exit Incognito Mode. Data stays in memory with no disk writes or sync; external apps' System Clipboard history is not controlled.
+Exit Incognito Mode?
+Exit & Clear
 Settings
 Quit
 Search clips or kinds...
@@ -732,6 +752,12 @@ GoPaste 剪贴板
 清空未置顶
 清空
 同步
+无痕模式
+退出无痕模式
+无痕模式中
+退出无痕模式。数据仅存内存、不落盘不同步；不控制外部应用的系统剪贴板记录。
+退出无痕模式？
+退出并清空
 设置
 退出
 搜索内容或类别
@@ -997,6 +1023,7 @@ func textFor(cx *core.Scope, i int) string {
 // Register the catalog's message schema for runtime partial merges.
 func init() {
 	Catalog.Define(keyOfText[:],
+		i18n.MessageSpec{Key: "incognitoExitConfirmDesc", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "ocrErrorPrefix", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hotkeyHint", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsHotkeyCurrent", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
@@ -1048,6 +1075,9 @@ func Supply(lang string, t Translation) {
 		maps.Copy(next, *old)
 	}
 	s := next[lang]
+	if t.IncognitoExitConfirmDesc != nil {
+		s.IncognitoExitConfirmDesc = t.IncognitoExitConfirmDesc
+	}
 	if t.OcrErrorPrefix != nil {
 		s.OcrErrorPrefix = t.OcrErrorPrefix
 	}
@@ -1164,6 +1194,101 @@ func MenuSync(cx *core.Scope) string { return textFor(cx, textMenuSync) }
 
 // MenuSync is the package's MenuSync in the language of msgs.
 func (msgs Messages) MenuSync() string { return msgs.text(textMenuSync) }
+
+// MenuIncognito says "Incognito Mode"
+// in the language the app shows under cx.
+func MenuIncognito(cx *core.Scope) string { return textFor(cx, textMenuIncognito) }
+
+// MenuIncognito is the package's MenuIncognito in the language of msgs.
+func (msgs Messages) MenuIncognito() string { return msgs.text(textMenuIncognito) }
+
+// MenuExitIncognito says "Exit Incognito Mode"
+// in the language the app shows under cx.
+func MenuExitIncognito(cx *core.Scope) string { return textFor(cx, textMenuExitIncognito) }
+
+// MenuExitIncognito is the package's MenuExitIncognito in the language of msgs.
+func (msgs Messages) MenuExitIncognito() string { return msgs.text(textMenuExitIncognito) }
+
+// IncognitoActive says "Incognito"
+// in the language the app shows under cx.
+func IncognitoActive(cx *core.Scope) string { return textFor(cx, textIncognitoActive) }
+
+// IncognitoActive is the package's IncognitoActive in the language of msgs.
+func (msgs Messages) IncognitoActive() string { return msgs.text(textIncognitoActive) }
+
+// IncognitoActiveTooltip says "Exit Incognito Mode. Data stays in memory with no disk writes or sync; external apps' System Clipboard history is not controlled."
+// in the language the app shows under cx.
+func IncognitoActiveTooltip(cx *core.Scope) string { return textFor(cx, textIncognitoActiveTooltip) }
+
+// IncognitoActiveTooltip is the package's IncognitoActiveTooltip in the language of msgs.
+func (msgs Messages) IncognitoActiveTooltip() string { return msgs.text(textIncognitoActiveTooltip) }
+
+// IncognitoExitConfirmTitle says "Exit Incognito Mode?"
+// in the language the app shows under cx.
+func IncognitoExitConfirmTitle(cx *core.Scope) string {
+	return textFor(cx, textIncognitoExitConfirmTitle)
+}
+
+// IncognitoExitConfirmTitle is the package's IncognitoExitConfirmTitle in the language of msgs.
+func (msgs Messages) IncognitoExitConfirmTitle() string {
+	return msgs.text(textIncognitoExitConfirmTitle)
+}
+
+// IncognitoExitConfirmDesc says "Exiting clears all {count} in-memory Clips without writing to disk or syncing. External apps' System Clipboard history is not controlled by GoPaste."
+// in the language the app shows under cx.
+func IncognitoExitConfirmDesc(cx *core.Scope, count string) string {
+	return For(cx).IncognitoExitConfirmDesc(count)
+}
+
+// IncognitoExitConfirmDesc is the package's IncognitoExitConfirmDesc in the language of msgs.
+func (msgs Messages) IncognitoExitConfirmDesc(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.IncognitoExitConfirmDesc(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "incognitoExitConfirmDesc", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].IncognitoExitConfirmDesc; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "incognitoExitConfirmDesc", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].IncognitoExitConfirmDesc; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Exiting clears all " + msgs.arg(count) + " in-memory Clips without writing to disk or syncing. External apps' System Clipboard history is not controlled by GoPaste."
+		case "zh-Hans":
+			return "退出将清空本次会话中的所有内存 Clip（共 " + count + " 条），不会写入磁盘或同步。外部应用的系统剪贴板记录不受 GoPaste 控制。"
+		}
+	}
+}
+
+// IncognitoExitConfirmAction says "Exit & Clear"
+// in the language the app shows under cx.
+func IncognitoExitConfirmAction(cx *core.Scope) string {
+	return textFor(cx, textIncognitoExitConfirmAction)
+}
+
+// IncognitoExitConfirmAction is the package's IncognitoExitConfirmAction in the language of msgs.
+func (msgs Messages) IncognitoExitConfirmAction() string {
+	return msgs.text(textIncognitoExitConfirmAction)
+}
 
 // MenuSettings says "Settings"
 // in the language the app shows under cx.

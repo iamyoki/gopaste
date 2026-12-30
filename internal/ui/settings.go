@@ -523,8 +523,8 @@ func (a *App) refreshStorageInfo(cx *core.Scope) {
 		return
 	}
 	st := a.settings
-	if a.svc != nil {
-		if stats, err := a.svc.StorageUsage(context.Background()); err == nil {
+	if ds := a.dataSvc(); ds != nil {
+		if stats, err := ds.StorageUsage(context.Background()); err == nil {
 			st.storageStats.Set(stats)
 		}
 	}
@@ -559,8 +559,8 @@ func (a *App) applyStorageCap(cx *core.Scope, maxBytes int64) {
 		return
 	}
 
-	if a.svc != nil {
-		if _, err := a.svc.UpdatePolicy(context.Background(), cur.RetentionPolicy()); err != nil {
+	if ds := a.dataSvc(); ds != nil {
+		if _, err := ds.UpdatePolicy(context.Background(), cur.RetentionPolicy()); err != nil {
 			st.retError.Set(err.Error())
 			return
 		}
@@ -595,11 +595,12 @@ func deleteRangeLabel(cx *core.Scope, r clip.DeleteRange) string {
 }
 
 func (a *App) openDeleteConfirm(cx *core.Scope, r clip.DeleteRange) {
-	if a.settings == nil || a.svc == nil {
+	ds := a.dataSvc()
+	if a.settings == nil || ds == nil {
 		return
 	}
 	st := a.settings
-	count, err := a.svc.CountByRange(context.Background(), r)
+	count, err := ds.CountByRange(context.Background(), r)
 	if err != nil {
 		st.retError.Set(err.Error())
 		return
@@ -611,7 +612,8 @@ func (a *App) openDeleteConfirm(cx *core.Scope, r clip.DeleteRange) {
 }
 
 func (a *App) confirmDeleteRange(cx *core.Scope) {
-	if a.settings == nil || a.svc == nil {
+	ds := a.dataSvc()
+	if a.settings == nil || ds == nil {
 		return
 	}
 	st := a.settings
@@ -619,11 +621,11 @@ func (a *App) confirmDeleteRange(cx *core.Scope) {
 	if !clip.IsValidDeleteRange(r) {
 		return
 	}
-	if _, err := a.svc.DeleteByRange(context.Background(), r); err != nil {
+	if _, err := ds.DeleteByRange(context.Background(), r); err != nil {
 		st.retError.Set(err.Error())
 		return
 	}
-	if r == clip.DeleteRangeAll {
+	if r == clip.DeleteRangeAll && !a.isIncognito() {
 		a.media.clearDragExports()
 	}
 	st.retError.Set("")

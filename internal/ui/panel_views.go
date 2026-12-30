@@ -448,16 +448,12 @@ func (a *App) clipRowIcon(r core.ListRow) core.Node {
 			if !ok {
 				return core.ImageSource{}
 			}
-			path := ic.iconPath(c.SourceID)
-			if path == "" {
-				return core.ImageSource{}
-			}
-			return core.ImageSource{URI: path}
+			return ic.iconSource(c.SourceID)
 		},
 		StyleFunc: func() core.Style {
 			st := core.Style{Width: core.Pt(16), Height: core.Pt(16), CornerRadius: radiusChip, FlexShrink: core.NoShrink}
 			c, ok := a.clipRowClip(r)
-			if !ok || ic.iconPath(c.SourceID) == "" {
+			if !ok || ic.iconSource(c.SourceID).Empty() {
 				st.Display = core.DisplayNone
 			}
 			return st
@@ -508,8 +504,8 @@ func (a *App) clipRowThumb(r core.ListRow) core.Node {
 					}
 					switch c.Kind {
 					case clip.KindImage:
-						if path := a.media.displayPath(c); path != "" && !a.media.isPathMissing(path) {
-							return core.ImageSource{URI: path}
+						if src := a.clipImageSource(c); !src.Empty() {
+							return src
 						}
 					case clip.KindVideo:
 						if c.FilePath != "" && !a.media.isPathMissing(c.FilePath) {
@@ -788,7 +784,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 						Children: []core.Node{
 							core.Image{
 								TestID:     "detail-media",
-								Source:     core.ImageSource{URI: imgPath},
+								Source:     a.clipImageSource(imgClip),
 								ResizeMode: core.Contain,
 								StyleFunc: func() core.Style {
 									h := detailMediaFallbackH

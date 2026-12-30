@@ -15,6 +15,7 @@ import (
 	"gopaste/internal/domain/clip"
 	"gopaste/internal/platform"
 	"gopaste/internal/storage/bbolt"
+	"gopaste/internal/storage/memory"
 	"gopaste/internal/ui"
 )
 
@@ -83,6 +84,8 @@ func appWithSeededStore(t *testing.T, dataDir string, seeds []clip.Clip, opts ..
 		allOpts := append([]ui.AppOption{
 			ui.WithDataDir(dataDir),
 			ui.WithClipboard(cb),
+			ui.WithFileAccess(platform.NewFileAccess()),
+			ui.WithIncognitoStoreFactory(func() clip.Store { return memory.NewStore() }),
 			ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")),
 		}, opts...)
 		ui.NewApp(svc, allOpts...).Mount(cx)

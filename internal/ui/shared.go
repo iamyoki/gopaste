@@ -124,7 +124,13 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 
 				addRow(locales.PreviewMetaName, c.FileName, "preview-file-name", true, nil)
 
-				sizeBytes, sizeKnown := a.media.fileSizeKnown(filePath, c.FileSize)
+				metaPath := filePath
+				if a.media != nil {
+					if dp := a.media.displayPath(c); isMemURI(dp) {
+						metaPath = dp
+					}
+				}
+				sizeBytes, sizeKnown := a.media.fileSizeKnown(metaPath, c.FileSize)
 				sizeLabel := formatFileSize(sizeBytes)
 				if sizeLabel == "" && filePath != "" {
 					if sizeKnown {
@@ -140,34 +146,36 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 					if a.media != nil {
 						displayPath = a.media.displayPath(c)
 					}
-					saveMissing := func() bool {
-						return a.media != nil && a.media.isPathMissing(displayPath)
-					}
-					saveBtn = ui.IconButton{
-						TestID:    "action-save-file",
-						Icon:      lucide.Download,
-						LabelFunc: func() string { return locales.ActionSaveFile(cx) },
-						Tooltip: func() string {
-							if saveMissing() {
-								return locales.ActionDisabledFileMissing(cx)
-							}
-							return locales.ActionSaveFile(cx)
-						},
-						Variant:  ui.IconButtonGhost,
-						Size:     16,
-						IconSize: 12,
-						Disabled: saveMissing,
-						OnPress:  func() { a.saveClipFile(actionScope, cc) },
+					if !isMemURI(displayPath) {
+						saveMissing := func() bool {
+							return a.media != nil && a.media.isPathMissing(displayPath)
+						}
+						saveBtn = ui.IconButton{
+							TestID:    "action-save-file",
+							Icon:      lucide.Download,
+							LabelFunc: func() string { return locales.ActionSaveFile(cx) },
+							Tooltip: func() string {
+								if saveMissing() {
+									return locales.ActionDisabledFileMissing(cx)
+								}
+								return locales.ActionSaveFile(cx)
+							},
+							Variant:  ui.IconButtonGhost,
+							Size:     16,
+							IconSize: 12,
+							Disabled: saveMissing,
+							OnPress:  func() { a.saveClipFile(actionScope, cc) },
+						}
 					}
 				}
 				addRow(locales.PreviewMetaSize, sizeLabel, "preview-file-size", false, saveBtn)
 
 				formatLabel := mediaFormatInfo(c)
-				if c.Kind == clip.KindImage && filePath != "" {
+				if c.Kind == clip.KindImage && metaPath != "" {
 					if formatLabel == "" {
-						formatLabel = a.media.imageFormat(filePath)
+						formatLabel = a.media.imageFormat(metaPath)
 					}
-					if w, h, ok := a.media.imageDims(filePath); ok {
+					if w, h, ok := a.media.imageDims(metaPath); ok {
 						if formatLabel != "" {
 							formatLabel = fmt.Sprintf("%s · %d×%d", formatLabel, w, h)
 						} else {
@@ -194,7 +202,7 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 				}
 
 				var revealBtn core.Node
-				if filePath != "" {
+				if filePath != "" && !isMemURI(filePath) {
 					revealPath := filePath
 					revealMissing := func() bool {
 						return a.media != nil && a.media.isPathMissing(revealPath)

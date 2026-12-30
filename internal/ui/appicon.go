@@ -28,8 +28,10 @@ func WithAppIcon(extractor clip.AppIcon) AppOption {
 }
 
 // appIcons asynchronously extracts and caches source-application icon PNGs on
-// disk (under CacheDir/appicons/) keyed by SHA-256 of SourceID. All maps and
-// signals are accessed exclusively on the NSGo engine goroutine.
+// disk (under CacheDir/appicons/) keyed by SHA-256 of SourceID. During
+// Incognito Mode, extracted icon bytes live solely in memIcons with zero disk
+// writes and are cleared on exit. All maps and signals are accessed exclusively
+// on the NSGo engine goroutine.
 type appIcons struct {
 	root      *core.Scope
 	ctx       context.Context
@@ -37,7 +39,10 @@ type appIcons struct {
 	cacheDir  string
 	sem       chan struct{}
 	version   *core.Signal[int]
+	incognito bool
+	gen       uint64
 	paths     map[string]string
+	memIcons  map[string][]byte
 	pending   map[string]bool
 	failed    map[string]bool
 }
@@ -57,9 +62,22 @@ func newAppIcons(root *core.Scope, extractor clip.AppIcon) *appIcons {
 		sem:       make(chan struct{}, mediaMaxAsyncWorkers),
 		version:   core.NewSignal(root, 0),
 		paths:     make(map[string]string),
+		memIcons:  make(map[string][]byte),
 		pending:   make(map[string]bool),
 		failed:    make(map[string]bool),
 	}
+}
+
+func (ic *appIcons) setIncognito(on bool) {
+	if ic == nil || ic.incognito == on {
+		return
+	}
+	ic.incognito = on
+	ic.gen++
+	clear(ic.memIcons)
+	clear(ic.pending)
+	clear(ic.failed)
+	ic.bump()
 }
 
 func (ic *appIcons) bump() {
@@ -78,7 +96,7 @@ func appIconCachePath(cacheDir, sourceID string) string {
 
 func (ic *appIcons) iconPath(sourceID string) string {
 	id := strings.TrimSpace(sourceID)
-	if ic == nil || id == "" {
+	if ic == nil || id == "" || ic.incognito {
 		return ""
 	}
 	_ = ic.version.Get()
@@ -90,6 +108,7 @@ func (ic *appIcons) iconPath(sourceID string) string {
 	}
 	ic.pending[id] = true
 	ctx := ic.ctx
+	gen := ic.gen
 	cachePath := appIconCachePath(ic.cacheDir, id)
 	extractor := ic.extractor
 	go func() {
@@ -104,50 +123,115 @@ func (ic *appIcons) iconPath(sourceID string) string {
 		}
 		if cachePath != "" {
 			if info, err := os.Stat(cachePath); err == nil && !info.IsDir() && info.Size() > 0 {
-				ic.finish(id, cachePath, nil)
+				ic.finish(gen, id, cachePath, nil)
 				return
 			}
 		}
 		data, err := extractor.ExtractIcon(ctx, id)
 		if err != nil || len(data) == 0 {
-			ic.finish(id, "", err)
+			ic.finish(gen, id, "", err)
 			return
 		}
 		if cachePath == "" {
-			ic.finish(id, "", os.ErrInvalid)
+			ic.finish(gen, id, "", os.ErrInvalid)
 			return
 		}
 		if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
-			ic.finish(id, "", err)
+			ic.finish(gen, id, "", err)
 			return
 		}
 		tmpPath := cachePath + ".tmp"
 		if err := os.WriteFile(tmpPath, data, 0o644); err != nil {
 			_ = os.Remove(tmpPath)
-			ic.finish(id, "", err)
+			ic.finish(gen, id, "", err)
 			return
 		}
 		if err := os.Rename(tmpPath, cachePath); err != nil {
 			_ = os.Remove(tmpPath)
-			ic.finish(id, "", err)
+			ic.finish(gen, id, "", err)
 			return
 		}
-		ic.finish(id, cachePath, nil)
+		ic.finish(gen, id, cachePath, nil)
 	}()
 	return ""
 }
 
-func (ic *appIcons) finish(id, path string, err error) {
+func (ic *appIcons) iconSource(sourceID string) core.ImageSource {
+	id := strings.TrimSpace(sourceID)
+	if ic == nil || id == "" {
+		return core.ImageSource{}
+	}
+	if !ic.incognito {
+		if path := ic.iconPath(id); path != "" {
+			return core.ImageSource{URI: path}
+		}
+		return core.ImageSource{}
+	}
+	_ = ic.version.Get()
+	if data, ok := ic.memIcons[id]; ok {
+		return core.ImageSource{Data: data}
+	}
+	if ic.pending[id] || ic.failed[id] || ic.extractor == nil || ic.root == nil || ic.root.Disposed() {
+		return core.ImageSource{}
+	}
+	ic.pending[id] = true
+	ctx := ic.ctx
+	gen := ic.gen
+	extractor := ic.extractor
+	go func() {
+		select {
+		case ic.sem <- struct{}{}:
+			defer func() { <-ic.sem }()
+		case <-ctx.Done():
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		data, err := extractor.ExtractIcon(ctx, id)
+		if err != nil || len(data) == 0 {
+			ic.finishMem(gen, id, nil, err)
+			return
+		}
+		cp := make([]byte, len(data))
+		copy(cp, data)
+		ic.finishMem(gen, id, cp, nil)
+	}()
+	return core.ImageSource{}
+}
+
+func (ic *appIcons) finish(gen uint64, id, path string, err error) {
 	if ic.root == nil || ic.root.Disposed() {
 		return
 	}
 	ic.root.Post(func() {
+		if ic.gen != gen {
+			return
+		}
 		delete(ic.pending, id)
 		if err != nil || path == "" {
 			ic.failed[id] = true
 			return
 		}
 		ic.paths[id] = path
+		ic.bump()
+	})
+}
+
+func (ic *appIcons) finishMem(gen uint64, id string, data []byte, err error) {
+	if ic.root == nil || ic.root.Disposed() {
+		return
+	}
+	ic.root.Post(func() {
+		if ic.gen != gen {
+			return
+		}
+		delete(ic.pending, id)
+		if err != nil || len(data) == 0 {
+			ic.failed[id] = true
+			return
+		}
+		ic.memIcons[id] = data
 		ic.bump()
 	})
 }
@@ -160,13 +244,13 @@ func (ic *appIcons) iconNode(sourceID, testID string, size core.Points) core.Nod
 		return nil
 	}
 	return core.Dynamic(func(_ *core.Scope) core.Node {
-		path := ic.iconPath(id)
-		if path == "" {
+		src := ic.iconSource(id)
+		if src.Empty() {
 			return nil
 		}
 		return core.Image{
 			TestID:     testID,
-			Source:     core.ImageSource{URI: path},
+			Source:     src,
 			ResizeMode: core.Contain,
 			Style: core.Style{
 				Width:        core.Pt(size),

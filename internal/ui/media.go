@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"image"
@@ -51,6 +52,13 @@ type mediaThumbs struct {
 	statPending   map[string]bool
 	dragExportDir string
 	dragExports   map[string]dragExportEntry
+	incognito     bool
+	readMemPath   func(path string) ([]byte, error)
+	memImages     map[string][]byte
+}
+
+func isMemURI(path string) bool {
+	return strings.HasPrefix(path, "mem://")
 }
 
 func newMediaThumbs(root *core.Scope, dragExportDir string) *mediaThumbs {
@@ -71,7 +79,117 @@ func newMediaThumbs(root *core.Scope, dragExportDir string) *mediaThumbs {
 		missing:       make(map[string]bool),
 		statPending:   make(map[string]bool),
 		dragExportDir: dragExportDir,
+		memImages:     make(map[string][]byte),
 	}
+}
+
+func (m *mediaThumbs) setIncognito(on bool, readMemPath func(path string) ([]byte, error)) {
+	if m == nil {
+		return
+	}
+	m.incognito = on
+	m.readMemPath = readMemPath
+	clear(m.memImages)
+	for k := range m.dims {
+		if isMemURI(k) {
+			delete(m.dims, k)
+		}
+	}
+	for k := range m.imgFormats {
+		if isMemURI(k) {
+			delete(m.imgFormats, k)
+		}
+	}
+	for k := range m.dimsPending {
+		if isMemURI(k) {
+			delete(m.dimsPending, k)
+		}
+	}
+	for k := range m.dimsFailed {
+		if isMemURI(k) {
+			delete(m.dimsFailed, k)
+		}
+	}
+	for k := range m.sizes {
+		if isMemURI(k) {
+			delete(m.sizes, k)
+		}
+	}
+	for k := range m.missing {
+		if isMemURI(k) {
+			delete(m.missing, k)
+		}
+	}
+	for k := range m.statPending {
+		if isMemURI(k) {
+			delete(m.statPending, k)
+		}
+	}
+	m.bump()
+}
+
+func (m *mediaThumbs) memImageBytes(path string) ([]byte, bool) {
+	if m == nil || !isMemURI(path) {
+		return nil, false
+	}
+	if data, ok := m.memImages[path]; ok {
+		return data, len(data) > 0
+	}
+	if m.readMemPath == nil {
+		return nil, false
+	}
+	raw, err := m.readMemPath(path)
+	if err != nil || len(raw) == 0 {
+		return nil, false
+	}
+	cp := make([]byte, len(raw))
+	copy(cp, raw)
+	m.memImages[path] = cp
+	m.sizes[path] = int64(len(cp))
+	header := cp
+	if len(header) > imageSniffHeaderBytes {
+		header = header[:imageSniffHeaderBytes]
+	}
+	if sniffed := formatFromExt(clip.SniffImageExtension(header)); sniffed != "" {
+		m.imgFormats[path] = sniffed
+	}
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(cp)); err == nil && cfg.Width > 0 && cfg.Height > 0 {
+		m.dims[path] = image.Pt(cfg.Width, cfg.Height)
+	}
+	return cp, true
+}
+
+func (m *mediaThumbs) clipImageSource(c clip.Clip) core.ImageSource {
+	if c.Kind != clip.KindImage {
+		return core.ImageSource{}
+	}
+	if isMemURI(c.MediaPath) {
+		if data, ok := m.memImageBytes(c.MediaPath); ok {
+			return core.ImageSource{Data: data}
+		}
+		return core.ImageSource{}
+	}
+	path := m.displayPath(c)
+	if path == "" || (m != nil && m.isPathMissing(path)) {
+		return core.ImageSource{}
+	}
+	return core.ImageSource{URI: path}
+}
+
+func (a *App) clipImageSource(c clip.Clip) core.ImageSource {
+	if a == nil || a.media == nil {
+		if isMemURI(c.MediaPath) && a != nil && a.svc != nil {
+			if data, err := a.svc.ReadImage(c); err == nil && len(data) > 0 {
+				return core.ImageSource{Data: data}
+			}
+			return core.ImageSource{}
+		}
+		if path := clipFilePath(c); path != "" {
+			return core.ImageSource{URI: path}
+		}
+		return core.ImageSource{}
+	}
+	return a.media.clipImageSource(c)
 }
 
 func (m *mediaThumbs) runAsync(work func()) {
@@ -166,7 +284,7 @@ func (m *mediaThumbs) videoDuration(path string) time.Duration {
 }
 
 func (m *mediaThumbs) ensureImageMeta(path string) {
-	if m == nil || path == "" || m.dimsPending[path] || m.dimsFailed[path] || m.root == nil || m.root.Disposed() {
+	if m == nil || path == "" || isMemURI(path) || m.dimsPending[path] || m.dimsFailed[path] || m.root == nil || m.root.Disposed() {
 		return
 	}
 	if _, ok := m.dims[path]; ok {
@@ -223,6 +341,13 @@ func (m *mediaThumbs) imageDims(path string) (int, int, bool) {
 	if m == nil || path == "" {
 		return 0, 0, false
 	}
+	if isMemURI(path) {
+		_, _ = m.memImageBytes(path)
+		if pt, ok := m.dims[path]; ok {
+			return pt.X, pt.Y, pt.X > 0 && pt.Y > 0
+		}
+		return 0, 0, false
+	}
 	_ = m.version.Get()
 	if pt, ok := m.dims[path]; ok {
 		return pt.X, pt.Y, pt.X > 0 && pt.Y > 0
@@ -235,6 +360,10 @@ func (m *mediaThumbs) imageFormat(path string) string {
 	if m == nil || path == "" {
 		return ""
 	}
+	if isMemURI(path) {
+		_, _ = m.memImageBytes(path)
+		return m.imgFormats[path]
+	}
 	_ = m.version.Get()
 	if fmtName, ok := m.imgFormats[path]; ok {
 		return fmtName
@@ -244,7 +373,7 @@ func (m *mediaThumbs) imageFormat(path string) string {
 }
 
 func (m *mediaThumbs) recheckPath(path string) {
-	if m == nil || path == "" || m.root == nil || m.root.Disposed() {
+	if m == nil || path == "" || isMemURI(path) || m.root == nil || m.root.Disposed() {
 		return
 	}
 	delete(m.statPending, path)
@@ -264,7 +393,7 @@ func (m *mediaThumbs) recheckPath(path string) {
 }
 
 func (m *mediaThumbs) ensureStat(path string) {
-	if m == nil || path == "" || m.root == nil || m.root.Disposed() {
+	if m == nil || path == "" || isMemURI(path) || m.root == nil || m.root.Disposed() {
 		return
 	}
 	if _, ok := m.sizes[path]; ok {
@@ -297,6 +426,12 @@ func (m *mediaThumbs) fileSizeKnown(path string, known int64) (int64, bool) {
 	if m == nil || path == "" {
 		return 0, false
 	}
+	if isMemURI(path) {
+		if data, ok := m.memImageBytes(path); ok {
+			return int64(len(data)), true
+		}
+		return 0, false
+	}
 	_ = m.version.Get()
 	if sz, ok := m.sizes[path]; ok {
 		return sz, true
@@ -310,6 +445,10 @@ func (m *mediaThumbs) fileSizeKnown(path string, known int64) (int64, bool) {
 func (m *mediaThumbs) isPathMissing(path string) bool {
 	if m == nil || path == "" {
 		return true
+	}
+	if isMemURI(path) {
+		_, ok := m.memImageBytes(path)
+		return !ok
 	}
 	_ = m.version.Get()
 	if m.missing[path] {
@@ -330,8 +469,12 @@ func clipFilePath(c clip.Clip) string {
 }
 
 // displayPath resolves the path used for rendering and dragging an image clip,
-// falling back to MediaPath when a dual-path clip's original FilePath is missing.
+// preferring in-memory URIs during Incognito Mode and falling back to MediaPath
+// when a dual-path clip's original FilePath is missing.
 func (m *mediaThumbs) displayPath(c clip.Clip) string {
+	if c.Kind == clip.KindImage && isMemURI(c.MediaPath) {
+		return c.MediaPath
+	}
 	if c.Kind == clip.KindImage && c.MediaPath != "" && c.FilePath != "" && m != nil && m.isPathMissing(c.FilePath) {
 		return c.MediaPath
 	}
@@ -349,11 +492,17 @@ func clipSuggestedName(c clip.Clip) string {
 }
 
 func (m *mediaThumbs) dragFilesProps(c clip.Clip) core.DesktopViewProps {
-	if initial := clipFilePath(c); initial != "" && filepath.IsAbs(initial) {
+	if m != nil && m.incognito && (isMemURI(c.MediaPath) || dragExportSupportedKind(c.Kind)) {
+		return core.DesktopViewProps{}
+	}
+	if initial := clipFilePath(c); initial != "" && !isMemURI(initial) && filepath.IsAbs(initial) {
 		return core.DesktopViewProps{
 			DragFiles: func() []string {
+				if m != nil && m.incognito && isMemURI(c.MediaPath) {
+					return nil
+				}
 				path := m.displayPath(c)
-				if path == "" || !filepath.IsAbs(path) {
+				if path == "" || isMemURI(path) || !filepath.IsAbs(path) {
 					return nil
 				}
 				if m != nil && m.isPathMissing(path) {
@@ -367,6 +516,9 @@ func (m *mediaThumbs) dragFilesProps(c clip.Clip) core.DesktopViewProps {
 	if dragExportSupportedKind(c.Kind) {
 		return core.DesktopViewProps{
 			DragFiles: func() []string {
+				if m != nil && m.incognito {
+					return nil
+				}
 				if path := m.exportDragFile(c); path != "" {
 					return []string{path}
 				}
@@ -379,7 +531,10 @@ func (m *mediaThumbs) dragFilesProps(c clip.Clip) core.DesktopViewProps {
 }
 
 func (m *mediaThumbs) supportsDragFiles(c clip.Clip) bool {
-	if p := clipFilePath(c); p != "" && filepath.IsAbs(p) {
+	if m != nil && m.incognito && (isMemURI(c.MediaPath) || dragExportSupportedKind(c.Kind)) {
+		return false
+	}
+	if p := clipFilePath(c); p != "" && !isMemURI(p) && filepath.IsAbs(p) {
 		return true
 	}
 	return dragExportSupportedKind(c.Kind)
@@ -409,7 +564,7 @@ func (a *App) reportFileActionError(cx *core.Scope, path string, err error) {
 
 func (a *App) openClipFile(cx *core.Scope, c clip.Clip) {
 	path := c.FilePath
-	if path == "" {
+	if path == "" || isMemURI(path) {
 		return
 	}
 	name := c.FileName
@@ -425,7 +580,7 @@ func (a *App) openClipFile(cx *core.Scope, c clip.Clip) {
 }
 
 func (a *App) revealClipFile(cx *core.Scope, path string) {
-	if path == "" {
+	if path == "" || isMemURI(path) {
 		return
 	}
 	scope := a.root
@@ -444,7 +599,7 @@ func (a *App) saveClipFile(cx *core.Scope, c clip.Clip) {
 	if a.media != nil {
 		path = a.media.displayPath(c)
 	}
-	if path == "" {
+	if path == "" || isMemURI(path) {
 		return
 	}
 	scope := a.root
@@ -510,11 +665,15 @@ func hasFileBackedPath(kind clip.Kind) bool {
 func (m *mediaThumbs) thumbnailNode(c clip.Clip, testID string, width, height core.Length, resize core.ResizeMode) core.Node {
 	if c.Kind == clip.KindImage {
 		if path := clipFilePath(c); path != "" {
-			if c.MediaPath != "" && c.FilePath != "" && m != nil {
+			if (isMemURI(c.MediaPath) || (c.MediaPath != "" && c.FilePath != "")) && m != nil {
 				return core.Dynamic(func(_ *core.Scope) core.Node {
+					src := m.clipImageSource(c)
+					if src.Empty() {
+						return nil
+					}
 					return core.Image{
 						TestID:     testID,
-						Source:     core.ImageSource{URI: m.displayPath(c)},
+						Source:     src,
 						ResizeMode: resize,
 						Style: core.Style{
 							Width:        width,
@@ -525,9 +684,16 @@ func (m *mediaThumbs) thumbnailNode(c clip.Clip, testID string, width, height co
 					}
 				})
 			}
+			src := core.ImageSource{URI: path}
+			if m != nil {
+				src = m.clipImageSource(c)
+				if src.Empty() {
+					return nil
+				}
+			}
 			return core.Image{
 				TestID:     testID,
-				Source:     core.ImageSource{URI: path},
+				Source:     src,
 				ResizeMode: resize,
 				Style: core.Style{
 					Width:        width,
