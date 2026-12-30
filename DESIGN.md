@@ -195,7 +195,7 @@ Desktop-first multi-surface layout on a strict **4pt spacing grid** (`spaceXS = 
   - Detail scroll pane: top aligned with the sidebar search bar, `12pt` left/right/bottom padding, with `12pt` vertical section rhythm.
   - Detail footer: `8pt × 12pt` padding anchored beneath a `1px` top hairline (`Hairline Mist`), splitting destructive delete (left) from `Copy` and `Apply` (right, `8pt` gap); the sidebar footer uses the shell's `8pt` side inset.
 - **Preview Panel**: Standalone frameless popover window (`title bar hidden`, default/min sizes persisted in settings) with a `40pt` header bar (`0 × 12pt` padding, `8pt` gap), `16pt` padded content stage (`12pt` gap), zoom toolbar (`4pt` gap), and collapsible OCR card.
-- **Settings Window**: Single-instance `460×540pt` scrollable window using grouped `ui.FormSection` / `ui.FormRow` blocks with `16pt` outer padding and `20pt` section spacing (`spaceXL`); the right-hand input column (hotkey recorder, retention selects, sync repository/passphrase fields) shares one `160pt` width, with switches and buttons aligned to the same right edge.
+- **Settings Window**: Single-instance `460×540pt` scrollable window using grouped `ui.FormSection` / `ui.FormRow` blocks with `16pt` outer padding and `20pt` section spacing (`spaceXL`); the right-hand input column (hotkey recorder, storage-cap select, sync repository/passphrase fields) shares one `160pt` width, with switches and buttons aligned to the same right edge.
 
 ## Elevation & Depth
 
@@ -253,6 +253,10 @@ Dense, scannable history row pairing source identity, preview, and hover-reveale
 - Shape: `8px` padding, `8px` continuous radius, `8px` horizontal gap; displays `16×16px` app icon (`4px` radius), optional `32×32px` thumbnail (`8px` radius) or `16×16px` color swatch (`4px` radius), up to 2 lines of `typeBody` (`13px`) growing to the row's full inner width, and an absolutely positioned `22×22px` pin button (`12px` icon) overlaid at the row's right edge.
 - Colors: Link and file-like previews use `Electric Utility Blue` to distinguish types without trailing kind glyphs; OCR preview text stays `Muted Ink`.
 - States: Idle transparent (pin hidden at `0%` opacity unless pinned); hover `6%` `Graphite Ink` tint (reveals pin button); selected `10%` `Graphite Ink` tint.
+
+### Incognito Mode Cues
+- **Sidebar backdrop**: `SidebarShell.Backdrop` overlays `rgba(0, 0, 0, 0.34)` behind the translucent left sidebar (leaving the inset content card crisp) with a `220ms` `EaseInOut` background transition (respecting `ReduceMotion`).
+- **Active indicator (`incognito-active-btn`)**: sits leftmost in the footer button row with `lucide.Ghost` and `typeCaption` text in the neutral selected style matching `IconButtonGhost` (`ColorText.Faded(0.10)` fill, Hover `0.14`, Active `0.18`, `ColorText` foreground; no accent blue, preserving **The One Accent Rule**).
 
 ### Detail Link
 

@@ -24,10 +24,11 @@
 - **Multimodal capture** — Records `Text`, `Link`, `Color` (with swatch preview and format conversion copy), `Image`, `Video`, `Audio`, and `File` Clips into local `bbolt` storage while skipping sensitive clipboard items.
 - **Floating Main Panel** — Sidebar/detail layout with OS-extracted source app icons, fuzzy search, kind filters, scroll-edge fade, IME-friendly focus handling, 8-direction resize with session-scoped window geometry (resets on restart), and one-click `Restore window`.
 - **Apply** — Applies the selected Clip to paste: writes it back to the System Clipboard and pastes it directly into the previously active app, falling back to copy-only when needed (with optional elevated-app notices on Windows).
-- **Built-in Preview Panel** — Press `Space` (or click media) to zoom images, drag files out, save copies, play audio, open system Quick Look, and inspect collapsible OCR results.
+- **Built-in Preview Panel** — Press `Space` (or click media) to zoom images, play videos (full-height container with failure fallback and external player open), drag files out, save copies, play audio, open system Quick Look, and inspect collapsible OCR results.
 - **Offline OCR & Live Text** — Asynchronous native OCR (Apple Vision on macOS, Windows OCR on Windows) extracts searchable text from images and powers opt-in cross-line Live Text selection in the Preview Panel.
-- **Optional GitHub Sync** — Syncs a **Sync Snapshot** to one user-selected private GitHub repository authorized with a fine-grained GitHub Authorization limited to that repository, with optional passphrase encryption and a `10 MiB` manual source-file upload limit.
-- **Local retention & localization** — Rolling history limit defaults to `200` Clips / `30 days` (configurable or unlimited in Settings; pinned Clips are exempt), with English and Simplified Chinese (`en`, `zh-Hans`) catalogs.
+- **Optional GitHub Sync** — Syncs a **Sync Snapshot** to one user-selected private GitHub repository authorized with a fine-grained GitHub Authorization limited to that repository, with optional passphrase encryption, per-Clip manual upload status for `Video`/`Audio`/`File` Clips, and a `10 MiB` manual source-file upload limit.
+- **Incognito Mode** — Optional session from the More menu that uses a fresh, empty in-memory **Clip History** with zero disk writes (`gopaste.db`, `media/`, `appicons/`, temporary drag-export files) and sync disabled; exits immediately when empty or after confirmation when non-empty, clearing memory on exit. Does not control external apps' System Clipboard history.
+- **Data management, retention & localization** — Consolidated Settings → Data section with storage-cap retention defaulting to `200 MB` (`50 MB`–`1 GB` or `Unlimited`, measured over `gopaste.db` + `media/` with automatic compaction; Pinned Clips are exempt), graded Delete options (`1h`, `1d`, `7d`, `30d+`, `All`), an overview of all three on-disk directories with Open folder actions, OS file-type fallback icons for missing/unplayable files (plus local `media/` caching for file-backed `Image` Clips up to `10 MiB`), and English / Simplified Chinese (`en`, `zh-Hans`) catalogs.
 
 ## Install
 
@@ -117,9 +118,10 @@ cmd/
   releasecheck/      Release tag & changelog validator CLI
 internal/
   domain/clip/       Pure Go core: models, rules, Service, and port interfaces
-  storage/bbolt/     Local bbolt persistence (history, tombstones, media, settings)
+  storage/bbolt/     Local bbolt persistence (history, tombstones, media, settings, compaction)
+  storage/memory/    Zero-disk in-memory Store & MediaStore for Incognito Mode
   sync/github/       GitHub fine-grained authorization and encrypted snapshot sync
-  platform/          OS-native OCR, Apply (paste synthesis), focus restore, clipboard reader, reserved-shortcut takeover (Win+V), app icons, and app name resolution
+  platform/          OS-native OCR, Apply (paste synthesis), focus restore, clipboard reader, reserved-shortcut takeover (Win+V), app icons, file-type icons, and app name resolution
   ui/                NSGo desktop shell plus scoped clipboard and secrets adapters
   locales/           Translation catalogs (en.yaml, zh-Hans.yaml, catalog_gen.go)
 docs/

@@ -61,17 +61,43 @@ func TestArchitectureDependencyBoundaries(t *testing.T) {
 		}
 	})
 
-	// Outer packages must not import each other (except internal/ui -> internal/locales).
+	// Automatically discover outer packages under internal/ (excluding domain/clip
+	// and locales). Direct children under storage/ and sync/ are isolated from each
+	// other (e.g. storage/bbolt vs storage/memory) so new adapters cannot bypass DIP.
 	repoRoot := filepath.Join("..", "..", "..")
-	outer := map[string]string{
-		"storage/bbolt":  "gopaste/internal/storage",
-		"storage/memory": "gopaste/internal/storage",
-		"sync/github":    "gopaste/internal/sync",
-		"platform":       "gopaste/internal/platform",
-		"ui":             "gopaste/internal/ui",
+	internalDir := filepath.Join(repoRoot, "internal")
+	outer := make(map[string]string)
+	err := filepath.WalkDir(internalDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		rel, err := filepath.Rel(internalDir, filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if rel == "." || rel == "domain/clip" || strings.HasPrefix(rel, "domain/clip/") || rel == "locales" || strings.HasPrefix(rel, "locales/") {
+			return nil
+		}
+		parts := strings.Split(rel, "/")
+		group := parts[0]
+		if (parts[0] == "storage" || parts[0] == "sync") && len(parts) >= 2 {
+			group = parts[0] + "/" + parts[1]
+		}
+		outer[group] = "gopaste/internal/" + group
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("discover internal outer packages: %v", err)
+	}
+	if len(outer) == 0 {
+		t.Fatal("expected at least one outer package under internal/")
 	}
 	for name, selfPkg := range outer {
-		dir := filepath.Join(repoRoot, "internal", filepath.FromSlash(name))
+		dir := filepath.Join(internalDir, filepath.FromSlash(name))
 		checkDir(dir, func(file, imp string) {
 			for otherName, otherPkg := range outer {
 				if otherPkg == selfPkg {

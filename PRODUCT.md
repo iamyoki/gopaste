@@ -32,15 +32,16 @@ GoPaste is a minimalist, local-first desktop clipboard manager for macOS and Win
 
 ## Capabilities and Constraints
 
-- **Multimodal capture & retention**: captures `Text`, `Link`, `Color` (swatch preview and format conversion copy), `Image`, `Video`, `Audio`, and `File` **Clip Kinds**; rolling retention defaults to `200` Clips / `30 days` (configurable or unlimited in Settings; **Pinned Clips** are exempt).
+- **Multimodal capture & retention**: captures `Text`, `Link`, `Color` (swatch preview and format conversion copy), `Image`, `Video`, `Audio`, and `File` **Clip Kinds**; Settings → Data consolidates storage-cap retention defaulting to `200 MB` (`50 MB`–`1 GB` or `Unlimited`, measured over `gopaste.db` + `media/` with automatic compaction; **Pinned Clips** are exempt), graded Delete (`1h` / `1d` / `7d` / `30d+` / `All`), and an overview of all three on-disk directories with Open folder actions. File-backed `Image` **Clips** up to `10 MiB` are cached locally in `media/`; missing or unplayable files show compact placeholders with OS file-type fallback icons.
+- **Incognito Mode**: toggleable from the **Main Panel** More menu; switches to a fresh, empty in-memory **Clip History** with zero disk writes and sync disabled (sidebar dims smoothly, neutral selected `Incognito` button sits leftmost in the footer button row), clearing memory on exit. Does not control external apps' **System Clipboard** history.
 - **Core surfaces**:
   - **Main Panel**: sidebar/detail layout with OS-extracted source app icons, fuzzy search, kind filters, scroll-edge fade, IME-friendly focus handling, 8-direction resize with session-scoped geometry (resets on restart), and one-click `Restore window`.
-  - **Preview Panel**: image zoom, file drag-out, save copy, audio playback, system Quick Look, collapsible **OCR Text**, and opt-in cross-line **Live Text** selection.
-  - **Sync Snapshot** (optional): GitHub **Sync Repository** snapshot sync with a `10 MiB` manual source-file upload limit and optional passphrase encryption.
+  - **Preview Panel**: image zoom, full-height video playback with failure fallback, file drag-out, save copy, audio playback, system Quick Look, collapsible **OCR Text**, and opt-in cross-line **Live Text** selection.
+  - **Sync Snapshot** (optional): GitHub **Sync Repository** snapshot sync with per-Clip upload timestamps for manual-upload kinds (`Video`/`Audio`/`File`), a `10 MiB` manual source-file upload limit, and optional passphrase encryption.
 - **Technical constraints**:
   - Stack: `Go 1.27.5` + `NSGo` (`cmd/gopaste/nsgo.yaml` is the version source of truth, `single_instance: strict`; `-target web` is unsupported because `bbolt` excludes `js/wasm`).
   - macOS **Apply** requires Accessibility permission (`Privacy & Security → Accessibility`); when missing, GoPaste falls back to copy-only and guides the user via a System Notification, a red dot on More, and Settings → System → Accessibility.
-  - Follow `GLOSSARY.md` canonical domain terms (**System Clipboard**, **Clip**, **Clip History**, **Clip Kind**, **Pinned Clip**, **Sensitive Clip**, **Apply**, **Preview Panel**, **Main Panel**, **Live Text**, **OCR Text**, **Sync Snapshot**).
+  - Follow `GLOSSARY.md` canonical domain terms (**System Clipboard**, **Clip**, **Clip History**, **Clip Kind**, **Pinned Clip**, **Sensitive Clip**, **Apply**, **Preview Panel**, **Main Panel**, **Live Text**, **OCR Text**, **Sync Snapshot**, **Incognito Mode**).
 - **Runtime UI inspection & verification**:
   - Regression, layout, and state checks use `nsgotest` (`task test`). For live visual inspection of this native desktop app (no web DOM), use `task dev-automation` + `go tool nsgo mcp ./cmd/gopaste` rather than `browser_*` or `impeccable shot`.
   - Read `app://state` and use custom tools `show_panel(pin: true)`, `open_preview`, `open_settings`, and `set_filter` (works right after hot reload without waiting for the global hotkey); pass `bounds: true` to `snapshot` and an explicit visible `window` ID to `screenshot`.
