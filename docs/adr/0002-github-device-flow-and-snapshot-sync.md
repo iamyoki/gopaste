@@ -1,6 +1,8 @@
 # GitHub Device Flow Auth and Single-Commit Snapshot Sync
 
 > Superseded in part by [ADR-0006](0006-single-repo-fine-grained-github-auth-and-notifications.md): GitHub authorization now uses a single-repository fine-grained personal access token limited to a private repository, repositories are no longer auto-created, and transient alerts use OS System Notifications. The Sync Snapshot format, GitHub REST / Git Data API transfer, and encryption model described below remain in effect.
+>
+> Superseded in part by [ADR-0009](0009-incremental-sync-and-periodic-compaction.md): ordinary **Sync Snapshot** pushes now use incremental Git commits (`base_tree`, `parents: [headCommitSHA]`, explicit `null`-SHA deletions, `force: false`), while orphan single-commit compaction runs only on initial branch creation, forced rewrites, or configurable commit/deleted-media thresholds.
 
 GoPaste authenticates GitHub sync using a public GitHub OAuth App with Device Flow (embedded public `ClientID`, non-expiring user token stored in `cx.Secrets()`, optional user-specified private repo name auto-created on connect) and syncs via the GitHub REST / Git Data API as a periodically compacted single-commit **Sync Snapshot** with opt-in client-side AES-256-GCM encryption (default off). We chose this over browser-callback OAuth (which requires hosting a backend/Worker to protect `client_secret`), over GitHub Apps (which add a separate web install step and 8-hour `refresh_token` rotation complexity), and over shelling out to local `git` (which requires a local `git` install and retains deleted image blobs forever in `.git` history).
 

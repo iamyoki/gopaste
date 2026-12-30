@@ -1,5 +1,6 @@
-// Package github implements clip.Syncer using single-commit snapshot updates
-// via the GitHub REST / Git Data API for a user-selected Sync Repository.
+// Package github implements clip.Syncer using incremental Git commits and
+// threshold-based orphan snapshot compaction via the GitHub REST / Git Data API
+// for a user-selected Sync Repository.
 package github
 
 import (
@@ -33,13 +34,20 @@ const (
 	// DefaultMaxManualUploadBytes caps Video/Audio/File Clips uploaded manually.
 	DefaultMaxManualUploadBytes int64 = clip.DefaultMaxManualUploadBytes
 
+	// DefaultCompactCommitThreshold triggers an orphan compaction commit once
+	// incremental commits since the previous compaction reach this count.
+	DefaultCompactCommitThreshold = 50
+	// DefaultCompactDeletedMediaThreshold triggers an orphan compaction commit
+	// once cumulative deleted media blobs since the previous compaction reach this count.
+	DefaultCompactDeletedMediaThreshold = 20
+
 	maxSyncBlobConcurrency = 3
 
 	// DefaultAPIBaseURL is GitHub's REST API host.
 	DefaultAPIBaseURL = "https://api.github.com"
 	// DefaultRepoName is the suggested repository name for new sync repositories.
 	DefaultRepoName = clip.DefaultSyncRepoName
-	// DefaultBranch is the branch holding the single-commit Sync Snapshot.
+	// DefaultBranch is the branch holding the Sync Snapshot.
 	DefaultBranch = "main"
 
 	// SecretTokenKey stores the GitHub Authorization inside clip.Secrets (OS keychain).
@@ -116,11 +124,13 @@ func parseRateLimitError(status int, header http.Header, raw []byte) *RateLimitE
 
 // Config customizes GitHub REST API endpoints and limits.
 type Config struct {
-	APIBaseURL       string
-	RepoFullName     string
-	Branch           string
-	HTTPClient       *http.Client
-	MaxAutoImageSize int64
+	APIBaseURL                   string
+	RepoFullName                 string
+	Branch                       string
+	HTTPClient                   *http.Client
+	MaxAutoImageSize             int64
+	CompactCommitThreshold       int
+	CompactDeletedMediaThreshold int
 }
 
 func (c Config) withDefaults() Config {
@@ -133,6 +143,12 @@ func (c Config) withDefaults() Config {
 	if c.MaxAutoImageSize <= 0 {
 		c.MaxAutoImageSize = DefaultMaxAutoImageBytes
 	}
+	if c.CompactCommitThreshold <= 0 {
+		c.CompactCommitThreshold = DefaultCompactCommitThreshold
+	}
+	if c.CompactDeletedMediaThreshold <= 0 {
+		c.CompactDeletedMediaThreshold = DefaultCompactDeletedMediaThreshold
+	}
 	return c
 }
 
@@ -141,10 +157,12 @@ type RepoInfo = clip.SyncRepoInfo
 
 // Snapshot is the JSON document persisted as snapshot.json or snapshot.enc.
 type Snapshot struct {
-	Version   int                  `json:"version"`
-	UpdatedAt time.Time            `json:"updated_at"`
-	Clips     []SnapshotClip       `json:"clips"`
-	Deleted   map[string]time.Time `json:"deleted,omitempty"`
+	Version                  int                  `json:"version"`
+	UpdatedAt                time.Time            `json:"updated_at"`
+	CommitsSinceCompact      int                  `json:"commits_since_compact,omitempty"`
+	DeletedMediaSinceCompact int                  `json:"deleted_media_since_compact,omitempty"`
+	Clips                    []SnapshotClip       `json:"clips"`
+	Deleted                  map[string]time.Time `json:"deleted,omitempty"`
 }
 
 // SnapshotClip is the portable, machine-independent representation of a Clip.
@@ -681,6 +699,15 @@ type gitTreeEntry struct {
 	SHA  string `json:"sha"`
 }
 
+// gitTreeCreateEntry omits omitempty on SHA so nil marshals as "sha": null
+// for GitHub Git Trees API deletions when using base_tree.
+type gitTreeCreateEntry struct {
+	Path string  `json:"path"`
+	Mode string  `json:"mode"`
+	Type string  `json:"type"`
+	SHA  *string `json:"sha"`
+}
+
 func (s *Syncer) createBlob(ctx context.Context, tok, repoBase string, data []byte) (string, error) {
 	status, raw, err := s.apiRequest(ctx, http.MethodPost, repoBase+"/git/blobs", tok, map[string]any{
 		"content":  base64.StdEncoding.EncodeToString(data),
@@ -784,16 +811,16 @@ func (s *Syncer) remoteHeadSHA(ctx context.Context, tok, repoBase string) (strin
 	return refRes.Object.SHA, true, nil
 }
 
-func (s *Syncer) remoteTreeForCommit(ctx context.Context, tok, repoBase, commitSHA string) (map[string]gitTreeEntry, bool, bool, error) {
+func (s *Syncer) remoteTreeForCommit(ctx context.Context, tok, repoBase, commitSHA string) (string, map[string]gitTreeEntry, bool, bool, error) {
 	status, raw, err := s.apiRequest(ctx, http.MethodGet, repoBase+"/git/commits/"+url.PathEscape(commitSHA), tok, nil)
 	if err != nil {
-		return nil, false, false, err
+		return "", nil, false, false, err
 	}
 	if status == http.StatusNotFound || status == http.StatusConflict {
-		return nil, false, false, nil
+		return "", nil, false, false, nil
 	}
 	if status != http.StatusOK {
-		return nil, false, false, fmt.Errorf("github sync: get commit HTTP %d: %s", status, strings.TrimSpace(string(raw)))
+		return "", nil, false, false, fmt.Errorf("github sync: get commit HTTP %d: %s", status, strings.TrimSpace(string(raw)))
 	}
 	var commitRes struct {
 		Tree struct {
@@ -801,28 +828,28 @@ func (s *Syncer) remoteTreeForCommit(ctx context.Context, tok, repoBase, commitS
 		} `json:"tree"`
 	}
 	if err := json.Unmarshal(raw, &commitRes); err != nil {
-		return nil, false, false, fmt.Errorf("github sync: parse commit: %w", err)
+		return "", nil, false, false, fmt.Errorf("github sync: parse commit: %w", err)
 	}
 	if commitRes.Tree.SHA == "" {
-		return nil, false, false, errors.New("github sync: empty commit tree sha")
+		return "", nil, false, false, errors.New("github sync: empty commit tree sha")
 	}
 
 	status, raw, err = s.apiRequest(ctx, http.MethodGet, repoBase+"/git/trees/"+url.PathEscape(commitRes.Tree.SHA)+"?recursive=1", tok, nil)
 	if err != nil {
-		return nil, false, false, err
+		return "", nil, false, false, err
 	}
 	if status == http.StatusNotFound || status == http.StatusConflict {
-		return nil, false, false, nil
+		return "", nil, false, false, nil
 	}
 	if status != http.StatusOK {
-		return nil, false, false, fmt.Errorf("github sync: get tree HTTP %d: %s", status, strings.TrimSpace(string(raw)))
+		return "", nil, false, false, fmt.Errorf("github sync: get tree HTTP %d: %s", status, strings.TrimSpace(string(raw)))
 	}
 	var treeRes struct {
 		Tree      []gitTreeEntry `json:"tree"`
 		Truncated bool           `json:"truncated"`
 	}
 	if err := json.Unmarshal(raw, &treeRes); err != nil {
-		return nil, false, false, fmt.Errorf("github sync: parse tree: %w", err)
+		return "", nil, false, false, fmt.Errorf("github sync: parse tree: %w", err)
 	}
 	entries := make(map[string]gitTreeEntry, len(treeRes.Tree))
 	for _, entry := range treeRes.Tree {
@@ -839,19 +866,19 @@ func (s *Syncer) remoteTreeForCommit(ctx context.Context, tok, repoBase, commitS
 			}
 		}
 	}
-	return entries, true, treeRes.Truncated, nil
+	return commitRes.Tree.SHA, entries, true, treeRes.Truncated, nil
 }
 
-func (s *Syncer) remoteHeadTree(ctx context.Context, tok, repoBase string) (string, map[string]gitTreeEntry, bool, bool, error) {
+func (s *Syncer) remoteHeadTree(ctx context.Context, tok, repoBase string) (string, string, map[string]gitTreeEntry, bool, bool, error) {
 	commitSHA, ok, err := s.remoteHeadSHA(ctx, tok, repoBase)
 	if err != nil || !ok {
-		return "", nil, false, false, err
+		return "", "", nil, false, false, err
 	}
-	entries, treeOK, truncated, err := s.remoteTreeForCommit(ctx, tok, repoBase, commitSHA)
+	treeSHA, entries, treeOK, truncated, err := s.remoteTreeForCommit(ctx, tok, repoBase, commitSHA)
 	if err != nil || !treeOK {
-		return "", nil, false, false, err
+		return "", "", nil, false, false, err
 	}
-	return commitSHA, entries, true, truncated, nil
+	return commitSHA, treeSHA, entries, true, truncated, nil
 }
 
 func cloneClipsSlice(src []clip.Clip) []clip.Clip {
@@ -899,9 +926,11 @@ func cloneSnapshot(src *Snapshot) *Snapshot {
 		return nil
 	}
 	dst := &Snapshot{
-		Version:   src.Version,
-		UpdatedAt: src.UpdatedAt,
-		Deleted:   cloneDeletedMap(src.Deleted),
+		Version:                  src.Version,
+		UpdatedAt:                src.UpdatedAt,
+		CommitsSinceCompact:      src.CommitsSinceCompact,
+		DeletedMediaSinceCompact: src.DeletedMediaSinceCompact,
+		Deleted:                  cloneDeletedMap(src.Deleted),
 	}
 	if len(src.Clips) > 0 {
 		dst.Clips = make([]SnapshotClip, len(src.Clips))
@@ -1075,8 +1104,9 @@ func mediaSetsEqual(active map[string]struct{}, remoteEntries map[string]gitTree
 	return activeCount == remoteCount
 }
 
-// PushSnapshot writes Text, Link, and Image Clips (<= MaxAutoImageSize) as a
-// compacted single-commit Sync Snapshot (no base_tree, empty parents, force ref update).
+// PushSnapshot writes Text, Link, Color, and Image Clips (<= MaxAutoImageSize)
+// to the remote Sync Snapshot using incremental Git commits (base_tree + parent)
+// or periodic orphan compaction when thresholds are reached.
 // Video, Audio, and File Clips are excluded from automatic background sync.
 func (s *Syncer) PushSnapshot(ctx context.Context, clips []clip.Clip) error {
 	return s.PushSnapshotWithTombstones(ctx, clips, nil)
@@ -1085,15 +1115,15 @@ func (s *Syncer) PushSnapshot(ctx context.Context, clips []clip.Clip) error {
 // ForceRewriteSnapshot force-pushes a fresh orphan single-commit Sync Snapshot
 // using the current encryption mode (dropping any prior snapshot.json/snapshot.enc
 // and old-format media/* blobs). Used for encryption boundary transitions and
-// forgotten-passphrase overwrite resets (see ADR-0002).
+// forgotten-passphrase overwrite resets (see ADR-0002, ADR-0009).
 func (s *Syncer) ForceRewriteSnapshot(ctx context.Context, clips []clip.Clip, deleted map[string]time.Time) error {
 	s.invalidatePullCache()
 	return s.pushSnapshotInternal(ctx, clips, deleted, false)
 }
 
-// PushSnapshotWithTombstones writes Text, Link, and Image Clips along with
-// deletion tombstones as a compacted single-commit Sync Snapshot, reusing
-// unchanged media/* and uploads/* blob SHAs from the current branch HEAD tree.
+// PushSnapshotWithTombstones writes Text, Link, Color, and Image Clips along
+// with deletion tombstones, reusing unchanged media/* blob SHAs from the
+// current branch HEAD tree and pushing incrementally unless compaction triggers.
 func (s *Syncer) PushSnapshotWithTombstones(ctx context.Context, clips []clip.Clip, deleted map[string]time.Time) error {
 	return s.pushSnapshotInternal(ctx, clips, deleted, true)
 }
@@ -1135,15 +1165,20 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 	}
 	repoBase := s.repoBasePath(owner, repoName)
 
-	headCommitSHA, remoteEntries, headOK, _, err := s.remoteHeadTree(ctx, tok, repoBase)
+	headCommitSHA, headTreeSHA, remoteEntries, headOK, _, err := s.remoteHeadTree(ctx, tok, repoBase)
 	if err != nil {
 		return err
 	}
 
 	remoteMediaByHash := indexRemoteMediaByHash(remoteEntries, enc)
 	var cachedMediaSizes map[string]int64
+	var prevCommits, prevDeletedMedia int
 	s.mu.RLock()
 	if s.lastPullSnap != nil {
+		if s.lastPullHeadSHA == headCommitSHA {
+			prevCommits = s.lastPullSnap.CommitsSinceCompact
+			prevDeletedMedia = s.lastPullSnap.DeletedMediaSinceCompact
+		}
 		cachedMediaSizes = make(map[string]int64, len(s.lastPullSnap.Clips))
 		for _, sc := range s.lastPullSnap.Clips {
 			if sc.Kind == clip.KindImage && sc.Hash != "" && sc.MediaSize > 0 {
@@ -1264,8 +1299,34 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 		}
 	}
 
+	var removedMediaPaths []string
+	for p := range remoteEntries {
+		if strings.HasPrefix(p, "media/") {
+			if _, active := seenBlobs[p]; !active {
+				removedMediaPaths = append(removedMediaPaths, p)
+			}
+		}
+	}
+	sort.Strings(removedMediaPaths)
+
+	_, hasOtherSnap := remoteEntries[otherSnapPath]
+	compact := !reuseRemoteMedia ||
+		!headOK || headCommitSHA == "" || headTreeSHA == "" ||
+		hasOtherSnap ||
+		prevCommits+1 >= s.cfg.CompactCommitThreshold ||
+		prevDeletedMedia+len(removedMediaPaths) >= s.cfg.CompactDeletedMediaThreshold
+
+	if compact {
+		snap.CommitsSinceCompact = 0
+		snap.DeletedMediaSinceCompact = 0
+	} else {
+		snap.CommitsSinceCompact = prevCommits + 1
+		snap.DeletedMediaSinceCompact = prevDeletedMedia + len(removedMediaPaths)
+	}
+
+	var uploaded []gitTreeEntry
 	if len(pending) > 0 {
-		uploaded := make([]gitTreeEntry, len(pending))
+		uploaded = make([]gitTreeEntry, len(pending))
 		uploadCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		sem := make(chan struct{}, maxSyncBlobConcurrency)
@@ -1335,32 +1396,77 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 	if err != nil {
 		return err
 	}
-	treeEntries = append(treeEntries, gitTreeEntry{
+	snapEntry := gitTreeEntry{
 		Path: snapPath,
 		Mode: "100644",
 		Type: "blob",
 		SHA:  snapSHA,
-	})
-
-	// Preserve manually uploaded files under uploads/* while dropping removed media/* blobs.
-	var uploadPaths []string
-	for p := range remoteEntries {
-		if strings.HasPrefix(p, "uploads/") {
-			uploadPaths = append(uploadPaths, p)
-		}
-	}
-	sort.Strings(uploadPaths)
-	for _, p := range uploadPaths {
-		if _, dup := seenBlobs[p]; !dup {
-			treeEntries = append(treeEntries, remoteEntries[p])
-			seenBlobs[p] = struct{}{}
-		}
 	}
 
-	// Build a fresh tree with NO base_tree so deleted images are excluded.
-	status, raw, err := s.apiRequest(ctx, http.MethodPost, repoBase+"/git/trees", tok, map[string]any{
-		"tree": treeEntries,
-	})
+	treePayload := make(map[string]any, 2)
+	var commitParents []string
+	var forceRef bool
+	if compact {
+		treeEntries = append(treeEntries, snapEntry)
+		// Preserve manually uploaded files under uploads/* while dropping removed media/* blobs.
+		var uploadPaths []string
+		for p := range remoteEntries {
+			if strings.HasPrefix(p, "uploads/") {
+				uploadPaths = append(uploadPaths, p)
+			}
+		}
+		sort.Strings(uploadPaths)
+		for _, p := range uploadPaths {
+			if _, dup := seenBlobs[p]; !dup {
+				treeEntries = append(treeEntries, remoteEntries[p])
+				seenBlobs[p] = struct{}{}
+			}
+		}
+		reqEntries := make([]gitTreeCreateEntry, 0, len(treeEntries))
+		for _, e := range treeEntries {
+			sha := e.SHA
+			reqEntries = append(reqEntries, gitTreeCreateEntry{
+				Path: e.Path,
+				Mode: e.Mode,
+				Type: e.Type,
+				SHA:  &sha,
+			})
+		}
+		treePayload["tree"] = reqEntries
+		commitParents = []string{}
+		forceRef = true
+	} else {
+		reqEntries := make([]gitTreeCreateEntry, 0, len(uploaded)+1+len(removedMediaPaths))
+		for _, e := range uploaded {
+			sha := e.SHA
+			reqEntries = append(reqEntries, gitTreeCreateEntry{
+				Path: e.Path,
+				Mode: e.Mode,
+				Type: e.Type,
+				SHA:  &sha,
+			})
+		}
+		reqEntries = append(reqEntries, gitTreeCreateEntry{
+			Path: snapEntry.Path,
+			Mode: snapEntry.Mode,
+			Type: snapEntry.Type,
+			SHA:  &snapSHA,
+		})
+		for _, p := range removedMediaPaths {
+			reqEntries = append(reqEntries, gitTreeCreateEntry{
+				Path: p,
+				Mode: "100644",
+				Type: "blob",
+				SHA:  nil,
+			})
+		}
+		treePayload["base_tree"] = headTreeSHA
+		treePayload["tree"] = reqEntries
+		commitParents = []string{headCommitSHA}
+		forceRef = false
+	}
+
+	status, raw, err := s.apiRequest(ctx, http.MethodPost, repoBase+"/git/trees", tok, treePayload)
 	if err != nil {
 		return fmt.Errorf("github sync: create tree: %w", err)
 	}
@@ -1374,11 +1480,10 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 		return errors.New("github sync: invalid tree response")
 	}
 
-	// Single-commit compaction: empty parents squashes remote history to 1 commit.
 	status, raw, err = s.apiRequest(ctx, http.MethodPost, repoBase+"/git/commits", tok, map[string]any{
 		"message": "chore: sync snapshot",
 		"tree":    treeRes.SHA,
-		"parents": []string{},
+		"parents": commitParents,
 	})
 	if err != nil {
 		return fmt.Errorf("github sync: create commit: %w", err)
@@ -1396,12 +1501,15 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 	refPath := repoBase + "/git/refs/heads/" + url.PathEscape(s.cfg.Branch)
 	status, raw, err = s.apiRequest(ctx, http.MethodPatch, refPath, tok, map[string]any{
 		"sha":   commitRes.SHA,
-		"force": true,
+		"force": forceRef,
 	})
 	if err != nil {
+		if !compact {
+			s.invalidatePullCache()
+		}
 		return fmt.Errorf("github sync: update ref: %w", err)
 	}
-	if status == http.StatusNotFound || status == http.StatusUnprocessableEntity {
+	if compact && (status == http.StatusNotFound || (status == http.StatusUnprocessableEntity && !headOK)) {
 		status, raw, err = s.apiRequest(ctx, http.MethodPost, repoBase+"/git/refs", tok, map[string]any{
 			"ref": "refs/heads/" + s.cfg.Branch,
 			"sha": commitRes.SHA,
@@ -1411,6 +1519,9 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 		}
 	}
 	if status != http.StatusOK && status != http.StatusCreated {
+		if !compact {
+			s.invalidatePullCache()
+		}
 		return fmt.Errorf("github sync: update ref HTTP %d: %s", status, strings.TrimSpace(string(raw)))
 	}
 
@@ -1519,7 +1630,7 @@ func (s *Syncer) PullSnapshotWithTombstones(ctx context.Context) ([]clip.Clip, m
 		}
 	}
 
-	entries, treeOK, truncated, err := s.remoteTreeForCommit(ctx, tok, repoBase, headSHA)
+	_, entries, treeOK, truncated, err := s.remoteTreeForCommit(ctx, tok, repoBase, headSHA)
 	if err != nil {
 		return nil, nil, err
 	}

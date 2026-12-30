@@ -151,9 +151,16 @@ type fakeTreeEntry struct {
 	SHA  string `json:"sha"`
 }
 
+type fakeTreeReqEntry struct {
+	Path string  `json:"path"`
+	Mode string  `json:"mode"`
+	Type string  `json:"type"`
+	SHA  *string `json:"sha"`
+}
+
 type fakeTreeRequest struct {
-	BaseTree string          `json:"base_tree"`
-	Tree     []fakeTreeEntry `json:"tree"`
+	BaseTree string             `json:"base_tree"`
+	Tree     []fakeTreeReqEntry `json:"tree"`
 }
 
 type fakeCommit struct {
@@ -204,6 +211,38 @@ func (f *fakeGitHub) currentFilesLocked(branch string) map[string]fakeTreeEntry 
 		out[entry.Path] = entry
 	}
 	return out
+}
+
+func (f *fakeGitHub) isAncestorLocked(ancestor, descendant string) bool {
+	if ancestor == "" {
+		return true
+	}
+	if ancestor == descendant {
+		return true
+	}
+	visited := make(map[string]bool)
+	queue := []string{descendant}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		if cur == "" || visited[cur] {
+			continue
+		}
+		visited[cur] = true
+		c, ok := f.commits[cur]
+		if !ok {
+			continue
+		}
+		for _, p := range c.Parents {
+			if p == ancestor {
+				return true
+			}
+			if !visited[p] {
+				queue = append(queue, p)
+			}
+		}
+	}
+	return false
 }
 
 func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
@@ -297,9 +336,57 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		var req fakeTreeRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		f.lastTreeReq = req
-		buf, _ := json.Marshal(req.Tree)
+		merged := make(map[string]fakeTreeEntry)
+		if req.BaseTree != "" {
+			baseEntries, ok := f.trees[req.BaseTree]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				_ = json.NewEncoder(w).Encode(map[string]any{"message": "base_tree not found"})
+				return
+			}
+			for _, e := range baseEntries {
+				merged[e.Path] = e
+			}
+		}
+		for _, e := range req.Tree {
+			if e.SHA == nil {
+				delete(merged, e.Path)
+				continue
+			}
+			mode := e.Mode
+			if mode == "" {
+				mode = "100644"
+			}
+			typ := e.Type
+			if typ == "" {
+				typ = "blob"
+			}
+			merged[e.Path] = fakeTreeEntry{
+				Path: e.Path,
+				Mode: mode,
+				Type: typ,
+				SHA:  *e.SHA,
+			}
+		}
+		paths := make([]string, 0, len(merged))
+		for p := range merged {
+			paths = append(paths, p)
+		}
+		// Deterministic tree order so SHAs are stable.
+		for i := 0; i < len(paths); i++ {
+			for j := i + 1; j < len(paths); j++ {
+				if paths[j] < paths[i] {
+					paths[i], paths[j] = paths[j], paths[i]
+				}
+			}
+		}
+		result := make([]fakeTreeEntry, 0, len(paths))
+		for _, p := range paths {
+			result = append(result, merged[p])
+		}
+		buf, _ := json.Marshal(result)
 		sha := shaOf(buf)
-		f.trees[sha] = append([]fakeTreeEntry(nil), req.Tree...)
+		f.trees[sha] = result
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"sha": sha})
 
@@ -353,13 +440,19 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, repoPrefix+"/git/refs/heads/"):
 		f.refPatchCalls++
 		branch := strings.TrimPrefix(r.URL.Path, repoPrefix+"/git/refs/heads/")
-		if _, ok := f.refs[branch]; !ok {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
 		var req fakeRefPatch
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		f.lastRefPatch = req
+		curHead, ok := f.refs[branch]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if !req.Force && !f.isAncestorLocked(curHead, req.SHA) {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_ = json.NewEncoder(w).Encode(map[string]any{"message": "Update is not a fast forward"})
+			return
+		}
 		f.refs[branch] = req.SHA
 		_ = json.NewEncoder(w).Encode(map[string]any{"ref": "refs/heads/" + branch, "object": map[string]any{"sha": req.SHA}})
 
@@ -836,6 +929,8 @@ func TestSyncerSingleCommitCompactionDropsDeletedImagesAndOversizedMedia(t *test
 	}
 
 	fg.mu.Lock()
+	firstCommitSHA := fg.refs["main"]
+	firstTreeSHA := fg.commits[firstCommitSHA].Tree
 	firstFiles := fg.currentFilesLocked("main")
 	fg.mu.Unlock()
 	if _, ok := firstFiles["media/"+smallHash+".png"]; !ok {
@@ -848,12 +943,14 @@ func TestSyncerSingleCommitCompactionDropsDeletedImagesAndOversizedMedia(t *test
 		t.Fatalf("expected only snapshot.json and small image in tree (no video/audio/file/big image), got %d files: %v", len(firstFiles), firstFiles)
 	}
 
-	// Compact by pushing only the text clip (deleted small image must vanish from tree & parents must be empty).
+	// Second push dropping small image must use an incremental commit:
+	// base_tree == firstTreeSHA, parents == [firstCommitSHA], force == false,
+	// explicit sha:null deletion entry for the removed image, and resulting tree excludes it.
 	next := []clip.Clip{
 		{ID: "txt", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("keep")), Text: "keep", CreatedAt: now, UpdatedAt: now.Add(time.Second)},
 	}
 	if err := s.PushSnapshot(context.Background(), next); err != nil {
-		t.Fatalf("compact PushSnapshot: %v", err)
+		t.Fatalf("incremental delete PushSnapshot: %v", err)
 	}
 
 	fg.mu.Lock()
@@ -863,20 +960,29 @@ func TestSyncerSingleCommitCompactionDropsDeletedImagesAndOversizedMedia(t *test
 	afterFiles := fg.currentFilesLocked("main")
 	fg.mu.Unlock()
 
-	if treeReq.BaseTree != "" {
-		t.Fatalf("expected empty base_tree for snapshot compaction, got %q", treeReq.BaseTree)
+	if treeReq.BaseTree != firstTreeSHA {
+		t.Fatalf("expected incremental base_tree=%q, got %q", firstTreeSHA, treeReq.BaseTree)
 	}
-	if len(commitReq.Parents) != 0 {
-		t.Fatalf("expected single-commit compaction with empty parents, got %v", commitReq.Parents)
+	if len(commitReq.Parents) != 1 || commitReq.Parents[0] != firstCommitSHA {
+		t.Fatalf("expected incremental parents=[%q], got %v", firstCommitSHA, commitReq.Parents)
 	}
-	if !refPatch.Force {
-		t.Fatal("expected force=true ref update for single-commit compaction")
+	if refPatch.Force {
+		t.Fatal("expected force=false ref update for incremental commit")
+	}
+	var sawDeletion bool
+	for _, entry := range treeReq.Tree {
+		if entry.Path == "media/"+smallHash+".png" && entry.SHA == nil {
+			sawDeletion = true
+		}
+	}
+	if !sawDeletion {
+		t.Fatalf("expected explicit sha:null deletion entry for media/%s.png, got treeReq=%+v", smallHash, treeReq.Tree)
 	}
 	if _, ok := afterFiles["media/"+smallHash+".png"]; ok {
-		t.Fatal("expected deleted image blob excluded from compacted tree")
+		t.Fatal("expected deleted image blob excluded from resulting tree")
 	}
 	if len(afterFiles) != 1 {
-		t.Fatalf("expected only snapshot.json after compaction, got %v", afterFiles)
+		t.Fatalf("expected only snapshot.json after deletion, got %v", afterFiles)
 	}
 }
 
@@ -2137,4 +2243,481 @@ func TestStreamlinedTreeBasedPullPlaintextEncryptedAndErrors(t *testing.T) {
 			}
 		}
 	})
+}
+
+func readFakeSnapshot(t *testing.T, fg *fakeGitHub, path string) Snapshot {
+	t.Helper()
+	fg.mu.Lock()
+	defer fg.mu.Unlock()
+	files := fg.currentFilesLocked("main")
+	entry, ok := files[path]
+	if !ok {
+		t.Fatalf("snapshot %q not found in remote tree: %v", path, files)
+	}
+	var snap Snapshot
+	if err := json.Unmarshal(fg.blobs[entry.SHA], &snap); err != nil {
+		t.Fatalf("unmarshal snapshot %q: %v", path, err)
+	}
+	return snap
+}
+
+func TestIncrementalAddAndDeleteMinimalTreeEntries(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "gho_inc_tree")
+	media := newMemMedia(t)
+	s := NewSyncerWithConfig(sec, media, Config{
+		APIBaseURL:   fg.server.URL,
+		RepoFullName: fg.owner + "/" + fg.repoName,
+	})
+
+	img1 := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("inc-one")...)
+	img2 := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("inc-two")...)
+	h1 := clip.ComputeHash(clip.KindImage, img1)
+	h2 := clip.ComputeHash(clip.KindImage, img2)
+	p1, _ := media.SaveMedia(h1, img1)
+	p2, _ := media.SaveMedia(h2, img2)
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+
+	// 1. Initial push on empty branch -> orphan compaction, counters = 0.
+	c1 := clip.Clip{ID: "i1", Kind: clip.KindImage, Hash: h1, MediaPath: p1, CreatedAt: now, UpdatedAt: now}
+	if err := s.PushSnapshot(context.Background(), []clip.Clip{c1}); err != nil {
+		t.Fatalf("initial push: %v", err)
+	}
+	fg.mu.Lock()
+	head1 := fg.refs["main"]
+	tree1 := fg.commits[head1].Tree
+	if fg.lastTreeReq.BaseTree != "" || len(fg.lastCommitReq.Parents) != 0 || !fg.lastRefPatch.Force {
+		fg.mu.Unlock()
+		t.Fatalf("initial push must be orphan compact: base_tree=%q parents=%v force=%v",
+			fg.lastTreeReq.BaseTree, fg.lastCommitReq.Parents, fg.lastRefPatch.Force)
+	}
+	fg.mu.Unlock()
+	snap1 := readFakeSnapshot(t, fg, snapshotPlainPath)
+	if snap1.CommitsSinceCompact != 0 || snap1.DeletedMediaSinceCompact != 0 {
+		t.Fatalf("initial snapshot counters = (%d, %d), want (0, 0)", snap1.CommitsSinceCompact, snap1.DeletedMediaSinceCompact)
+	}
+
+	// Add a manual upload under uploads/ (must remain untouched by incremental pushes).
+	dir := t.TempDir()
+	docPath := filepath.Join(dir, "keep.pdf")
+	if err := os.WriteFile(docPath, []byte("keep-pdf"), 0o600); err != nil {
+		t.Fatalf("write keep.pdf: %v", err)
+	}
+	if err := s.UploadMedia(context.Background(), clip.Clip{
+		Kind:     clip.KindFile,
+		Hash:     clip.ComputeHash(clip.KindFile, []byte("keep-pdf")),
+		FilePath: docPath,
+		FileName: "keep.pdf",
+		FileSize: int64(len("keep-pdf")),
+	}, DefaultMaxManualUploadBytes); err != nil {
+		t.Fatalf("UploadMedia: %v", err)
+	}
+	fg.mu.Lock()
+	headAfterUp := fg.refs["main"]
+	treeAfterUp := fg.commits[headAfterUp].Tree
+	fg.mu.Unlock()
+	if _, err := s.PullSnapshot(context.Background()); err != nil {
+		t.Fatalf("pull after upload: %v", err)
+	}
+
+	// 2. Incremental add (keep img1, add img2) -> treeReq MUST contain ONLY img2 + snapshot.json (NO img1, NO uploads/*).
+	c2 := clip.Clip{ID: "i2", Kind: clip.KindImage, Hash: h2, MediaPath: p2, CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second)}
+	if err := s.PushSnapshot(context.Background(), []clip.Clip{c1, c2}); err != nil {
+		t.Fatalf("incremental add push: %v", err)
+	}
+	fg.mu.Lock()
+	head2 := fg.refs["main"]
+	tree2 := fg.commits[head2].Tree
+	req2 := fg.lastTreeReq
+	commit2 := fg.lastCommitReq
+	patch2 := fg.lastRefPatch
+	files2 := fg.currentFilesLocked("main")
+	fg.mu.Unlock()
+	if head1 == head2 || tree1 == tree2 {
+		t.Fatal("expected new commit and tree after incremental add")
+	}
+	if req2.BaseTree != treeAfterUp {
+		t.Fatalf("incremental add base_tree=%q, want %q", req2.BaseTree, treeAfterUp)
+	}
+	if len(commit2.Parents) != 1 || commit2.Parents[0] != headAfterUp {
+		t.Fatalf("incremental add parents=%v, want [%q]", commit2.Parents, headAfterUp)
+	}
+	if patch2.Force {
+		t.Fatal("incremental add must use force=false")
+	}
+	if len(req2.Tree) != 2 {
+		t.Fatalf("incremental add tree entries len=%d, want 2 (img2 + snapshot.json), got %+v", len(req2.Tree), req2.Tree)
+	}
+	for _, e := range req2.Tree {
+		if e.Path == "media/"+h1+".png" || strings.HasPrefix(e.Path, "uploads/") {
+			t.Fatalf("incremental add must not resend unchanged entry %q", e.Path)
+		}
+		if e.SHA == nil {
+			t.Fatalf("incremental add unexpected null SHA on %q", e.Path)
+		}
+	}
+	if _, ok := files2["media/"+h1+".png"]; !ok {
+		t.Fatal("expected img1 preserved via base_tree")
+	}
+	if _, ok := files2["media/"+h2+".png"]; !ok {
+		t.Fatal("expected img2 present in tree")
+	}
+	var keptUpload bool
+	for p := range files2 {
+		if strings.HasPrefix(p, "uploads/") {
+			keptUpload = true
+		}
+	}
+	if !keptUpload {
+		t.Fatal("expected uploads/* preserved via base_tree")
+	}
+	snap2 := readFakeSnapshot(t, fg, snapshotPlainPath)
+	if snap2.CommitsSinceCompact != 1 || snap2.DeletedMediaSinceCompact != 0 {
+		t.Fatalf("after incremental add counters = (%d, %d), want (1, 0)", snap2.CommitsSinceCompact, snap2.DeletedMediaSinceCompact)
+	}
+
+	// 3. Incremental delete (drop img1, keep img2) -> treeReq MUST contain ONLY snapshot.json + sha:null for img1.
+	if err := s.PushSnapshot(context.Background(), []clip.Clip{c2}); err != nil {
+		t.Fatalf("incremental delete push: %v", err)
+	}
+	fg.mu.Lock()
+	req3 := fg.lastTreeReq
+	commit3 := fg.lastCommitReq
+	patch3 := fg.lastRefPatch
+	files3 := fg.currentFilesLocked("main")
+	fg.mu.Unlock()
+	if req3.BaseTree != tree2 {
+		t.Fatalf("incremental delete base_tree=%q, want %q", req3.BaseTree, tree2)
+	}
+	if len(commit3.Parents) != 1 || commit3.Parents[0] != head2 {
+		t.Fatalf("incremental delete parents=%v, want [%q]", commit3.Parents, head2)
+	}
+	if patch3.Force {
+		t.Fatal("incremental delete must use force=false")
+	}
+	if len(req3.Tree) != 2 {
+		t.Fatalf("incremental delete tree entries len=%d, want 2 (snapshot.json + null img1), got %+v", len(req3.Tree), req3.Tree)
+	}
+	var sawNullImg1, sawSnap bool
+	for _, e := range req3.Tree {
+		if e.Path == "media/"+h1+".png" && e.SHA == nil {
+			sawNullImg1 = true
+		} else if e.Path == snapshotPlainPath && e.SHA != nil {
+			sawSnap = true
+		} else {
+			t.Fatalf("unexpected delta entry in incremental delete: %+v", e)
+		}
+	}
+	if !sawNullImg1 || !sawSnap {
+		t.Fatalf("expected snapshot.json + sha:null img1, got sawSnap=%v sawNullImg1=%v", sawSnap, sawNullImg1)
+	}
+	if _, ok := files3["media/"+h1+".png"]; ok {
+		t.Fatal("expected img1 deleted from resulting tree")
+	}
+	if _, ok := files3["media/"+h2+".png"]; !ok {
+		t.Fatal("expected img2 preserved")
+	}
+	snap3 := readFakeSnapshot(t, fg, snapshotPlainPath)
+	if snap3.CommitsSinceCompact != 2 || snap3.DeletedMediaSinceCompact != 1 {
+		t.Fatalf("after incremental delete counters = (%d, %d), want (2, 1)", snap3.CommitsSinceCompact, snap3.DeletedMediaSinceCompact)
+	}
+}
+
+func TestPeriodicOrphanCompactionThresholds(t *testing.T) {
+	t.Run("commit count threshold triggers orphan compaction and preserves uploads", func(t *testing.T) {
+		fg := newFakeGitHub(t, "alice", "gopaste-sync")
+		sec := newMemSecrets()
+		_ = sec.Set(context.Background(), SecretTokenKey, "gho_cmp_commit")
+		media := newMemMedia(t)
+		s := NewSyncerWithConfig(sec, media, Config{
+			APIBaseURL:             fg.server.URL,
+			RepoFullName:           fg.owner + "/" + fg.repoName,
+			CompactCommitThreshold: 3,
+		})
+		if s.Config().CompactDeletedMediaThreshold != DefaultCompactDeletedMediaThreshold {
+			t.Fatalf("default CompactDeletedMediaThreshold = %d, want %d", s.Config().CompactDeletedMediaThreshold, DefaultCompactDeletedMediaThreshold)
+		}
+
+		now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+		clips := []clip.Clip{{ID: "0", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("0")), Text: "0", CreatedAt: now, UpdatedAt: now}}
+		// Push #1: initial orphan (counter = 0).
+		if err := s.PushSnapshot(context.Background(), clips); err != nil {
+			t.Fatalf("push 1: %v", err)
+		}
+		dir := t.TempDir()
+		docPath := filepath.Join(dir, "keep.txt")
+		_ = os.WriteFile(docPath, []byte("keep"), 0o600)
+		if err := s.UploadMedia(context.Background(), clip.Clip{
+			Kind: clip.KindFile, Hash: clip.ComputeHash(clip.KindFile, []byte("keep")),
+			FilePath: docPath, FileName: "keep.txt", FileSize: 4,
+		}, DefaultMaxManualUploadBytes); err != nil {
+			t.Fatalf("UploadMedia: %v", err)
+		}
+		if _, err := s.PullSnapshot(context.Background()); err != nil {
+			t.Fatalf("pull after upload: %v", err)
+		}
+
+		// Push #2 (0+1=1 < 3) and Push #3 (1+1=2 < 3) -> incremental.
+		for i := 1; i <= 2; i++ {
+			txt := fmt.Sprintf("%d", i)
+			clips = append(clips, clip.Clip{ID: txt, Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte(txt)), Text: txt, CreatedAt: now.Add(time.Duration(i) * time.Second), UpdatedAt: now.Add(time.Duration(i) * time.Second)})
+			if err := s.PushSnapshot(context.Background(), clips); err != nil {
+				t.Fatalf("push %d: %v", i+1, err)
+			}
+			fg.mu.Lock()
+			if fg.lastTreeReq.BaseTree == "" || len(fg.lastCommitReq.Parents) != 1 || fg.lastRefPatch.Force {
+				fg.mu.Unlock()
+				t.Fatalf("push %d expected incremental, got base_tree=%q parents=%v force=%v", i+1, fg.lastTreeReq.BaseTree, fg.lastCommitReq.Parents, fg.lastRefPatch.Force)
+			}
+			fg.mu.Unlock()
+			snap := readFakeSnapshot(t, fg, snapshotPlainPath)
+			if snap.CommitsSinceCompact != i {
+				t.Fatalf("push %d CommitsSinceCompact=%d, want %d", i+1, snap.CommitsSinceCompact, i)
+			}
+		}
+
+		// Push #4 (2+1=3 >= 3) -> orphan compaction! Counters reset to 0, uploads/* preserved.
+		clips = append(clips, clip.Clip{ID: "3", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("3")), Text: "3", CreatedAt: now.Add(3 * time.Second), UpdatedAt: now.Add(3 * time.Second)})
+		if err := s.PushSnapshot(context.Background(), clips); err != nil {
+			t.Fatalf("push 4 (compact): %v", err)
+		}
+		fg.mu.Lock()
+		if fg.lastTreeReq.BaseTree != "" || len(fg.lastCommitReq.Parents) != 0 || !fg.lastRefPatch.Force {
+			fg.mu.Unlock()
+			t.Fatalf("push 4 expected orphan compaction, got base_tree=%q parents=%v force=%v", fg.lastTreeReq.BaseTree, fg.lastCommitReq.Parents, fg.lastRefPatch.Force)
+		}
+		files := fg.currentFilesLocked("main")
+		fg.mu.Unlock()
+		var keptUpload bool
+		for p := range files {
+			if strings.HasPrefix(p, "uploads/") {
+				keptUpload = true
+			}
+		}
+		if !keptUpload {
+			t.Fatalf("expected uploads/* preserved after periodic compaction, got %v", files)
+		}
+		snap := readFakeSnapshot(t, fg, snapshotPlainPath)
+		if snap.CommitsSinceCompact != 0 || snap.DeletedMediaSinceCompact != 0 {
+			t.Fatalf("after compaction counters = (%d, %d), want (0, 0)", snap.CommitsSinceCompact, snap.DeletedMediaSinceCompact)
+		}
+	})
+
+	t.Run("deleted media threshold triggers orphan compaction and resets counters", func(t *testing.T) {
+		fg := newFakeGitHub(t, "alice", "gopaste-sync")
+		sec := newMemSecrets()
+		_ = sec.Set(context.Background(), SecretTokenKey, "gho_cmp_del")
+		media := newMemMedia(t)
+		s := NewSyncerWithConfig(sec, media, Config{
+			APIBaseURL:                   fg.server.URL,
+			RepoFullName:                 fg.owner + "/" + fg.repoName,
+			CompactCommitThreshold:       50,
+			CompactDeletedMediaThreshold: 2,
+		})
+
+		now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+		imgA := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("del-a")...)
+		imgB := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("del-b")...)
+		hA := clip.ComputeHash(clip.KindImage, imgA)
+		hB := clip.ComputeHash(clip.KindImage, imgB)
+		pA, _ := media.SaveMedia(hA, imgA)
+		pB, _ := media.SaveMedia(hB, imgB)
+		cA := clip.Clip{ID: "a", Kind: clip.KindImage, Hash: hA, MediaPath: pA, CreatedAt: now, UpdatedAt: now}
+		cB := clip.Clip{ID: "b", Kind: clip.KindImage, Hash: hB, MediaPath: pB, CreatedAt: now, UpdatedAt: now}
+
+		// Push #1: initial with 2 images (orphan, counters = 0).
+		if err := s.PushSnapshot(context.Background(), []clip.Clip{cA, cB}); err != nil {
+			t.Fatalf("push 1: %v", err)
+		}
+		// Push #2: delete 1 image (0+1=1 < 2) -> incremental.
+		if err := s.PushSnapshot(context.Background(), []clip.Clip{cB}); err != nil {
+			t.Fatalf("push 2: %v", err)
+		}
+		fg.mu.Lock()
+		if fg.lastTreeReq.BaseTree == "" || len(fg.lastCommitReq.Parents) != 1 || fg.lastRefPatch.Force {
+			fg.mu.Unlock()
+			t.Fatalf("push 2 expected incremental, got base_tree=%q parents=%v force=%v", fg.lastTreeReq.BaseTree, fg.lastCommitReq.Parents, fg.lastRefPatch.Force)
+		}
+		fg.mu.Unlock()
+		snap2 := readFakeSnapshot(t, fg, snapshotPlainPath)
+		if snap2.CommitsSinceCompact != 1 || snap2.DeletedMediaSinceCompact != 1 {
+			t.Fatalf("push 2 counters = (%d, %d), want (1, 1)", snap2.CommitsSinceCompact, snap2.DeletedMediaSinceCompact)
+		}
+
+		// Push #3: delete 2nd image (1+1=2 >= 2) -> orphan compaction!
+		if err := s.PushSnapshot(context.Background(), nil); err != nil {
+			t.Fatalf("push 3 (compact): %v", err)
+		}
+		fg.mu.Lock()
+		if fg.lastTreeReq.BaseTree != "" || len(fg.lastCommitReq.Parents) != 0 || !fg.lastRefPatch.Force {
+			fg.mu.Unlock()
+			t.Fatalf("push 3 expected orphan compaction, got base_tree=%q parents=%v force=%v", fg.lastTreeReq.BaseTree, fg.lastCommitReq.Parents, fg.lastRefPatch.Force)
+		}
+		files := fg.currentFilesLocked("main")
+		fg.mu.Unlock()
+		if len(files) != 1 {
+			t.Fatalf("expected only snapshot.json after compaction, got %v", files)
+		}
+		snap3 := readFakeSnapshot(t, fg, snapshotPlainPath)
+		if snap3.CommitsSinceCompact != 0 || snap3.DeletedMediaSinceCompact != 0 {
+			t.Fatalf("push 3 counters = (%d, %d), want (0, 0)", snap3.CommitsSinceCompact, snap3.DeletedMediaSinceCompact)
+		}
+	})
+
+	t.Run("defaults are 50 and 20", func(t *testing.T) {
+		if DefaultCompactCommitThreshold != 50 || DefaultCompactDeletedMediaThreshold != 20 {
+			t.Fatalf("defaults = (%d, %d), want (50, 20)", DefaultCompactCommitThreshold, DefaultCompactDeletedMediaThreshold)
+		}
+		s := NewSyncerWithConfig(nil, nil, Config{})
+		if s.Config().CompactCommitThreshold != 50 || s.Config().CompactDeletedMediaThreshold != 20 {
+			t.Fatalf("effective defaults = (%d, %d), want (50, 20)", s.Config().CompactCommitThreshold, s.Config().CompactDeletedMediaThreshold)
+		}
+	})
+}
+
+func TestNonFastForwardRejectionInvalidatesCacheAndMergesSafely(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "gho_nff")
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+
+	syncA := NewSyncerWithConfig(sec, newMemMedia(t), Config{
+		APIBaseURL:   fg.server.URL,
+		RepoFullName: fg.owner + "/" + fg.repoName,
+	})
+	syncB := NewSyncerWithConfig(sec, newMemMedia(t), Config{
+		APIBaseURL:   fg.server.URL,
+		RepoFullName: fg.owner + "/" + fg.repoName,
+	})
+
+	baseClip := clip.Clip{ID: "base", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("base")), Text: "base", CreatedAt: now, UpdatedAt: now}
+	if err := syncA.PushSnapshot(context.Background(), []clip.Clip{baseClip}); err != nil {
+		t.Fatalf("initial push by A: %v", err)
+	}
+	if _, err := syncB.PullSnapshot(context.Background()); err != nil {
+		t.Fatalf("initial pull by B: %v", err)
+	}
+
+	// Device B pushes concurrently, advancing remote HEAD.
+	clipB := clip.Clip{ID: "b", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("from-b")), Text: "from-b", CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second)}
+	if err := syncB.PushSnapshot(context.Background(), []clip.Clip{baseClip, clipB}); err != nil {
+		t.Fatalf("concurrent push by B: %v", err)
+	}
+	fg.mu.Lock()
+	headB := fg.refs["main"]
+	fg.mu.Unlock()
+
+	// Device A pushes without pulling first. Because remote HEAD moved, A's push
+	// uses the HEAD it read — wait: to simulate the true TOCTOU race between
+	// A's GET /refs and A's PATCH /refs, inject B's ref advance right after A
+	// creates its commit (just before A's PATCH /refs).
+	var injected bool
+	raceSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !injected && r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/git/refs/heads/") {
+			injected = true
+			// Advance remote ref to a sibling commit so A's PATCH is non-fast-forward.
+			fg.mu.Lock()
+			raceCommit := fakeCommit{Message: "race", Tree: fg.commits[headB].Tree, Parents: []string{headB}}
+			raceBuf, _ := json.Marshal(raceCommit)
+			raceSHA := shaOf(raceBuf)
+			fg.commits[raceSHA] = raceCommit
+			fg.refs["main"] = raceSHA
+			fg.mu.Unlock()
+		}
+		fg.serveHTTP(w, r)
+	}))
+	defer raceSrv.Close()
+
+	syncA.cfg.APIBaseURL = raceSrv.URL
+	clipA := clip.Clip{ID: "a", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("from-a")), Text: "from-a", CreatedAt: now.Add(2 * time.Second), UpdatedAt: now.Add(2 * time.Second)}
+	err := syncA.PushSnapshot(context.Background(), []clip.Clip{baseClip, clipA})
+	if err == nil {
+		t.Fatal("expected non-fast-forward error on concurrent push, got nil")
+	}
+	fg.mu.Lock()
+	headAfterFail := fg.refs["main"]
+	forceAttempted := fg.lastRefPatch.Force
+	fg.mu.Unlock()
+	if forceAttempted {
+		t.Fatal("expected incremental push NOT to force-overwrite remote ref")
+	}
+	if headAfterFail == headB {
+		t.Fatal("expected concurrent race commit to remain HEAD")
+	}
+	// Verify pull cache was invalidated: next pull fetches remote snapshot and sees clipB.
+	syncA.cfg.APIBaseURL = fg.server.URL
+	pulled, err := syncA.PullSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("pull after NFF failure: %v", err)
+	}
+	merged := MergeClips(pulled, []clip.Clip{clipA})
+	if len(merged) != 3 {
+		t.Fatalf("expected 3 merged clips (base, from-a, from-b), got %+v", merged)
+	}
+	if err := syncA.PushSnapshot(context.Background(), merged); err != nil {
+		t.Fatalf("retry push after pull+merge: %v", err)
+	}
+	finalPulled, err := syncB.PullSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("final pull by B: %v", err)
+	}
+	if len(finalPulled) != 3 {
+		t.Fatalf("expected 3 clips synced across A and B, got %+v", finalPulled)
+	}
+}
+
+func TestLegacySnapshotWithoutCountersTransitionsIncrementally(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "gho_legacy")
+	media := newMemMedia(t)
+	s := NewSyncerWithConfig(sec, media, Config{
+		APIBaseURL:   fg.server.URL,
+		RepoFullName: fg.owner + "/" + fg.repoName,
+	})
+
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	legacyJSON := fmt.Sprintf(`{"version":1,"updated_at":%q,"clips":[{"id":"old","kind":"text","hash":%q,"text":"legacy","created_at":%q,"updated_at":%q}]}`,
+		now.Format(time.RFC3339), clip.ComputeHash(clip.KindText, []byte("legacy")), now.Format(time.RFC3339), now.Format(time.RFC3339))
+	blobSHA := shaOf([]byte(legacyJSON))
+	treeEntries := []fakeTreeEntry{{Path: snapshotPlainPath, Mode: "100644", Type: "blob", SHA: blobSHA}}
+	treeBuf, _ := json.Marshal(treeEntries)
+	treeSHA := shaOf(treeBuf)
+	commit := fakeCommit{Message: "legacy single commit", Tree: treeSHA, Parents: []string{}}
+	commitBuf, _ := json.Marshal(commit)
+	commitSHA := shaOf(commitBuf)
+	fg.mu.Lock()
+	fg.blobs[blobSHA] = []byte(legacyJSON)
+	fg.trees[treeSHA] = treeEntries
+	fg.commits[commitSHA] = commit
+	fg.refs["main"] = commitSHA
+	fg.mu.Unlock()
+
+	pulled, err := s.PullSnapshot(context.Background())
+	if err != nil || len(pulled) != 1 || pulled[0].Text != "legacy" {
+		t.Fatalf("pull legacy snapshot: pulled=%+v err=%v", pulled, err)
+	}
+	next := append(pulled, clip.Clip{ID: "new", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("next")), Text: "next", CreatedAt: now.Add(time.Minute), UpdatedAt: now.Add(time.Minute)})
+	if err := s.PushSnapshot(context.Background(), next); err != nil {
+		t.Fatalf("push after legacy snapshot: %v", err)
+	}
+	fg.mu.Lock()
+	treeReq := fg.lastTreeReq
+	commitReq := fg.lastCommitReq
+	patchReq := fg.lastRefPatch
+	fg.mu.Unlock()
+	if treeReq.BaseTree != treeSHA {
+		t.Fatalf("expected incremental base_tree=%q after legacy snapshot, got %q", treeSHA, treeReq.BaseTree)
+	}
+	if len(commitReq.Parents) != 1 || commitReq.Parents[0] != commitSHA {
+		t.Fatalf("expected parents=[%q] after legacy snapshot, got %v", commitSHA, commitReq.Parents)
+	}
+	if patchReq.Force {
+		t.Fatal("expected force=false after legacy snapshot")
+	}
+	snap := readFakeSnapshot(t, fg, snapshotPlainPath)
+	if snap.CommitsSinceCompact != 1 || snap.DeletedMediaSinceCompact != 0 {
+		t.Fatalf("after legacy transition counters = (%d, %d), want (1, 0)", snap.CommitsSinceCompact, snap.DeletedMediaSinceCompact)
+	}
 }
