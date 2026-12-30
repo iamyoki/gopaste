@@ -51,9 +51,10 @@ func (m *memSecrets) Delete(_ context.Context, key string) error {
 }
 
 type memMedia struct {
-	mu    sync.Mutex
-	files map[string][]byte
-	dir   string
+	mu        sync.Mutex
+	files     map[string][]byte
+	dir       string
+	readCalls int
 }
 
 func newMemMedia(t *testing.T) *memMedia {
@@ -62,6 +63,25 @@ func newMemMedia(t *testing.T) *memMedia {
 		files: make(map[string][]byte),
 		dir:   t.TempDir(),
 	}
+}
+
+func (m *memMedia) ReadCalls() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.readCalls
+}
+
+func (m *memMedia) ResetReadCalls() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.readCalls = 0
+}
+
+func (m *memMedia) DeleteMedia(path string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.files, path)
+	_ = os.Remove(path)
 }
 
 func (m *memMedia) SaveMedia(hash string, data []byte) (string, error) {
@@ -79,6 +99,7 @@ func (m *memMedia) SaveMedia(hash string, data []byte) (string, error) {
 func (m *memMedia) ReadMedia(path string) ([]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.readCalls++
 	if data, ok := m.files[path]; ok {
 		return append([]byte(nil), data...), nil
 	}
@@ -97,24 +118,30 @@ func (m *memMedia) FindMedia(hash string) (string, bool) {
 
 // fakeGitHub implements the subset of GitHub REST / Git Data API used by Syncer.
 type fakeGitHub struct {
-	mu              sync.Mutex
-	server          *httptest.Server
-	owner           string
-	repoName        string
-	repoExists      bool
-	repoPrivate     bool
-	blobs           map[string][]byte
-	trees           map[string][]fakeTreeEntry
-	commits         map[string]fakeCommit
-	refs            map[string]string
-	lastTreeReq     fakeTreeRequest
-	lastCommitReq   fakeCommit
-	lastRefPatch    fakeRefPatch
-	uploads         map[string][]byte
-	uploadCalls     int
-	blobCreateCalls int
-	contentGetCalls int
-	omitLargeBody   bool // simulate GitHub Contents API omitting content > 1 MiB
+	mu                sync.Mutex
+	server            *httptest.Server
+	owner             string
+	repoName          string
+	repoExists        bool
+	repoPrivate       bool
+	blobs             map[string][]byte
+	trees             map[string][]fakeTreeEntry
+	commits           map[string]fakeCommit
+	refs              map[string]string
+	lastTreeReq       fakeTreeRequest
+	lastCommitReq     fakeCommit
+	lastRefPatch      fakeRefPatch
+	uploads           map[string][]byte
+	uploadCalls       int
+	repoGetCalls      int
+	blobCreateCalls   int
+	blobGetCalls      int
+	treeCreateCalls   int
+	commitCreateCalls int
+	refPatchCalls     int
+	contentGetCalls   int
+	enc404Calls       int
+	omitLargeBody     bool // simulate GitHub Contents API omitting content > 1 MiB
 }
 
 type fakeTreeEntry struct {
@@ -210,6 +237,7 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(repos)
 
 	case r.Method == http.MethodGet && r.URL.Path == repoPrefix:
+		f.repoGetCalls++
 		if !f.repoExists {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -250,6 +278,7 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"sha": sha})
 
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repoPrefix+"/git/blobs/"):
+		f.blobGetCalls++
 		sha := strings.TrimPrefix(r.URL.Path, repoPrefix+"/git/blobs/")
 		raw, ok := f.blobs[sha]
 		if !ok {
@@ -264,6 +293,7 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 
 	case r.Method == http.MethodPost && r.URL.Path == repoPrefix+"/git/trees":
+		f.treeCreateCalls++
 		var req fakeTreeRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		f.lastTreeReq = req
@@ -274,6 +304,7 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"sha": sha})
 
 	case r.Method == http.MethodPost && r.URL.Path == repoPrefix+"/git/commits":
+		f.commitCreateCalls++
 		var req fakeCommit
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		f.lastCommitReq = req
@@ -320,6 +351,7 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 
 	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, repoPrefix+"/git/refs/heads/"):
+		f.refPatchCalls++
 		branch := strings.TrimPrefix(r.URL.Path, repoPrefix+"/git/refs/heads/")
 		if _, ok := f.refs[branch]; !ok {
 			w.WriteHeader(http.StatusNotFound)
@@ -363,6 +395,9 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		files := f.currentFilesLocked(branch)
 		entry, ok := files[filePath]
 		if !ok {
+			if filePath == "snapshot.enc" {
+				f.enc404Calls++
+			}
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
@@ -1472,6 +1507,9 @@ func TestIncrementalPullSkipsLocallyCachedImagesAndUnchangedHead(t *testing.T) {
 	})
 	fg.mu.Lock()
 	fg.contentGetCalls = 0
+	fg.repoGetCalls = 0
+	fg.enc404Calls = 0
+	fg.blobGetCalls = 0
 	fg.mu.Unlock()
 
 	pulled, err := syncerB.PullSnapshot(context.Background())
@@ -1490,14 +1528,26 @@ func TestIncrementalPullSkipsLocallyCachedImagesAndUnchangedHead(t *testing.T) {
 		}
 	}
 	fg.mu.Lock()
-	firstPullGets := fg.contentGetCalls
+	firstPullContentGets := fg.contentGetCalls
+	firstPullRepoGets := fg.repoGetCalls
+	firstPullEnc404 := fg.enc404Calls
+	firstPullBlobGets := fg.blobGetCalls
 	fg.mu.Unlock()
-	// 1 snapshot.enc (404) + 1 snapshot.json (200) + 1 media img2 (200) = 3; img1 skipped!
-	if firstPullGets != 3 {
-		t.Fatalf("first pull contentGetCalls = %d, want 3 (snapshot.enc 404 + snapshot.json + img2 only)", firstPullGets)
+	if firstPullContentGets != 0 {
+		t.Fatalf("first pull contentGetCalls = %d, want 0 (tree-based blob fetch)", firstPullContentGets)
+	}
+	if firstPullRepoGets != 0 {
+		t.Fatalf("first pull repoGetCalls = %d, want 0", firstPullRepoGets)
+	}
+	if firstPullEnc404 != 0 {
+		t.Fatalf("first pull enc404Calls = %d, want 0", firstPullEnc404)
+	}
+	// 1 snapshot.json blob + 1 media img2 blob = 2; img1 skipped!
+	if firstPullBlobGets != 2 {
+		t.Fatalf("first pull blobGetCalls = %d, want 2 (snapshot.json + img2 only)", firstPullBlobGets)
 	}
 
-	// Second pull with unchanged remote HEAD SHA -> 0 content GET calls!
+	// Second pull with unchanged remote HEAD SHA -> 0 blob GET calls!
 	pulled2, err := syncerB.PullSnapshot(context.Background())
 	if err != nil {
 		t.Fatalf("device B second pull: %v", err)
@@ -1506,10 +1556,11 @@ func TestIncrementalPullSkipsLocallyCachedImagesAndUnchangedHead(t *testing.T) {
 		t.Fatalf("len(pulled2) = %d, want 2", len(pulled2))
 	}
 	fg.mu.Lock()
-	secondPullGets := fg.contentGetCalls - firstPullGets
+	secondPullBlobGets := fg.blobGetCalls - firstPullBlobGets
+	secondPullContentGets := fg.contentGetCalls
 	fg.mu.Unlock()
-	if secondPullGets != 0 {
-		t.Fatalf("second pull on unchanged HEAD made %d content GET calls, want 0", secondPullGets)
+	if secondPullBlobGets != 0 || secondPullContentGets != 0 {
+		t.Fatalf("second pull on unchanged HEAD made blobGet=%d contentGet=%d, want 0", secondPullBlobGets, secondPullContentGets)
 	}
 
 	// Remote adds a text clip -> HEAD changes; Pull fetches snapshot only (0 image downloads!).
@@ -1521,7 +1572,7 @@ func TestIncrementalPullSkipsLocallyCachedImagesAndUnchangedHead(t *testing.T) {
 		t.Fatalf("device A push text update: %v", err)
 	}
 	fg.mu.Lock()
-	beforeThird := fg.contentGetCalls
+	beforeThird := fg.blobGetCalls
 	fg.mu.Unlock()
 
 	pulled3, err := syncerB.PullSnapshot(context.Background())
@@ -1532,11 +1583,14 @@ func TestIncrementalPullSkipsLocallyCachedImagesAndUnchangedHead(t *testing.T) {
 		t.Fatalf("len(pulled3) = %d, want 3", len(pulled3))
 	}
 	fg.mu.Lock()
-	thirdGets := fg.contentGetCalls - beforeThird
+	thirdBlobGets := fg.blobGetCalls - beforeThird
+	thirdContentGets := fg.contentGetCalls
+	thirdEnc404 := fg.enc404Calls
+	thirdRepoGets := fg.repoGetCalls
 	fg.mu.Unlock()
-	// snapshot.enc (404) + snapshot.json (200) = 2; both images hit local cache!
-	if thirdGets != 2 {
-		t.Fatalf("third pull contentGetCalls = %d, want 2 (snapshot only, 0 image downloads)", thirdGets)
+	// snapshot.json blob only = 1; both images hit local cache!
+	if thirdBlobGets != 1 || thirdContentGets != 0 || thirdEnc404 != 0 || thirdRepoGets != 0 {
+		t.Fatalf("third pull blobGet=%d contentGet=%d enc404=%d repoGet=%d, want 1/0/0/0", thirdBlobGets, thirdContentGets, thirdEnc404, thirdRepoGets)
 	}
 }
 
@@ -1659,4 +1713,428 @@ func TestPushSnapshotPreservesNonSniffedImageExtensions(t *testing.T) {
 	if _, ok := files["media/"+hBMP+".png"]; ok {
 		t.Fatalf("did not expect BMP uploaded with .png extension")
 	}
+}
+
+func TestHashFirstMediaReuseZeroReadsAndMissingLocalFile(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		enc  bool
+	}{
+		{name: "plaintext", enc: false},
+		{name: "encrypted", enc: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fg := newFakeGitHub(t, "alice", "gopaste-sync")
+			sec := newMemSecrets()
+			_ = sec.Set(context.Background(), SecretTokenKey, "gho_hashfirst")
+			if tc.enc {
+				_ = sec.Set(context.Background(), SecretPassphraseKey, "hash-pass")
+			}
+			media := newMemMedia(t)
+			s := NewSyncerWithConfig(sec, media, Config{
+				APIBaseURL:   fg.server.URL,
+				RepoFullName: fg.owner + "/" + fg.repoName,
+			})
+			s.SetEncryptionEnabled(tc.enc)
+
+			img1 := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("hf-one")...)
+			img2 := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("hf-two")...)
+			h1 := clip.ComputeHash(clip.KindImage, img1)
+			h2 := clip.ComputeHash(clip.KindImage, img2)
+			p1, err := media.SaveMedia(h1, img1)
+			if err != nil {
+				t.Fatalf("SaveMedia 1: %v", err)
+			}
+			p2, err := media.SaveMedia(h2, img2)
+			if err != nil {
+				t.Fatalf("SaveMedia 2: %v", err)
+			}
+			now := time.Now().UTC().Truncate(time.Second)
+
+			clips := []clip.Clip{
+				{ID: "i1", Kind: clip.KindImage, Hash: h1, MediaPath: p1, CreatedAt: now, UpdatedAt: now},
+				{ID: "i2", Kind: clip.KindImage, Hash: h2, MediaPath: p2, CreatedAt: now, UpdatedAt: now},
+			}
+			if err := s.PushSnapshot(context.Background(), clips); err != nil {
+				t.Fatalf("initial push: %v", err)
+			}
+
+			// Second push adds a text clip -> 0 ReadMedia calls, only snapshot blob uploaded.
+			media.ResetReadCalls()
+			fg.mu.Lock()
+			fg.blobCreateCalls = 0
+			fg.mu.Unlock()
+
+			clips = append(clips, clip.Clip{
+				ID: "t1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("delta")),
+				Text: "delta", CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second),
+			})
+			if err := s.PushSnapshot(context.Background(), clips); err != nil {
+				t.Fatalf("second push: %v", err)
+			}
+			if got := media.ReadCalls(); got != 0 {
+				t.Fatalf("second push ReadMedia calls = %d, want 0", got)
+			}
+			fg.mu.Lock()
+			secondBlobs := fg.blobCreateCalls
+			fg.mu.Unlock()
+			if secondBlobs != 1 {
+				t.Fatalf("second push blobCreateCalls = %d, want 1 (snapshot only)", secondBlobs)
+			}
+
+			// Delete local file for img1 while remote blob still exists; push must keep img1
+			// and preserve its MediaSize from cached snapshot without calling ReadMedia.
+			media.DeleteMedia(p1)
+			media.ResetReadCalls()
+			fg.mu.Lock()
+			fg.blobCreateCalls = 0
+			fg.mu.Unlock()
+
+			clips = append(clips, clip.Clip{
+				ID: "t2", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("after-delete")),
+				Text: "after-delete", CreatedAt: now.Add(2 * time.Second), UpdatedAt: now.Add(2 * time.Second),
+			})
+			if err := s.PushSnapshot(context.Background(), clips); err != nil {
+				t.Fatalf("third push with missing local image: %v", err)
+			}
+			if got := media.ReadCalls(); got != 0 {
+				t.Fatalf("third push ReadMedia calls = %d, want 0", got)
+			}
+			fg.mu.Lock()
+			thirdBlobs := fg.blobCreateCalls
+			files := fg.currentFilesLocked("main")
+			snapName := snapshotPlainPath
+			if tc.enc {
+				snapName = snapshotEncPath
+			}
+			snapRaw := fg.blobs[files[snapName].SHA]
+			fg.mu.Unlock()
+			if thirdBlobs != 1 {
+				t.Fatalf("third push blobCreateCalls = %d, want 1 (snapshot only)", thirdBlobs)
+			}
+			wantMediaPath := "media/" + h1 + ".png"
+			if tc.enc {
+				wantMediaPath += ".enc"
+			}
+			if _, ok := files[wantMediaPath]; !ok {
+				t.Fatalf("expected remote media entry %q preserved when local file missing, got %v", wantMediaPath, files)
+			}
+			if tc.enc {
+				var decErr error
+				snapRaw, decErr = Decrypt(snapRaw, "hash-pass")
+				if decErr != nil {
+					t.Fatalf("decrypt snapshot: %v", decErr)
+				}
+			}
+			var snap Snapshot
+			if err := json.Unmarshal(snapRaw, &snap); err != nil {
+				t.Fatalf("unmarshal snapshot: %v", err)
+			}
+			var foundImg1 *SnapshotClip
+			for i := range snap.Clips {
+				if snap.Clips[i].Hash == h1 {
+					foundImg1 = &snap.Clips[i]
+					break
+				}
+			}
+			if foundImg1 == nil {
+				t.Fatalf("expected img1 preserved in snapshot even though local file is missing")
+			}
+			if foundImg1.MediaSize != int64(len(img1)) {
+				t.Fatalf("img1 MediaSize = %d, want %d (from cached snapshot)", foundImg1.MediaSize, len(img1))
+			}
+
+			// ForceRewriteSnapshot bypasses reuse and re-reads/re-uploads existing local img2.
+			media.ResetReadCalls()
+			fg.mu.Lock()
+			fg.blobCreateCalls = 0
+			fg.mu.Unlock()
+			if err := s.ForceRewriteSnapshot(context.Background(), clips, nil); err != nil {
+				t.Fatalf("force rewrite: %v", err)
+			}
+			if media.ReadCalls() == 0 {
+				t.Fatal("expected ForceRewriteSnapshot to read local image bytes")
+			}
+			fg.mu.Lock()
+			forceBlobs := fg.blobCreateCalls
+			fg.mu.Unlock()
+			// img1 is missing locally so skipped; img2 + snapshot = 2.
+			if forceBlobs != 2 {
+				t.Fatalf("force rewrite blobCreateCalls = %d, want 2 (img2 + snapshot)", forceBlobs)
+			}
+		})
+	}
+}
+
+func TestNoOpPushSkip(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "gho_noop")
+	media := newMemMedia(t)
+	s := NewSyncerWithConfig(sec, media, Config{
+		APIBaseURL:   fg.server.URL,
+		RepoFullName: fg.owner + "/" + fg.repoName,
+	})
+
+	img := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("noop-img")...)
+	hImg := clip.ComputeHash(clip.KindImage, img)
+	pImg, _ := media.SaveMedia(hImg, img)
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+
+	cText := clip.Clip{ID: "t1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("hello")), Text: "hello", CreatedAt: now, UpdatedAt: now}
+	cImg := clip.Clip{ID: "i1", Kind: clip.KindImage, Hash: hImg, MediaPath: pImg, OCRBlocks: []clip.OCRBlock{}, CreatedAt: now, UpdatedAt: now}
+	deleted := map[string]time.Time{"gone-hash": now.Add(-time.Minute)}
+
+	if err := s.PushSnapshotWithTombstones(context.Background(), []clip.Clip{cText, cImg}, deleted); err != nil {
+		t.Fatalf("initial push: %v", err)
+	}
+
+	resetCounters := func() {
+		media.ResetReadCalls()
+		fg.mu.Lock()
+		fg.blobCreateCalls = 0
+		fg.treeCreateCalls = 0
+		fg.commitCreateCalls = 0
+		fg.refPatchCalls = 0
+		fg.mu.Unlock()
+	}
+
+	// Reordered clips, nil OCRBlocks (equivalent to empty), identical tombstone -> MUST skip!
+	resetCounters()
+	cImgNilBlocks := cImg
+	cImgNilBlocks.OCRBlocks = nil
+	if err := s.PushSnapshotWithTombstones(context.Background(), []clip.Clip{cImgNilBlocks, cText}, map[string]time.Time{"gone-hash": now.Add(-time.Minute)}); err != nil {
+		t.Fatalf("no-op push: %v", err)
+	}
+	fg.mu.Lock()
+	if fg.blobCreateCalls != 0 || fg.treeCreateCalls != 0 || fg.commitCreateCalls != 0 || fg.refPatchCalls != 0 {
+		fg.mu.Unlock()
+		t.Fatalf("expected no-op push skipped, got blobs=%d trees=%d commits=%d refPatches=%d",
+			fg.blobCreateCalls, fg.treeCreateCalls, fg.commitCreateCalls, fg.refPatchCalls)
+	}
+	fg.mu.Unlock()
+	if media.ReadCalls() != 0 {
+		t.Fatalf("expected 0 ReadMedia calls on no-op push, got %d", media.ReadCalls())
+	}
+
+	// Changed field (Pinned) -> MUST push!
+	resetCounters()
+	cTextPinned := cText
+	cTextPinned.Pinned = true
+	if err := s.PushSnapshotWithTombstones(context.Background(), []clip.Clip{cTextPinned, cImg}, deleted); err != nil {
+		t.Fatalf("pinned push: %v", err)
+	}
+	fg.mu.Lock()
+	if fg.blobCreateCalls != 1 || fg.treeCreateCalls != 1 || fg.commitCreateCalls != 1 || fg.refPatchCalls != 1 {
+		fg.mu.Unlock()
+		t.Fatalf("expected changed push to upload snapshot and commit, got blobs=%d trees=%d commits=%d refPatches=%d",
+			fg.blobCreateCalls, fg.treeCreateCalls, fg.commitCreateCalls, fg.refPatchCalls)
+	}
+	fg.mu.Unlock()
+
+	// Changed tombstone -> MUST push!
+	resetCounters()
+	deleted2 := map[string]time.Time{"gone-hash": now}
+	if err := s.PushSnapshotWithTombstones(context.Background(), []clip.Clip{cTextPinned, cImg}, deleted2); err != nil {
+		t.Fatalf("tombstone change push: %v", err)
+	}
+	fg.mu.Lock()
+	if fg.blobCreateCalls != 1 || fg.commitCreateCalls != 1 || fg.refPatchCalls != 1 {
+		fg.mu.Unlock()
+		t.Fatalf("expected tombstone change to push, got blobs=%d commits=%d refPatches=%d",
+			fg.blobCreateCalls, fg.commitCreateCalls, fg.refPatchCalls)
+	}
+	fg.mu.Unlock()
+}
+
+func TestPushThroughPullCacheHitAndInvalidation(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "gho_pushthrough")
+	media := newMemMedia(t)
+	s := NewSyncerWithConfig(sec, media, Config{
+		APIBaseURL:   fg.server.URL,
+		RepoFullName: fg.owner + "/" + fg.repoName,
+	})
+
+	img := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("pt-img")...)
+	hImg := clip.ComputeHash(clip.KindImage, img)
+	pImg, _ := media.SaveMedia(hImg, img)
+	now := time.Now().UTC().Truncate(time.Second)
+	clips := []clip.Clip{
+		{ID: "i1", Kind: clip.KindImage, Hash: hImg, MediaPath: pImg, CreatedAt: now, UpdatedAt: now},
+		{ID: "t1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("pt-text")), Text: "pt-text", CreatedAt: now, UpdatedAt: now},
+	}
+
+	if err := s.PushSnapshot(context.Background(), clips); err != nil {
+		t.Fatalf("plaintext push: %v", err)
+	}
+	fg.mu.Lock()
+	fg.blobGetCalls = 0
+	fg.repoGetCalls = 0
+	fg.enc404Calls = 0
+	fg.mu.Unlock()
+
+	pulled, err := s.PullSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("immediate pull after push: %v", err)
+	}
+	if len(pulled) != 2 {
+		t.Fatalf("len(pulled) = %d, want 2", len(pulled))
+	}
+	fg.mu.Lock()
+	if fg.blobGetCalls != 0 || fg.repoGetCalls != 0 || fg.enc404Calls != 0 {
+		fg.mu.Unlock()
+		t.Fatalf("expected push-through pull cache hit with 0 blobGet/repoGet/enc404, got %d/%d/%d",
+			fg.blobGetCalls, fg.repoGetCalls, fg.enc404Calls)
+	}
+	fg.mu.Unlock()
+
+	// Deleting local cached media invalidates the pull cache and re-downloads snapshot + image.
+	media.DeleteMedia(pImg)
+	pulled2, err := s.PullSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("pull after local media deleted: %v", err)
+	}
+	if len(pulled2) != 2 {
+		t.Fatalf("len(pulled2) = %d, want 2", len(pulled2))
+	}
+	fg.mu.Lock()
+	afterDelGets := fg.blobGetCalls
+	fg.mu.Unlock()
+	if afterDelGets != 2 {
+		t.Fatalf("expected 2 blobGets (snapshot + deleted image) after local media removal, got %d", afterDelGets)
+	}
+
+	// Encrypted push populates pull cache with passphrase hash.
+	_ = sec.Set(context.Background(), SecretPassphraseKey, "pass-1")
+	s.SetEncryptionEnabled(true)
+	if err := s.ForceRewriteSnapshot(context.Background(), clips, nil); err != nil {
+		t.Fatalf("encrypted force push: %v", err)
+	}
+	fg.mu.Lock()
+	fg.blobGetCalls = 0
+	fg.mu.Unlock()
+
+	if _, err := s.PullSnapshot(context.Background()); err != nil {
+		t.Fatalf("immediate encrypted pull after push: %v", err)
+	}
+	fg.mu.Lock()
+	if fg.blobGetCalls != 0 {
+		fg.mu.Unlock()
+		t.Fatalf("expected 0 blobGets after encrypted push, got %d", fg.blobGetCalls)
+	}
+	fg.mu.Unlock()
+
+	// Changing passphrase invalidates the pull cache and fails decryption.
+	_ = sec.Set(context.Background(), SecretPassphraseKey, "wrong-pass")
+	if _, err := s.PullSnapshot(context.Background()); !errors.Is(err, ErrDecryptionFailed) {
+		t.Fatalf("expected ErrDecryptionFailed after passphrase change, got %v", err)
+	}
+}
+
+func TestStreamlinedTreeBasedPullPlaintextEncryptedAndErrors(t *testing.T) {
+	t.Run("plaintext and encrypted pulls resolve snapshot from HEAD tree", func(t *testing.T) {
+		fg := newFakeGitHub(t, "alice", "gopaste-sync")
+		secA := newMemSecrets()
+		_ = secA.Set(context.Background(), SecretTokenKey, "tok-a")
+		mediaA := newMemMedia(t)
+		sA := NewSyncerWithConfig(secA, mediaA, Config{APIBaseURL: fg.server.URL, RepoFullName: fg.owner + "/" + fg.repoName})
+		now := time.Now().UTC().Truncate(time.Second)
+
+		if err := sA.PushSnapshot(context.Background(), []clip.Clip{
+			{ID: "t1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("plain")), Text: "plain", CreatedAt: now, UpdatedAt: now},
+		}); err != nil {
+			t.Fatalf("push plaintext: %v", err)
+		}
+
+		secB := newMemSecrets()
+		_ = secB.Set(context.Background(), SecretTokenKey, "tok-b")
+		sB := NewSyncerWithConfig(secB, newMemMedia(t), Config{APIBaseURL: fg.server.URL, RepoFullName: fg.owner + "/" + fg.repoName})
+		fg.mu.Lock()
+		fg.repoGetCalls = 0
+		fg.enc404Calls = 0
+		fg.contentGetCalls = 0
+		fg.blobGetCalls = 0
+		fg.mu.Unlock()
+
+		got, err := sB.PullSnapshot(context.Background())
+		if err != nil || len(got) != 1 || got[0].Text != "plain" {
+			t.Fatalf("plaintext pull got=%+v err=%v", got, err)
+		}
+		fg.mu.Lock()
+		if fg.repoGetCalls != 0 || fg.enc404Calls != 0 || fg.contentGetCalls != 0 || fg.blobGetCalls != 1 {
+			fg.mu.Unlock()
+			t.Fatalf("plaintext pull counters repoGet=%d enc404=%d contentGet=%d blobGet=%d, want 0/0/0/1",
+				fg.repoGetCalls, fg.enc404Calls, fg.contentGetCalls, fg.blobGetCalls)
+		}
+		fg.mu.Unlock()
+
+		// Switch remote to encrypted.
+		_ = secA.Set(context.Background(), SecretPassphraseKey, "secret-123")
+		sA.SetEncryptionEnabled(true)
+		if err := sA.ForceRewriteSnapshot(context.Background(), []clip.Clip{
+			{ID: "t2", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("enc")), Text: "enc", CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second)},
+		}, nil); err != nil {
+			t.Fatalf("push encrypted: %v", err)
+		}
+
+		_ = secB.Set(context.Background(), SecretPassphraseKey, "secret-123")
+		fg.mu.Lock()
+		fg.repoGetCalls = 0
+		fg.contentGetCalls = 0
+		fg.blobGetCalls = 0
+		fg.mu.Unlock()
+
+		got, err = sB.PullSnapshot(context.Background())
+		if err != nil || len(got) != 1 || got[0].Text != "enc" {
+			t.Fatalf("encrypted pull got=%+v err=%v", got, err)
+		}
+		fg.mu.Lock()
+		if fg.repoGetCalls != 0 || fg.contentGetCalls != 0 || fg.blobGetCalls != 1 {
+			fg.mu.Unlock()
+			t.Fatalf("encrypted pull counters repoGet=%d contentGet=%d blobGet=%d, want 0/0/1",
+				fg.repoGetCalls, fg.contentGetCalls, fg.blobGetCalls)
+		}
+		fg.mu.Unlock()
+	})
+
+	t.Run("missing repo or empty branch returns empty without error", func(t *testing.T) {
+		for _, code := range []int{http.StatusNotFound, http.StatusConflict} {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(code)
+			}))
+			sec := newMemSecrets()
+			_ = sec.Set(context.Background(), SecretTokenKey, "tok")
+			s := NewSyncerWithConfig(sec, newMemMedia(t), Config{APIBaseURL: srv.URL, RepoFullName: "alice/gopaste-sync"})
+			clips, deleted, err := s.PullSnapshotWithTombstones(context.Background())
+			srv.Close()
+			if err != nil || len(clips) != 0 || len(deleted) != 0 {
+				t.Fatalf("status %d: got clips=%v deleted=%v err=%v, want empty/nil", code, clips, deleted, err)
+			}
+		}
+	})
+
+	t.Run("real head ref errors propagate", func(t *testing.T) {
+		for _, tc := range []struct {
+			status  int
+			wantErr func(error) bool
+		}{
+			{status: http.StatusUnauthorized, wantErr: func(e error) bool { return errors.Is(e, ErrUnauthorized) }},
+			{status: http.StatusTooManyRequests, wantErr: func(e error) bool { var rl *RateLimitError; return errors.As(e, &rl) }},
+			{status: http.StatusInternalServerError, wantErr: func(e error) bool { return e != nil }},
+		} {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+			}))
+			sec := newMemSecrets()
+			_ = sec.Set(context.Background(), SecretTokenKey, "tok")
+			s := NewSyncerWithConfig(sec, newMemMedia(t), Config{APIBaseURL: srv.URL, RepoFullName: "alice/gopaste-sync"})
+			_, _, err := s.PullSnapshotWithTombstones(context.Background())
+			srv.Close()
+			if !tc.wantErr(err) {
+				t.Fatalf("status %d: unexpected err=%v", tc.status, err)
+			}
+		}
+	})
 }

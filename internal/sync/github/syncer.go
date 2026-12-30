@@ -4,6 +4,7 @@ package github
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -16,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -180,6 +182,7 @@ type Syncer struct {
 	lastPullPassHash [32]byte
 	lastPullClips    []clip.Clip
 	lastPullDeleted  map[string]time.Time
+	lastPullSnap     *Snapshot
 }
 
 // NewSyncer constructs a Syncer backed by the provided Secrets port using
@@ -241,6 +244,7 @@ func (s *Syncer) invalidatePullCacheLocked() {
 	s.lastPullPassHash = [32]byte{}
 	s.lastPullClips = nil
 	s.lastPullDeleted = nil
+	s.lastPullSnap = nil
 }
 
 func (s *Syncer) invalidatePullCache() {
@@ -754,50 +758,71 @@ func (s *Syncer) getContentBytes(ctx context.Context, tok, repoBase, filePath st
 	return data, true, nil
 }
 
-func (s *Syncer) remoteHeadSHA(ctx context.Context, tok, repoBase string) (string, bool) {
+func (s *Syncer) remoteHeadSHA(ctx context.Context, tok, repoBase string) (string, bool, error) {
 	refPath := repoBase + "/git/refs/heads/" + url.PathEscape(s.cfg.Branch)
 	status, raw, err := s.apiRequest(ctx, http.MethodGet, refPath, tok, nil)
-	if err != nil || status != http.StatusOK {
-		return "", false
+	if err != nil {
+		return "", false, err
+	}
+	if status == http.StatusNotFound || status == http.StatusConflict {
+		return "", false, nil
+	}
+	if status != http.StatusOK {
+		return "", false, fmt.Errorf("github sync: get head ref HTTP %d: %s", status, strings.TrimSpace(string(raw)))
 	}
 	var refRes struct {
 		Object struct {
 			SHA string `json:"sha"`
 		} `json:"object"`
 	}
-	if json.Unmarshal(raw, &refRes) != nil || refRes.Object.SHA == "" {
-		return "", false
+	if err := json.Unmarshal(raw, &refRes); err != nil {
+		return "", false, fmt.Errorf("github sync: parse head ref: %w", err)
 	}
-	return refRes.Object.SHA, true
+	if refRes.Object.SHA == "" {
+		return "", false, errors.New("github sync: empty head ref sha")
+	}
+	return refRes.Object.SHA, true, nil
 }
 
-func (s *Syncer) remoteHeadTree(ctx context.Context, tok, repoBase string) (string, map[string]gitTreeEntry, bool) {
-	commitSHA, ok := s.remoteHeadSHA(ctx, tok, repoBase)
-	if !ok {
-		return "", nil, false
-	}
+func (s *Syncer) remoteTreeForCommit(ctx context.Context, tok, repoBase, commitSHA string) (map[string]gitTreeEntry, bool, bool, error) {
 	status, raw, err := s.apiRequest(ctx, http.MethodGet, repoBase+"/git/commits/"+url.PathEscape(commitSHA), tok, nil)
-	if err != nil || status != http.StatusOK {
-		return "", nil, false
+	if err != nil {
+		return nil, false, false, err
+	}
+	if status == http.StatusNotFound || status == http.StatusConflict {
+		return nil, false, false, nil
+	}
+	if status != http.StatusOK {
+		return nil, false, false, fmt.Errorf("github sync: get commit HTTP %d: %s", status, strings.TrimSpace(string(raw)))
 	}
 	var commitRes struct {
 		Tree struct {
 			SHA string `json:"sha"`
 		} `json:"tree"`
 	}
-	if json.Unmarshal(raw, &commitRes) != nil || commitRes.Tree.SHA == "" {
-		return "", nil, false
+	if err := json.Unmarshal(raw, &commitRes); err != nil {
+		return nil, false, false, fmt.Errorf("github sync: parse commit: %w", err)
+	}
+	if commitRes.Tree.SHA == "" {
+		return nil, false, false, errors.New("github sync: empty commit tree sha")
 	}
 
 	status, raw, err = s.apiRequest(ctx, http.MethodGet, repoBase+"/git/trees/"+url.PathEscape(commitRes.Tree.SHA)+"?recursive=1", tok, nil)
-	if err != nil || status != http.StatusOK {
-		return "", nil, false
+	if err != nil {
+		return nil, false, false, err
+	}
+	if status == http.StatusNotFound || status == http.StatusConflict {
+		return nil, false, false, nil
+	}
+	if status != http.StatusOK {
+		return nil, false, false, fmt.Errorf("github sync: get tree HTTP %d: %s", status, strings.TrimSpace(string(raw)))
 	}
 	var treeRes struct {
-		Tree []gitTreeEntry `json:"tree"`
+		Tree      []gitTreeEntry `json:"tree"`
+		Truncated bool           `json:"truncated"`
 	}
-	if json.Unmarshal(raw, &treeRes) != nil {
-		return "", nil, false
+	if err := json.Unmarshal(raw, &treeRes); err != nil {
+		return nil, false, false, fmt.Errorf("github sync: parse tree: %w", err)
 	}
 	entries := make(map[string]gitTreeEntry, len(treeRes.Tree))
 	for _, entry := range treeRes.Tree {
@@ -814,7 +839,19 @@ func (s *Syncer) remoteHeadTree(ctx context.Context, tok, repoBase string) (stri
 			}
 		}
 	}
-	return commitSHA, entries, true
+	return entries, true, treeRes.Truncated, nil
+}
+
+func (s *Syncer) remoteHeadTree(ctx context.Context, tok, repoBase string) (string, map[string]gitTreeEntry, bool, bool, error) {
+	commitSHA, ok, err := s.remoteHeadSHA(ctx, tok, repoBase)
+	if err != nil || !ok {
+		return "", nil, false, false, err
+	}
+	entries, treeOK, truncated, err := s.remoteTreeForCommit(ctx, tok, repoBase, commitSHA)
+	if err != nil || !treeOK {
+		return "", nil, false, false, err
+	}
+	return commitSHA, entries, true, truncated, nil
 }
 
 func cloneClipsSlice(src []clip.Clip) []clip.Clip {
@@ -838,6 +875,204 @@ func cloneDeletedMap(src map[string]time.Time) map[string]time.Time {
 	out := make(map[string]time.Time, len(src))
 	maps.Copy(out, src)
 	return out
+}
+
+func canonicalizeDeleted(src map[string]time.Time) map[string]time.Time {
+	if len(src) == 0 {
+		return nil
+	}
+	var out map[string]time.Time
+	for h, ts := range src {
+		if h == "" || ts.IsZero() {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]time.Time, len(src))
+		}
+		out[h] = ts.UTC()
+	}
+	return out
+}
+
+func cloneSnapshot(src *Snapshot) *Snapshot {
+	if src == nil {
+		return nil
+	}
+	dst := &Snapshot{
+		Version:   src.Version,
+		UpdatedAt: src.UpdatedAt,
+		Deleted:   cloneDeletedMap(src.Deleted),
+	}
+	if len(src.Clips) > 0 {
+		dst.Clips = make([]SnapshotClip, len(src.Clips))
+		for i, sc := range src.Clips {
+			if len(sc.OCRBlocks) > 0 {
+				sc.OCRBlocks = append([]clip.OCRBlock(nil), sc.OCRBlocks...)
+			}
+			dst.Clips[i] = sc
+		}
+	}
+	return dst
+}
+
+func passphraseHash(enc bool, pass string) [32]byte {
+	if !enc {
+		return [32]byte{}
+	}
+	return sha256.Sum256([]byte(pass))
+}
+
+func indexRemoteMediaByHash(remoteEntries map[string]gitTreeEntry, enc bool) map[string]gitTreeEntry {
+	if len(remoteEntries) == 0 {
+		return nil
+	}
+	paths := make([]string, 0, len(remoteEntries))
+	for p := range remoteEntries {
+		if strings.HasPrefix(p, "media/") {
+			paths = append(paths, p)
+		}
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	sort.Strings(paths)
+	out := make(map[string]gitTreeEntry, len(paths))
+	for _, p := range paths {
+		rest := strings.TrimPrefix(p, "media/")
+		if rest == "" || strings.Contains(rest, "/") {
+			continue
+		}
+		if enc {
+			if !strings.HasSuffix(rest, ".enc") {
+				continue
+			}
+			rest = strings.TrimSuffix(rest, ".enc")
+		} else {
+			if strings.HasSuffix(rest, ".enc") {
+				continue
+			}
+		}
+		hash, ext, ok := strings.Cut(rest, ".")
+		if !ok || hash == "" || ext == "" || strings.Contains(ext, ".") {
+			continue
+		}
+		if _, exists := out[hash]; !exists {
+			out[hash] = remoteEntries[p]
+		}
+	}
+	return out
+}
+
+func statMediaSize(c clip.Clip, cachedMediaSizes map[string]int64) int64 {
+	if c.MediaPath != "" {
+		if info, err := os.Stat(c.MediaPath); err == nil && !info.IsDir() {
+			return info.Size()
+		}
+	}
+	if c.FilePath != "" {
+		if info, err := os.Stat(c.FilePath); err == nil && !info.IsDir() {
+			return info.Size()
+		}
+	}
+	if sz := cachedMediaSizes[c.Hash]; sz > 0 {
+		return sz
+	}
+	return c.FileSize
+}
+
+func compareSnapshotClip(a, b SnapshotClip) int {
+	if c := cmp.Compare(a.Hash, b.Hash); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.ID, b.ID); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.Kind, b.Kind); c != 0 {
+		return c
+	}
+	if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
+		return c
+	}
+	if c := a.UpdatedAt.Compare(b.UpdatedAt); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.MediaFile, b.MediaFile); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.Text, b.Text)
+}
+
+func snapshotClipsEqual(a, b SnapshotClip) bool {
+	return a.ID == b.ID &&
+		a.Kind == b.Kind &&
+		a.Hash == b.Hash &&
+		a.Text == b.Text &&
+		a.URL == b.URL &&
+		a.FileName == b.FileName &&
+		a.FileSize == b.FileSize &&
+		a.OCRText == b.OCRText &&
+		slices.Equal(a.OCRBlocks, b.OCRBlocks) &&
+		a.Pinned == b.Pinned &&
+		a.MediaFile == b.MediaFile &&
+		a.MediaSize == b.MediaSize &&
+		a.CreatedAt.Equal(b.CreatedAt) &&
+		a.UpdatedAt.Equal(b.UpdatedAt) &&
+		a.UploadedAt.Equal(b.UploadedAt)
+}
+
+func snapshotsEqualCanonical(a, b *Snapshot) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if a.Version != b.Version {
+		return false
+	}
+	if len(a.Clips) != len(b.Clips) {
+		return false
+	}
+	if len(a.Deleted) != len(b.Deleted) {
+		return false
+	}
+	for k, ta := range a.Deleted {
+		tb, ok := b.Deleted[k]
+		if !ok || !ta.Equal(tb) {
+			return false
+		}
+	}
+	ac := append([]SnapshotClip(nil), a.Clips...)
+	bc := append([]SnapshotClip(nil), b.Clips...)
+	slices.SortFunc(ac, compareSnapshotClip)
+	slices.SortFunc(bc, compareSnapshotClip)
+	for i := range ac {
+		if !snapshotClipsEqual(ac[i], bc[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func mediaSetsEqual(active map[string]struct{}, remoteEntries map[string]gitTreeEntry) bool {
+	activeCount := 0
+	for p := range active {
+		if !strings.HasPrefix(p, "media/") {
+			continue
+		}
+		if _, ok := remoteEntries[p]; !ok {
+			return false
+		}
+		activeCount++
+	}
+	remoteCount := 0
+	for p := range remoteEntries {
+		if !strings.HasPrefix(p, "media/") {
+			continue
+		}
+		if _, ok := active[p]; !ok {
+			return false
+		}
+		remoteCount++
+	}
+	return activeCount == remoteCount
 }
 
 // PushSnapshot writes Text, Link, and Image Clips (<= MaxAutoImageSize) as a
@@ -884,6 +1119,7 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 	if err != nil {
 		return err
 	}
+	_, isOverride := encryptionOverrideFrom(ctx)
 	enc := s.encryptionEnabled(ctx)
 	var pass string
 	if enc {
@@ -892,13 +1128,30 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 			return err
 		}
 	}
+	passHash := passphraseHash(enc, pass)
 	owner, repoName, err := s.repoParts()
 	if err != nil {
 		return err
 	}
 	repoBase := s.repoBasePath(owner, repoName)
 
-	_, remoteEntries, _ := s.remoteHeadTree(ctx, tok, repoBase)
+	headCommitSHA, remoteEntries, headOK, _, err := s.remoteHeadTree(ctx, tok, repoBase)
+	if err != nil {
+		return err
+	}
+
+	remoteMediaByHash := indexRemoteMediaByHash(remoteEntries, enc)
+	var cachedMediaSizes map[string]int64
+	s.mu.RLock()
+	if s.lastPullSnap != nil {
+		cachedMediaSizes = make(map[string]int64, len(s.lastPullSnap.Clips))
+		for _, sc := range s.lastPullSnap.Clips {
+			if sc.Kind == clip.KindImage && sc.Hash != "" && sc.MediaSize > 0 {
+				cachedMediaSizes[sc.Hash] = sc.MediaSize
+			}
+		}
+	}
+	s.mu.RUnlock()
 
 	type pendingBlob struct {
 		mediaPath string
@@ -906,6 +1159,7 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 	}
 	media := s.mediaStore()
 	snapClips := make([]SnapshotClip, 0, len(clips))
+	localMediaPaths := make([]string, 0, len(clips))
 	treeEntries := make([]gitTreeEntry, 0, len(clips)+1)
 	seenBlobs := make(map[string]struct{})
 	var pending []pendingBlob
@@ -925,26 +1179,35 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 				UpdatedAt:  c.UpdatedAt,
 				UploadedAt: c.UploadedAt,
 			})
+			localMediaPaths = append(localMediaPaths, "")
 		case clip.KindImage:
-			imgBytes, readErr := clip.ReadImageBytes(c, media, osFileAccess{}, s.cfg.MaxAutoImageSize)
-			if readErr != nil {
-				continue
-			}
-			fallbackPath := c.FilePath
-			if fallbackPath == "" {
-				fallbackPath = c.MediaPath
-			}
-			mediaPath := "media/" + c.Hash + clip.ImageExtension(imgBytes, fallbackPath)
-			if enc {
-				mediaPath += ".enc"
-			}
-			if _, dup := seenBlobs[mediaPath]; !dup {
-				seenBlobs[mediaPath] = struct{}{}
-				if existing, ok := remoteEntries[mediaPath]; reuseRemoteMedia && ok {
+			var mediaPath string
+			var mediaSize int64
+			if existing, ok := remoteMediaByHash[c.Hash]; reuseRemoteMedia && c.Hash != "" && ok {
+				mediaPath = existing.Path
+				if _, dup := seenBlobs[mediaPath]; !dup {
+					seenBlobs[mediaPath] = struct{}{}
 					treeEntries = append(treeEntries, existing)
-				} else {
+				}
+				mediaSize = statMediaSize(c, cachedMediaSizes)
+			} else {
+				imgBytes, readErr := clip.ReadImageBytes(c, media, osFileAccess{}, s.cfg.MaxAutoImageSize)
+				if readErr != nil {
+					continue
+				}
+				fallbackPath := c.FilePath
+				if fallbackPath == "" {
+					fallbackPath = c.MediaPath
+				}
+				mediaPath = "media/" + c.Hash + clip.ImageExtension(imgBytes, fallbackPath)
+				if enc {
+					mediaPath += ".enc"
+				}
+				if _, dup := seenBlobs[mediaPath]; !dup {
+					seenBlobs[mediaPath] = struct{}{}
 					pending = append(pending, pendingBlob{mediaPath: mediaPath, imgBytes: imgBytes})
 				}
+				mediaSize = int64(len(imgBytes))
 			}
 			var blocks []clip.OCRBlock
 			if len(c.OCRBlocks) > 0 {
@@ -958,14 +1221,46 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 				OCRBlocks:  blocks,
 				Pinned:     c.Pinned,
 				MediaFile:  mediaPath,
-				MediaSize:  int64(len(imgBytes)),
+				MediaSize:  mediaSize,
 				CreatedAt:  c.CreatedAt,
 				UpdatedAt:  c.UpdatedAt,
 				UploadedAt: c.UploadedAt,
 			})
+			localMediaPaths = append(localMediaPaths, c.MediaPath)
 		case clip.KindVideo, clip.KindAudio, clip.KindFile:
 			// Never auto-sync Video, Audio, or File source bytes; they use UploadMedia.
 			continue
+		}
+	}
+
+	deletedCopy := canonicalizeDeleted(deleted)
+	snap := Snapshot{
+		Version:   snapshotVersion,
+		UpdatedAt: time.Now().UTC(),
+		Clips:     snapClips,
+		Deleted:   deletedCopy,
+	}
+	snapPath := snapshotPlainPath
+	otherSnapPath := snapshotEncPath
+	if enc {
+		snapPath = snapshotEncPath
+		otherSnapPath = snapshotPlainPath
+	}
+
+	if reuseRemoteMedia && headOK && headCommitSHA != "" && len(pending) == 0 {
+		_, hasSnap := remoteEntries[snapPath]
+		_, hasOther := remoteEntries[otherSnapPath]
+		if hasSnap && !hasOther && mediaSetsEqual(seenBlobs, remoteEntries) {
+			s.mu.RLock()
+			noop := s.lastPullSnap != nil &&
+				s.lastPullHeadSHA == headCommitSHA &&
+				s.lastPullEnc == enc &&
+				s.lastPullPassHash == passHash &&
+				snapshotsEqualCanonical(s.lastPullSnap, &snap)
+			s.mu.RUnlock()
+			if noop {
+				return nil
+			}
 		}
 	}
 
@@ -1026,29 +1321,11 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 		treeEntries = append(treeEntries, uploaded...)
 	}
 
-	var deletedCopy map[string]time.Time
-	if len(deleted) > 0 {
-		deletedCopy = make(map[string]time.Time, len(deleted))
-		for h, ts := range deleted {
-			if h != "" && !ts.IsZero() {
-				deletedCopy[h] = ts.UTC()
-			}
-		}
-	}
-
-	snap := Snapshot{
-		Version:   snapshotVersion,
-		UpdatedAt: time.Now().UTC(),
-		Clips:     snapClips,
-		Deleted:   deletedCopy,
-	}
 	snapBytes, err := json.Marshal(snap)
 	if err != nil {
 		return err
 	}
-	snapPath := snapshotPlainPath
 	if enc {
-		snapPath = snapshotEncPath
 		snapBytes, err = Encrypt(snapBytes, pass)
 		if err != nil {
 			return err
@@ -1136,6 +1413,47 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 	if status != http.StatusOK && status != http.StatusCreated {
 		return fmt.Errorf("github sync: update ref HTTP %d: %s", status, strings.TrimSpace(string(raw)))
 	}
+
+	if !isOverride {
+		lookup, hasLookup := media.(clip.MediaLookup)
+		cachedClips := make([]clip.Clip, 0, len(snapClips))
+		for i, sc := range snapClips {
+			var blocks []clip.OCRBlock
+			if len(sc.OCRBlocks) > 0 {
+				blocks = append([]clip.OCRBlock(nil), sc.OCRBlocks...)
+			}
+			cc := clip.Clip{
+				ID:         sc.ID,
+				Kind:       sc.Kind,
+				Hash:       sc.Hash,
+				Text:       sc.Text,
+				URL:        sc.URL,
+				FileName:   sc.FileName,
+				FileSize:   sc.FileSize,
+				OCRText:    sc.OCRText,
+				OCRBlocks:  blocks,
+				Pinned:     sc.Pinned,
+				MediaPath:  localMediaPaths[i],
+				CreatedAt:  sc.CreatedAt,
+				UpdatedAt:  sc.UpdatedAt,
+				UploadedAt: sc.UploadedAt,
+			}
+			if cc.Kind == clip.KindImage && cc.MediaPath == "" && hasLookup {
+				if localPath, ok := lookup.FindMedia(sc.Hash); ok {
+					cc.MediaPath = localPath
+				}
+			}
+			cachedClips = append(cachedClips, cc)
+		}
+		s.mu.Lock()
+		s.lastPullHeadSHA = commitRes.SHA
+		s.lastPullEnc = enc
+		s.lastPullPassHash = passHash
+		s.lastPullClips = cachedClips
+		s.lastPullDeleted = cloneDeletedMap(deletedCopy)
+		s.lastPullSnap = cloneSnapshot(&snap)
+		s.mu.Unlock()
+	}
 	return nil
 }
 
@@ -1158,82 +1476,103 @@ func (s *Syncer) PullSnapshotWithTombstones(ctx context.Context) ([]clip.Clip, m
 		return nil, nil, err
 	}
 	repoBase := s.repoBasePath(owner, name)
-	status, raw, err := s.apiRequest(ctx, http.MethodGet, repoBase, tok, nil)
-	if err != nil {
-		return nil, nil, fmt.Errorf("github sync: check repo: %w", err)
-	}
-	if status == http.StatusNotFound {
-		return nil, nil, nil
-	}
-	if status != http.StatusOK {
-		return nil, nil, fmt.Errorf("github sync: check repo HTTP %d: %s", status, strings.TrimSpace(string(raw)))
-	}
 
 	media := s.mediaStore()
 	_, isOverride := encryptionOverrideFrom(ctx)
-	var (
-		headSHA string
-		headOK  bool
-	)
+	headSHA, headOK, err := s.remoteHeadSHA(ctx, tok, repoBase)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !headOK || headSHA == "" {
+		return nil, nil, nil
+	}
+
 	var passHash [32]byte
 	var pass string
 	if !isOverride {
-		headSHA, headOK = s.remoteHeadSHA(ctx, tok, repoBase)
-		if headOK && headSHA != "" {
-			s.mu.RLock()
-			cachedHead := s.lastPullHeadSHA
-			cachedEnc := s.lastPullEnc
-			cachedPassHash := s.lastPullPassHash
-			s.mu.RUnlock()
-			if cachedHead == headSHA {
-				var passOK bool
-				if !cachedEnc {
-					passOK = true
-				} else if curPass, pErr := s.passphrase(ctx); pErr == nil {
-					passOK = sha256.Sum256([]byte(curPass)) == cachedPassHash
+		s.mu.RLock()
+		cachedHead := s.lastPullHeadSHA
+		cachedEnc := s.lastPullEnc
+		cachedPassHash := s.lastPullPassHash
+		s.mu.RUnlock()
+		if cachedHead == headSHA {
+			var passOK bool
+			if !cachedEnc {
+				passOK = true
+			} else if curPass, pErr := s.passphrase(ctx); pErr == nil {
+				passOK = sha256.Sum256([]byte(curPass)) == cachedPassHash
+			}
+			if passOK {
+				s.mu.RLock()
+				cacheHit := s.lastPullHeadSHA == headSHA && s.lastPullEnc == cachedEnc && s.lastPullPassHash == cachedPassHash
+				var cachedClips []clip.Clip
+				var cachedDeleted map[string]time.Time
+				if cacheHit {
+					cachedClips = cloneClipsSlice(s.lastPullClips)
+					cachedDeleted = cloneDeletedMap(s.lastPullDeleted)
 				}
-				if passOK {
-					s.mu.RLock()
-					cacheHit := s.lastPullHeadSHA == headSHA && s.lastPullEnc == cachedEnc && s.lastPullPassHash == cachedPassHash
-					var cachedClips []clip.Clip
-					var cachedDeleted map[string]time.Time
-					if cacheHit {
-						cachedClips = cloneClipsSlice(s.lastPullClips)
-						cachedDeleted = cloneDeletedMap(s.lastPullDeleted)
-					}
-					s.mu.RUnlock()
-					if cacheHit && cachedMediaIntact(media, cachedClips) {
-						return cachedClips, cachedDeleted, nil
-					}
+				s.mu.RUnlock()
+				if cacheHit && cachedMediaIntact(media, cachedClips) {
+					return cachedClips, cachedDeleted, nil
 				}
 			}
 		}
 	}
 
-	snapBytes, found, err := s.getContentBytes(ctx, tok, repoBase, snapshotEncPath)
+	entries, treeOK, truncated, err := s.remoteTreeForCommit(ctx, tok, repoBase, headSHA)
 	if err != nil {
 		return nil, nil, err
 	}
-	snapEncrypted := found
-	if found {
+	if !treeOK {
+		return nil, nil, nil
+	}
+
+	var (
+		snapBytes     []byte
+		snapEncrypted bool
+		found         bool
+	)
+	if entry, ok := entries[snapshotEncPath]; ok {
+		snapBytes, err = s.getBlob(ctx, tok, repoBase, entry.SHA)
+		if err != nil {
+			return nil, nil, err
+		}
+		snapEncrypted = true
+		found = true
+	} else if entry, ok := entries[snapshotPlainPath]; ok {
+		snapBytes, err = s.getBlob(ctx, tok, repoBase, entry.SHA)
+		if err != nil {
+			return nil, nil, err
+		}
+		found = true
+	} else if truncated {
+		snapBytes, found, err = s.getContentBytes(ctx, tok, repoBase, snapshotEncPath)
+		if err != nil {
+			return nil, nil, err
+		}
+		if found {
+			snapEncrypted = true
+		} else {
+			snapBytes, found, err = s.getContentBytes(ctx, tok, repoBase, snapshotPlainPath)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	if !found {
+		return nil, nil, nil
+	}
+	if snapEncrypted {
 		if pass == "" {
 			pass, err = s.passphrase(ctx)
 			if err != nil {
 				return nil, nil, err
 			}
 		}
-		passHash = sha256.Sum256([]byte(pass))
+		passHash = passphraseHash(true, pass)
 		snapBytes, err = Decrypt(snapBytes, pass)
 		if err != nil {
 			return nil, nil, err
-		}
-	} else {
-		snapBytes, found, err = s.getContentBytes(ctx, tok, repoBase, snapshotPlainPath)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !found {
-			return nil, nil, nil
 		}
 	}
 
@@ -1317,12 +1656,27 @@ func (s *Syncer) PullSnapshotWithTombstones(ctx context.Context) ([]clip.Clip, m
 				defer func() { <-sem }()
 
 				sc := snap.Clips[i]
-				blob, ok, dlErr := s.getContentBytes(dlCtx, tok, repoBase, sc.MediaFile)
-				if dlErr != nil {
-					setErr(dlErr)
-					return
-				}
-				if !ok {
+				var (
+					blob  []byte
+					dlErr error
+				)
+				if entry, ok := entries[sc.MediaFile]; ok && entry.SHA != "" {
+					blob, dlErr = s.getBlob(dlCtx, tok, repoBase, entry.SHA)
+					if dlErr != nil {
+						setErr(dlErr)
+						return
+					}
+				} else if truncated {
+					var ok bool
+					blob, ok, dlErr = s.getContentBytes(dlCtx, tok, repoBase, sc.MediaFile)
+					if dlErr != nil {
+						setErr(dlErr)
+						return
+					}
+					if !ok {
+						return
+					}
+				} else {
 					return
 				}
 				if strings.HasSuffix(sc.MediaFile, ".enc") {
@@ -1353,6 +1707,7 @@ func (s *Syncer) PullSnapshotWithTombstones(ctx context.Context) ([]clip.Clip, m
 		s.lastPullPassHash = passHash
 		s.lastPullClips = cloneClipsSlice(out)
 		s.lastPullDeleted = cloneDeletedMap(snap.Deleted)
+		s.lastPullSnap = cloneSnapshot(&snap)
 		s.mu.Unlock()
 	}
 	return out, snap.Deleted, nil

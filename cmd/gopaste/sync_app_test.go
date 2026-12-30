@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -50,6 +51,9 @@ type testGitHubServer struct {
 	lastSnapPath   string
 	lastTreePaths  []string
 	blobSeq        atomic.Int64
+	treeSeq        atomic.Int64
+	commitSeq      atomic.Int64
+	seedSeq        atomic.Int64
 }
 
 func newTestGitHubServer(t *testing.T, user, repo string) *testGitHubServer {
@@ -75,15 +79,19 @@ func (g *testGitHubServer) seedSnapshot(t *testing.T, snap github.Snapshot) {
 	if err != nil {
 		t.Fatalf("marshal seed snapshot: %v", err)
 	}
+	seq := g.seedSeq.Add(1)
+	blobID := fmt.Sprintf("seed-snap-sha-%d", seq)
+	treeID := fmt.Sprintf("seed-tree-%d", seq)
+	commitID := fmt.Sprintf("seed-commit-%d", seq)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.repoExists = true
-	g.blobs["seed-snap-sha"] = raw
-	g.trees["seed-tree"] = []map[string]any{
-		{"path": "snapshot.json", "mode": "100644", "type": "blob", "sha": "seed-snap-sha"},
+	g.blobs[blobID] = raw
+	g.trees[treeID] = []map[string]any{
+		{"path": "snapshot.json", "mode": "100644", "type": "blob", "sha": blobID},
 	}
-	g.commits["seed-commit"] = map[string]any{"tree": "seed-tree", "parents": []string{}}
-	g.refs["main"] = "seed-commit"
+	g.commits[commitID] = map[string]any{"tree": treeID, "parents": []string{}}
+	g.refs["main"] = commitID
 }
 
 func (g *testGitHubServer) seedEncryptedSnapshot(t *testing.T, snap github.Snapshot, passphrase string) {
@@ -96,15 +104,19 @@ func (g *testGitHubServer) seedEncryptedSnapshot(t *testing.T, snap github.Snaps
 	if err != nil {
 		t.Fatalf("encrypt seed snapshot: %v", err)
 	}
+	seq := g.seedSeq.Add(1)
+	blobID := fmt.Sprintf("seed-enc-sha-%d", seq)
+	treeID := fmt.Sprintf("seed-enc-tree-%d", seq)
+	commitID := fmt.Sprintf("seed-enc-commit-%d", seq)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.repoExists = true
-	g.blobs["seed-enc-sha"] = enc
-	g.trees["seed-enc-tree"] = []map[string]any{
-		{"path": "snapshot.enc", "mode": "100644", "type": "blob", "sha": "seed-enc-sha"},
+	g.blobs[blobID] = enc
+	g.trees[treeID] = []map[string]any{
+		{"path": "snapshot.enc", "mode": "100644", "type": "blob", "sha": blobID},
 	}
-	g.commits["seed-enc-commit"] = map[string]any{"tree": "seed-enc-tree", "parents": []string{}}
-	g.refs["main"] = "seed-enc-commit"
+	g.commits[commitID] = map[string]any{"tree": treeID, "parents": []string{}}
+	g.refs["main"] = commitID
 }
 
 func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
@@ -216,12 +228,27 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		g.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"sha": sha})
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repoPrefix+"/git/blobs/"):
+		sha := strings.TrimPrefix(r.URL.Path, repoPrefix+"/git/blobs/")
+		g.mu.Lock()
+		raw, ok := g.blobs[sha]
+		g.mu.Unlock()
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"sha":      sha,
+			"encoding": "base64",
+			"content":  base64.StdEncoding.EncodeToString(raw),
+			"size":     len(raw),
+		})
 	case r.Method == http.MethodPost && r.URL.Path == repoPrefix+"/git/trees":
 		var req struct {
 			Tree []map[string]any `json:"tree"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		sha := "tree-latest"
+		sha := fmt.Sprintf("tree-%d", g.treeSeq.Add(1))
 		var paths []string
 		g.mu.Lock()
 		g.trees[sha] = req.Tree
@@ -238,24 +265,85 @@ func (g *testGitHubServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		g.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"sha": sha})
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repoPrefix+"/git/trees/"):
+		sha := strings.TrimPrefix(r.URL.Path, repoPrefix+"/git/trees/")
+		g.mu.Lock()
+		entries, ok := g.trees[sha]
+		g.mu.Unlock()
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"sha":       sha,
+			"tree":      entries,
+			"truncated": false,
+		})
 	case r.Method == http.MethodPost && r.URL.Path == repoPrefix+"/git/commits":
 		var req map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		sha := "commit-latest"
+		sha := fmt.Sprintf("commit-%d", g.commitSeq.Add(1))
 		g.mu.Lock()
 		g.commits[sha] = req
 		g.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"sha": sha})
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repoPrefix+"/git/commits/"):
+		sha := strings.TrimPrefix(r.URL.Path, repoPrefix+"/git/commits/")
+		g.mu.Lock()
+		c, ok := g.commits[sha]
+		g.mu.Unlock()
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		treeID, _ := c["tree"].(string)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"sha":     sha,
+			"tree":    map[string]any{"sha": treeID},
+			"parents": c["parents"],
+		})
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repoPrefix+"/git/refs/heads/"):
+		g.pullCalls.Add(1)
+		branch := strings.TrimPrefix(r.URL.Path, repoPrefix+"/git/refs/heads/")
+		g.mu.Lock()
+		sha, ok := g.refs[branch]
+		g.mu.Unlock()
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ref": "refs/heads/" + branch, "object": map[string]any{"sha": sha}})
+	case r.Method == http.MethodPost && r.URL.Path == repoPrefix+"/git/refs":
+		var req struct {
+			Ref string `json:"ref"`
+			SHA string `json:"sha"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		branch := strings.TrimPrefix(req.Ref, "refs/heads/")
+		g.mu.Lock()
+		g.refs[branch] = req.SHA
+		g.mu.Unlock()
+		g.pushCalls.Add(1)
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ref": req.Ref, "object": map[string]any{"sha": req.SHA}})
 	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, repoPrefix+"/git/refs/heads/"):
+		branch := strings.TrimPrefix(r.URL.Path, repoPrefix+"/git/refs/heads/")
 		var req struct {
 			SHA   string `json:"sha"`
 			Force bool   `json:"force"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		g.mu.Lock()
-		g.refs["main"] = req.SHA
+		_, exists := g.refs[branch]
+		if exists {
+			g.refs[branch] = req.SHA
+		}
 		g.mu.Unlock()
+		if !exists {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		g.pushCalls.Add(1)
 		_ = json.NewEncoder(w).Encode(map[string]any{"object": map[string]any{"sha": req.SHA}})
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repoPrefix+"/contents/"):
@@ -934,6 +1022,7 @@ func TestSyncRateLimitingAndManualBypass(t *testing.T) {
 
 	// After cooldown elapses, manual sync runs again.
 	app.Advance(2 * time.Second)
+	simulateCopy(app, "after-cooldown")
 	panel.Press("id:footer-sync-btn")
 	waitForCondition(t, app, 3*time.Second, func() bool {
 		return gh.pushCalls.Load() == 3
@@ -1016,12 +1105,15 @@ func TestSyncNowDisconnectedOpensSettingsAndConnectedMergesRemote(t *testing.T) 
 			return panel.Exists("id:clip-row-0 >> text:from-other-mac")
 		}, "remote clip merged on startup")
 
+		simulateCopy(app, "local-note")
 		app.ClickTray("index:0", core.MouseButtonRight)
 		app.ChoosePopup("Sync")
 		waitForCondition(t, app, 3*time.Second, func() bool {
 			gh.mu.Lock()
 			defer gh.mu.Unlock()
-			return gh.lastSnapPath == "snapshot.json" && bytes.Contains(gh.lastSnapRaw, []byte("from-other-mac"))
+			return gh.lastSnapPath == "snapshot.json" &&
+				bytes.Contains(gh.lastSnapRaw, []byte("from-other-mac")) &&
+				bytes.Contains(gh.lastSnapRaw, []byte("local-note"))
 		}, "plaintext snapshot.json pushed on manual Sync")
 	})
 }
