@@ -229,10 +229,12 @@ func TestIncognitoModeFullLifecycleAndZeroDiskIsolation(t *testing.T) {
 	waitForCondition(t, app, 3*time.Second, func() bool {
 		return panel.Exists("id:footer-sync-btn") && !panel.Find("id:footer-sync-btn").Props.Disabled
 	}, "footer-sync-btn visible and enabled in normal connected mode")
-	// Wait for the initial startup sync to finish before snapshotting baseline.
+	// Wait for the initial startup sync to finish committing to gopaste.db before snapshotting baseline.
 	waitForCondition(t, app, 3*time.Second, func() bool {
-		return gh.pullCalls.Load() >= 1
-	}, "initial startup sync pull")
+		return gh.pullCalls.Load() >= 1 &&
+			panel.Exists("id:detail-meta-sync-value") &&
+			panel.Find("id:detail-meta-sync-value").Text == "Just now"
+	}, "initial startup sync commit")
 
 	// Open More menu and enter Incognito Mode.
 	panel.Press("id:more-menu-btn")

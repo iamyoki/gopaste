@@ -219,6 +219,15 @@ func (c *syncController) stopTimers() {
 	}
 }
 
+func (c *syncController) pauseForIncognito() {
+	c.stopTimers()
+	if c.syncCancel != nil {
+		c.syncCancel()
+		c.syncCancel = nil
+	}
+	c.syncing.Set(false)
+}
+
 func (c *syncController) scheduleAutoRetry(wait time.Duration) {
 	c.root.Run(func() {
 		c.stopDebounce = c.root.AfterFunc(wait, func() {

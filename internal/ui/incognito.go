@@ -86,7 +86,10 @@ func (a *App) enterIncognito() {
 	}
 
 	if a.sync != nil {
-		a.sync.stopTimers()
+		a.sync.pauseForIncognito()
+	}
+	if a.settingsWriter != nil {
+		a.settingsWriter.flush()
 	}
 
 	a.incognitoStore = memStore
