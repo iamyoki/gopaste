@@ -66,10 +66,10 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Run test suite (with race detector)
+        if: runner.os == 'Linux'
+        run: go test -race -count=1 ./...
+
       - name: Run test suite
-        run: |
-          if [ "${{ runner.os }}" = "Linux" ]; then
-            go test -race -count=1 ./...
-          else
-            go test -count=1 ./...
-          fi
+        if: runner.os != 'Linux'
+        run: go test -count=1 ./...
