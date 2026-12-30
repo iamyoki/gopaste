@@ -5,6 +5,13 @@ menuAlwaysOnTop: 置于顶层
 menuClear: 清空未置顶
 menuClearShort: 清空
 menuSync: 同步
+menuIncognito: 无痕模式
+menuExitIncognito: 退出无痕模式
+incognitoActive: 无痕模式中
+incognitoActiveTooltip: 退出无痕模式。数据仅存内存、不落盘不同步；不控制外部应用的系统剪贴板记录。
+incognitoExitConfirmTitle: 退出无痕模式？
+incognitoExitConfirmDesc: 退出将清空本次会话中的所有内存 Clip（共 {count} 条），不会写入磁盘或同步。外部应用的系统剪贴板记录不受 GoPaste 控制。
+incognitoExitConfirmAction: 退出并清空
 menuSettings: 设置
 menuQuit: 退出
 searchPlaceholder: "搜索内容或类别"

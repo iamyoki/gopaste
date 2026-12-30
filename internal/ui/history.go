@@ -57,7 +57,9 @@ func (a *App) refresh(selectFirst bool) {
 	a.allClips.Set(all)
 	a.ensureValidKind(all)
 	a.ocr.pruneTo(all)
-	a.media.pruneDragExports(all)
+	if !a.isIncognito() {
+		a.media.pruneDragExports(all)
+	}
 	if a.settings != nil && a.settings.window != nil && !a.settings.window.Closed() && a.root != nil {
 		a.refreshStorageInfo(a.root)
 	}
@@ -139,7 +141,9 @@ func (a *App) deleteClip(id string) {
 	if err := a.svc.Delete(context.Background(), id); err != nil {
 		return
 	}
-	a.media.removeDragExportsForClip(id)
+	if !a.isIncognito() {
+		a.media.removeDragExportsForClip(id)
+	}
 	a.refresh(false)
 	a.scheduleSync()
 }

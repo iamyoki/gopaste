@@ -102,54 +102,61 @@ func WithOpenDirFunc(fn func(cx *core.Scope, path string)) AppOption {
 
 // App holds GoPaste's UI state and desktop surfaces.
 type App struct {
-	svc              *clip.Service
-	appInfo          core.AppInfo
-	clipboard        *ScopeClipboard
-	clipReader       clip.ClipboardReader
-	paster           clip.Paster
-	focusRestorer    clip.FocusRestorer
-	ocrAdapter       clip.OCR
-	appIconAdapter   clip.AppIcon
-	sourceNameFn     func(sourceID, fallback string) string
-	watcher          *clipboardWatcher
-	settingsStore    clip.SettingsStore
-	settingsWriter   *settingsWriter
-	settingsSections []SettingsSection
-	launchAtLoginFn  func(cx *core.Scope, on bool)
-	settings         *settingsState
-	syncer           clip.SyncClient
-	secrets          clip.Secrets
-	syncSched        syncSchedule
-	sync             *syncController
-	media            *mediaThumbs
-	dataDir          string
-	dragExportDir    string
-	openDirFn        func(cx *core.Scope, path string)
-	appIcons         *appIcons
-	ocr              *ocrState
-	preview          *previewState
-	quickLookFn      func(cx *core.Scope, path string) bool
-	reservedShortcut clip.ReservedShortcutGrabber
-	onSync           func()
-	onSettings       func()
+	svc                   *clip.Service
+	persistentSvc         *clip.Service
+	incognitoSvc          *clip.Service
+	incognitoStore        clip.Store
+	incognitoStoreFactory func() clip.Store
+	fileAccess            clip.FileAccess
+	appInfo               core.AppInfo
+	clipboard             *ScopeClipboard
+	clipReader            clip.ClipboardReader
+	paster                clip.Paster
+	focusRestorer         clip.FocusRestorer
+	ocrAdapter            clip.OCR
+	appIconAdapter        clip.AppIcon
+	sourceNameFn          func(sourceID, fallback string) string
+	watcher               *clipboardWatcher
+	settingsStore         clip.SettingsStore
+	settingsWriter        *settingsWriter
+	settingsSections      []SettingsSection
+	launchAtLoginFn       func(cx *core.Scope, on bool)
+	settings              *settingsState
+	syncer                clip.SyncClient
+	secrets               clip.Secrets
+	syncSched             syncSchedule
+	sync                  *syncController
+	media                 *mediaThumbs
+	dataDir               string
+	dragExportDir         string
+	openDirFn             func(cx *core.Scope, path string)
+	appIcons              *appIcons
+	ocr                   *ocrState
+	preview               *previewState
+	quickLookFn           func(cx *core.Scope, path string) bool
+	reservedShortcut      clip.ReservedShortcutGrabber
+	onSync                func()
+	onSettings            func()
 
-	root                *core.Scope
-	allClips            *core.Signal[[]clip.Clip]
-	clips               *core.Signal[[]clip.Clip]
-	query               *core.Signal[string]
-	composing           *core.Signal[bool]
-	searchFocused       *core.Signal[bool]
-	kind                *core.Signal[clip.Kind]
-	selectedID          *core.Signal[string]
-	sidebarOpen         *core.Signal[bool]
-	sidebarWidth        *core.Signal[core.Points]
-	alwaysOnTop         *core.Signal[bool]
-	applyingKeepFocus   *core.Signal[bool]
-	menuOpen            *core.Signal[bool]
-	clearConfirmOpen    *core.Signal[bool]
-	previewOpen         *core.Signal[bool]
-	accessibilityDenied *core.Signal[bool]
-	notificationPerm    *core.Signal[core.NotificationPermission]
+	root                     *core.Scope
+	allClips                 *core.Signal[[]clip.Clip]
+	clips                    *core.Signal[[]clip.Clip]
+	query                    *core.Signal[string]
+	composing                *core.Signal[bool]
+	searchFocused            *core.Signal[bool]
+	kind                     *core.Signal[clip.Kind]
+	selectedID               *core.Signal[string]
+	sidebarOpen              *core.Signal[bool]
+	sidebarWidth             *core.Signal[core.Points]
+	alwaysOnTop              *core.Signal[bool]
+	applyingKeepFocus        *core.Signal[bool]
+	menuOpen                 *core.Signal[bool]
+	clearConfirmOpen         *core.Signal[bool]
+	incognito                *core.Signal[bool]
+	incognitoExitConfirmOpen *core.Signal[bool]
+	previewOpen              *core.Signal[bool]
+	accessibilityDenied      *core.Signal[bool]
+	notificationPerm         *core.Signal[core.NotificationPermission]
 
 	searchRef         core.Ref
 	clipListScrollRef core.Ref
@@ -179,7 +186,7 @@ type App struct {
 
 // NewApp constructs the UI shell bound to svc.
 func NewApp(svc *clip.Service, opts ...AppOption) *App {
-	a := &App{svc: svc, appInfo: core.App()}
+	a := &App{svc: svc, persistentSvc: svc, appInfo: core.App()}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(a)
@@ -202,6 +209,8 @@ func (a *App) Mount(cx *core.Scope) {
 	a.sidebarWidth = core.NewSignal[core.Points](cx, core.Points(DefaultSidebarWidth))
 	a.menuOpen = core.NewSignal(cx, false)
 	a.clearConfirmOpen = core.NewSignal(cx, false)
+	a.incognito = core.NewSignal(cx, false)
+	a.incognitoExitConfirmOpen = core.NewSignal(cx, false)
 	a.previewOpen = core.NewSignal(cx, false)
 	a.alwaysOnTop = core.NewSignal(cx, false)
 	a.applyingKeepFocus = core.NewSignal(cx, false)
@@ -218,6 +227,11 @@ func (a *App) Mount(cx *core.Scope) {
 	a.settingsWriter = newSettingsWriter(a.settingsStore)
 	cx.Cleanup(func() {
 		a.settingsWriter.flush()
+		if a.incognitoStore != nil {
+			_ = a.incognitoStore.Close()
+			a.incognitoStore = nil
+		}
+		a.incognitoSvc = nil
 	})
 	prefs, settingsFound := a.loadInitialSettings(cx)
 	initW, initH := float32(DefaultMainPanelWidth), float32(DefaultMainPanelHeight)
@@ -356,10 +370,11 @@ func (a *App) toggleAlwaysOnTop() {
 }
 
 func (a *App) trayMenu(cx *core.Scope) []desktop.MenuItem {
+	inc := a.incognito != nil && a.incognito.Get()
 	return []desktop.MenuItem{
 		{Label: locales.MenuShow(cx), OnSelect: a.toggleMainPanel},
 		{Label: locales.MenuAlwaysOnTop(cx), Checkable: true, Checked: a.alwaysOnTop.Get(), OnSelect: a.toggleAlwaysOnTop},
-		{Label: locales.MenuSync(cx), OnSelect: a.SyncNow},
+		{Label: locales.MenuSync(cx), Disabled: inc, OnSelect: a.SyncNow},
 		{Label: locales.MenuSettings(cx), OnSelect: a.OpenSettings},
 		{Separator: true},
 		{Label: locales.MenuQuit(cx), OnSelect: func() { cx.Quit() }},
@@ -378,27 +393,27 @@ func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 	// idle search they blur the field and cycle Clip Kinds, keeping the
 	// keyboard-only fast path intact.
 	cx.Effect(func() {
-		if a.clearConfirmOpen.Get() || a.menuOpen.Get() {
+		if a.clearConfirmOpen.Get() || a.incognitoExitConfirmOpen.Get() || a.menuOpen.Get() {
 			return
 		}
 		if a.searchFocused.Get() && (a.query.Get() != "" || a.composing.Get()) {
 			return
 		}
 		cx.OnKeyWith("left", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
-			if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+			if a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
 				return
 			}
 			a.cycleKind(-1)
 		})
 		cx.OnKeyWith("right", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
-			if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+			if a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
 				return
 			}
 			a.cycleKind(1)
 		})
 	})
 	cx.OnKeyWith("backspace", core.KeyOptions{When: core.KeyNotEditing}, func() {
-		if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+		if a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
 			return
 		}
 		q := a.query.GetUntracked()
@@ -410,18 +425,22 @@ func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 		a.searchRef.Focus()
 	})
 	cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
-		if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+		if a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
 			return
 		}
 		a.moveSelection(-1)
 	})
 	cx.OnKeyWith("down", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
-		if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+		if a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
 			return
 		}
 		a.moveSelection(1)
 	})
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() {
+		if a.incognitoExitConfirmOpen.GetUntracked() {
+			a.incognitoExitConfirmOpen.Set(false)
+			return
+		}
 		if a.clearConfirmOpen.GetUntracked() {
 			a.clearConfirmOpen.Set(false)
 			return
@@ -443,13 +462,13 @@ func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 		a.hidePanels()
 	})
 	cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyAlways}, func() {
-		if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+		if a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
 			return
 		}
 		a.copySelected()
 	})
 	cx.OnKeyWith("enter", core.KeyOptions{When: core.KeyAlways}, func() {
-		if a.clearConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+		if a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
 			return
 		}
 		a.pasteSelected()
@@ -639,6 +658,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 									},
 									core.Spacer(),
 									hstack(core.Style{Gap: spaceSM},
+										a.incognitoActiveButtonNode(cx),
 										a.footerSyncButtonNode(cx),
 										a.restoreSizeButton(cx),
 										ui.IconButton{
@@ -670,6 +690,18 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 														Style:    core.Style{Width: core.Pt(26), Height: core.Pt(26)},
 													},
 													Children: []core.Node{
+														ui.MenuItem{
+															TestID: "menu-incognito",
+															TextFunc: func() string {
+																if a.incognito.Get() {
+																	return locales.MenuExitIncognito(cx)
+																}
+																return locales.MenuIncognito(cx)
+															},
+															Icon:     lucide.EyeOff,
+															OnSelect: a.toggleIncognito,
+														},
+														ui.MenuSeparator{},
 														ui.MenuItem{
 															TestID:   "menu-settings",
 															TextFunc: func() string { return locales.MenuSettings(cx) },
@@ -744,6 +776,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 				return nil
 			}),
 			a.resizeHandlesNode(cx),
+			a.incognitoExitConfirmDialogNode(cx),
 		},
 	}
 }

@@ -87,6 +87,7 @@ func (a *App) initSync(cx *core.Scope) {
 		initialRepo:    repoFullName,
 		onSynced:       func() { a.refresh(false) },
 		onOpenSettings: a.OpenSettings,
+		isIncognito:    a.isIncognito,
 		notify:         a.showNotification,
 		savePrefs: func(mutate func(*clip.Settings)) error {
 			if a.settings == nil {
@@ -114,6 +115,9 @@ func (a *App) initSync(cx *core.Scope) {
 // only a short cooldown (3s default) against rapid double-clicks. When
 // disconnected, it opens the Settings window to guide setup.
 func (a *App) SyncNow() {
+	if a.isIncognito() {
+		return
+	}
 	if a.sync == nil {
 		a.OpenSettings()
 		return
@@ -122,22 +126,37 @@ func (a *App) SyncNow() {
 }
 
 func (a *App) scheduleSync() {
-	if a.sync == nil {
+	if a.isIncognito() || a.sync == nil {
 		return
 	}
 	a.sync.scheduleAutoSync()
 }
 
 func (a *App) footerSyncButtonNode(cx *core.Scope) core.Node {
-	return footerSyncButtonView(cx, a.sync, a.onSync, a.SyncNow)
+	return core.Show{
+		When: func() bool { return a.incognito == nil || !a.incognito.Get() },
+		Then: func(cx *core.Scope) core.Node {
+			return footerSyncButtonView(cx, a.sync, a.onSync, a.SyncNow)
+		},
+	}
 }
 
 func (a *App) uploadSourceFileNode(cx *core.Scope, c clip.Clip) core.Node {
-	return uploadSourceFileView(cx, a.sync, c)
+	return core.Show{
+		When: func() bool { return a.incognito == nil || !a.incognito.Get() },
+		Then: func(cx *core.Scope) core.Node {
+			return uploadSourceFileView(cx, a.sync, c)
+		},
+	}
 }
 
 func (a *App) syncMetaRowNode(cx *core.Scope, c clip.Clip) core.Node {
-	return syncMetaRowView(cx, a.sync, c)
+	return core.Show{
+		When: func() bool { return a.incognito == nil || !a.incognito.Get() },
+		Then: func(cx *core.Scope) core.Node {
+			return syncMetaRowView(cx, a.sync, c)
+		},
+	}
 }
 
 func footerSyncButtonView(cx *core.Scope, st *syncController, onSync, fallbackSync func()) core.Node {

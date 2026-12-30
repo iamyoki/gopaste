@@ -901,7 +901,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 		Children: []core.Node{
 			core.Image{
 				TestID:     "preview-image",
-				Source:     core.ImageSource{URI: imgPath},
+				Source:     a.clipImageSource(c),
 				ResizeMode: core.Contain,
 				StyleFunc: func() core.Style {
 					return core.Style{

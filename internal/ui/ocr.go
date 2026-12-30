@@ -24,6 +24,8 @@ const (
 
 type ocrJob struct {
 	clipID string
+	svc    *clip.Service
+	gen    uint64
 }
 
 // WithOCR attaches an explicit clip.OCR adapter to the UI shell. When omitted,
@@ -49,6 +51,7 @@ type ocrState struct {
 	expandedClip map[string]string
 
 	mu         sync.Mutex
+	gen        uint64
 	queue      []ocrJob
 	wake       chan struct{}
 	workerOnce sync.Once
@@ -94,6 +97,33 @@ func (o *ocrState) resetExpanded() {
 		return
 	}
 	clear(o.expandedClip)
+	o.expandVersion.Set(o.expandVersion.GetUntracked() + 1)
+}
+
+func (o *ocrState) currentGen() uint64 {
+	if o == nil {
+		return 0
+	}
+	o.mu.Lock()
+	g := o.gen
+	o.mu.Unlock()
+	return g
+}
+
+func (o *ocrState) resetForModeSwitch() {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	o.gen++
+	clear(o.queue)
+	o.queue = nil
+	o.mu.Unlock()
+	clear(o.status)
+	clear(o.errors)
+	clear(o.inFlight)
+	clear(o.expandedClip)
+	o.bump()
 	o.expandVersion.Set(o.expandVersion.GetUntracked() + 1)
 }
 
@@ -191,7 +221,8 @@ func (a *App) enqueueOCR(clipID string, force bool) {
 	o.bump()
 
 	o.mu.Lock()
-	o.queue = append(o.queue, ocrJob{clipID: clipID})
+	gen := o.gen
+	o.queue = append(o.queue, ocrJob{clipID: clipID, svc: a.svc, gen: gen})
 	o.mu.Unlock()
 
 	select {
@@ -231,11 +262,14 @@ func (o *ocrState) runWorker() {
 			}
 		}
 
-		updated, err := o.executeJob(job.clipID)
+		updated, err := o.executeJob(job)
 		if o.root == nil || o.root.Disposed() {
 			return
 		}
 		o.root.Post(func() {
+			if o.currentGen() != job.gen {
+				return
+			}
 			delete(o.inFlight, job.clipID)
 			if err == nil {
 				delete(o.status, job.clipID)
@@ -260,8 +294,11 @@ func (o *ocrState) runWorker() {
 	}
 }
 
-func (o *ocrState) executeJob(clipID string) (clip.Clip, error) {
-	return o.app.svc.RecognizeOCRWith(o.ctx, clipID, o.app.ocrAdapter)
+func (o *ocrState) executeJob(job ocrJob) (clip.Clip, error) {
+	if job.svc == nil {
+		return clip.Clip{}, clip.ErrNotConfigured
+	}
+	return job.svc.RecognizeOCRWith(o.ctx, job.clipID, o.app.ocrAdapter)
 }
 
 type ocrCardIDs struct {

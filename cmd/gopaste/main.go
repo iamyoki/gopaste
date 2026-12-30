@@ -11,6 +11,7 @@ import (
 	"gopaste/internal/domain/clip"
 	"gopaste/internal/platform"
 	"gopaste/internal/storage/bbolt"
+	"gopaste/internal/storage/memory"
 	"gopaste/internal/sync/github"
 	"gopaste/internal/ui"
 )
@@ -88,6 +89,8 @@ func appWithOptions(dataDir string, paster clip.Paster, ocr clip.OCR, focus clip
 			ui.WithPaster(paster),
 			ui.WithFocusRestorer(focus),
 			ui.WithOCR(ocr),
+			ui.WithFileAccess(platform.NewFileAccess()),
+			ui.WithIncognitoStoreFactory(func() clip.Store { return memory.NewStore() }),
 			ui.WithAppIcon(platform.NewAppIcon()),
 			ui.WithSourceNameResolver(platform.ResolveAppName),
 			ui.WithReservedShortcutGrabber(platform.NewReservedShortcutGrabber()),

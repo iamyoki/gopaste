@@ -5,6 +5,13 @@ menuAlwaysOnTop: Always on top
 menuClear: Clear Unpinned
 menuClearShort: Clear
 menuSync: Sync
+menuIncognito: Incognito Mode
+menuExitIncognito: Exit Incognito Mode
+incognitoActive: Incognito
+incognitoActiveTooltip: "Exit Incognito Mode. Data stays in memory with no disk writes or sync; external apps' System Clipboard history is not controlled."
+incognitoExitConfirmTitle: Exit Incognito Mode?
+incognitoExitConfirmDesc: "Exiting clears all {count} in-memory Clips without writing to disk or syncing. External apps' System Clipboard history is not controlled by GoPaste."
+incognitoExitConfirmAction: Exit & Clear
 menuSettings: Settings
 menuQuit: Quit
 searchPlaceholder: "Search clips or kinds..."

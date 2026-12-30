@@ -116,6 +116,9 @@ func (m *mediaThumbs) exportDir() string {
 // returns its absolute path. The clip's content hash is in the filename, so a
 // repeated DragFiles evaluation is cheap and returns the same path.
 func (m *mediaThumbs) exportDragFile(c clip.Clip) string {
+	if m != nil && m.incognito {
+		return ""
+	}
 	if !dragExportSupportedKind(c.Kind) {
 		return ""
 	}
