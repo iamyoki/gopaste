@@ -466,43 +466,93 @@ func (a *App) clipRowIcon(r core.ListRow) core.Node {
 }
 
 func (a *App) clipRowThumb(r core.ListRow) core.Node {
-	return core.Image{
-		TestIDFunc: func() string { return fmt.Sprintf("clip-thumb-%d", r.Index()) },
-		ResizeMode: core.Cover,
-		SourceFunc: func() core.ImageSource {
-			c, ok := a.clipRowClip(r)
-			if !ok || a.media == nil {
-				return core.ImageSource{}
-			}
-			switch c.Kind {
-			case clip.KindImage:
-				if path := clipFilePath(c); path != "" {
-					return core.ImageSource{URI: a.media.displayPath(c)}
-				}
-			case clip.KindVideo:
-				if c.FilePath != "" {
-					if frame := a.media.videoFrame(c.FilePath); frame != nil {
-						return core.ImageSource{Pixels: frame, Frozen: true}
-					}
-				}
-			}
-			return core.ImageSource{}
+	c0, _ := a.clipRowClip(r)
+	isVideo := c0.Kind == clip.KindVideo
+	placeholderIcon := lucide.ImageOff
+	if isVideo {
+		placeholderIcon = lucide.Film
+	}
+	showImage := func() bool {
+		c, ok := a.clipRowClip(r)
+		if !ok || a.media == nil {
+			return false
+		}
+		switch c.Kind {
+		case clip.KindImage:
+			path := a.media.displayPath(c)
+			return path != "" && !a.media.isPathMissing(path)
+		case clip.KindVideo:
+			return c.FilePath != "" && !a.media.isPathMissing(c.FilePath) && a.media.videoFrame(c.FilePath) != nil
+		}
+		return false
+	}
+	return core.View{
+		Style: core.Style{
+			Width:          core.Pt(32),
+			Height:         core.Pt(32),
+			CornerRadius:   radiusControl,
+			BorderCurve:    core.BorderCurveContinuous,
+			Overflow:       core.Hidden,
+			FlexShrink:     core.NoShrink,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
 		},
-		StyleFunc: func() core.Style {
-			st := core.Style{Width: core.Pt(32), Height: core.Pt(32), CornerRadius: radiusControl, FlexShrink: core.NoShrink}
-			show := false
-			if c, ok := a.clipRowClip(r); ok && a.media != nil {
-				switch c.Kind {
-				case clip.KindImage:
-					show = clipFilePath(c) != ""
-				case clip.KindVideo:
-					show = c.FilePath != "" && a.media.videoFrame(c.FilePath) != nil
-				}
-			}
-			if !show {
-				st.Display = core.DisplayNone
-			}
-			return st
+		Children: []core.Node{
+			core.Image{
+				TestIDFunc: func() string { return fmt.Sprintf("clip-thumb-%d", r.Index()) },
+				ResizeMode: core.Cover,
+				SourceFunc: func() core.ImageSource {
+					c, ok := a.clipRowClip(r)
+					if !ok || a.media == nil {
+						return core.ImageSource{}
+					}
+					switch c.Kind {
+					case clip.KindImage:
+						if path := a.media.displayPath(c); path != "" && !a.media.isPathMissing(path) {
+							return core.ImageSource{URI: path}
+						}
+					case clip.KindVideo:
+						if c.FilePath != "" && !a.media.isPathMissing(c.FilePath) {
+							if frame := a.media.videoFrame(c.FilePath); frame != nil {
+								return core.ImageSource{Pixels: frame, Frozen: true}
+							}
+						}
+					}
+					return core.ImageSource{}
+				},
+				StyleFunc: func() core.Style {
+					st := core.Style{Width: core.Pt(32), Height: core.Pt(32), CornerRadius: radiusControl, FlexShrink: core.NoShrink}
+					if !showImage() {
+						st.Display = core.DisplayNone
+					}
+					return st
+				},
+			},
+			core.View{
+				TestIDFunc: func() string { return fmt.Sprintf("clip-thumb-missing-%d", r.Index()) },
+				Style: core.Style{
+					Width:          core.Pt(32),
+					Height:         core.Pt(32),
+					CornerRadius:   radiusControl,
+					BorderCurve:    core.BorderCurveContinuous,
+					Background:     ui.ColorInset,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+					FlexShrink:     core.NoShrink,
+				},
+				StyleFunc: func() core.Style {
+					if showImage() {
+						return core.Style{Display: core.DisplayNone}
+					}
+					return core.Style{}
+				},
+				Children: []core.Node{
+					core.Icon{
+						SVG:   placeholderIcon(),
+						Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted},
+					},
+				},
+			},
 		},
 	}
 }
@@ -717,47 +767,67 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			}
 		default:
 			mediaChildren := make([]core.Node, 0, 4)
-			var previewTrigger core.Node
+			var previewNode core.Node
 			switch c.Kind {
 			case clip.KindImage:
-				if imgPath := a.media.displayPath(c); imgPath != "" {
-					previewTrigger = core.Image{
-						TestID:     "detail-media",
-						Source:     core.ImageSource{URI: imgPath},
-						ResizeMode: core.Contain,
-						StyleFunc: func() core.Style {
-							h := detailMediaFallbackH
-							if imgW, imgH, ok := a.media.imageDims(imgPath); ok && imgW > 0 && imgH > 0 {
-								availW := float64(a.panelWidth.Get()) - float64(a.sidebarWidth.Get()) - 48
-								if availW < 240 {
-									availW = 240
-								}
-								scaled := availW * float64(imgH) / float64(imgW)
-								if scaled < 120 {
-									scaled = 120
-								}
-								if scaled > detailMediaMaxHeight {
-									scaled = detailMediaMaxHeight
-								}
-								h = scaled
-							}
-							return core.Style{
-								Width:        core.Pct(100),
-								Height:       core.Pt(core.Points(h)),
-								MaxHeight:    core.Pt(detailMediaMaxHeight),
-								CornerRadius: radiusControl,
-								FlexShrink:   core.NoShrink,
-							}
+				imgClip := c
+				previewNode = core.Dynamic(func(cx *core.Scope) core.Node {
+					imgPath := a.media.displayPath(imgClip)
+					if imgPath == "" {
+						return nil
+					}
+					if a.media != nil && a.media.isPathMissing(imgPath) {
+						return detailMissingFileCard(cx, imgClip.Kind)
+					}
+					return core.View{
+						TestID:  "detail-media-open-preview",
+						Role:    core.RoleButton,
+						Desktop: mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(imgClip)),
+						Style:   core.Style{Cursor: core.CursorPointer, CornerRadius: radiusControl, Overflow: core.Hidden},
+						OnPress: func(core.PressEvent) { a.openPreviewPanel() },
+						Children: []core.Node{
+							core.Image{
+								TestID:     "detail-media",
+								Source:     core.ImageSource{URI: imgPath},
+								ResizeMode: core.Contain,
+								StyleFunc: func() core.Style {
+									h := detailMediaFallbackH
+									if imgW, imgH, ok := a.media.imageDims(imgPath); ok && imgW > 0 && imgH > 0 {
+										availW := float64(a.panelWidth.Get()) - float64(a.sidebarWidth.Get()) - 48
+										if availW < 240 {
+											availW = 240
+										}
+										scaled := availW * float64(imgH) / float64(imgW)
+										if scaled < 120 {
+											scaled = 120
+										}
+										if scaled > detailMediaMaxHeight {
+											scaled = detailMediaMaxHeight
+										}
+										h = scaled
+									}
+									return core.Style{
+										Width:        core.Pct(100),
+										Height:       core.Pt(core.Points(h)),
+										MaxHeight:    core.Pt(detailMediaMaxHeight),
+										CornerRadius: radiusControl,
+										FlexShrink:   core.NoShrink,
+									}
+								},
+							},
 						},
 					}
-				}
+				})
 			case clip.KindVideo:
-				if c.FilePath != "" && a.media != nil {
-					videoPath := c.FilePath
-					videoClip := c
-					previewTrigger = core.Dynamic(func(cx *core.Scope) core.Node {
-						if frame := a.media.videoFrame(videoPath); frame != nil {
-							return core.Image{
+				videoClip := c
+				previewNode = core.Dynamic(func(cx *core.Scope) core.Node {
+					if videoClip.FilePath != "" && a.media != nil && a.media.isPathMissing(videoClip.FilePath) {
+						return detailMissingFileCard(cx, videoClip.Kind)
+					}
+					var trigger core.Node
+					if videoClip.FilePath != "" && a.media != nil {
+						if frame := a.media.videoFrame(videoClip.FilePath); frame != nil {
+							trigger = core.Image{
 								TestID:     "detail-media",
 								Source:     core.ImageSource{Pixels: frame, Frozen: true},
 								ResizeMode: core.Contain,
@@ -770,23 +840,47 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 								},
 							}
 						}
-						return detailMediaPlaceholder(cx, videoClip)
-					})
-				} else {
-					previewTrigger = detailMediaPlaceholder(cx, c)
-				}
-			case clip.KindAudio:
-				previewTrigger = detailMediaPlaceholder(cx, c)
-			}
-			if previewTrigger != nil {
-				mediaChildren = append(mediaChildren, core.View{
-					TestID:   "detail-media-open-preview",
-					Role:     core.RoleButton,
-					Desktop:  mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(c)),
-					Style:    core.Style{Cursor: core.CursorPointer, CornerRadius: radiusControl, Overflow: core.Hidden},
-					OnPress:  func(core.PressEvent) { a.openPreviewPanel() },
-					Children: []core.Node{previewTrigger},
+					}
+					if trigger == nil {
+						trigger = detailMediaPlaceholder(cx, videoClip)
+					}
+					return core.View{
+						TestID:   "detail-media-open-preview",
+						Role:     core.RoleButton,
+						Desktop:  mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(videoClip)),
+						Style:    core.Style{Cursor: core.CursorPointer, CornerRadius: radiusControl, Overflow: core.Hidden},
+						OnPress:  func(core.PressEvent) { a.openPreviewPanel() },
+						Children: []core.Node{trigger},
+					}
 				})
+			case clip.KindAudio:
+				audioClip := c
+				previewNode = core.Dynamic(func(cx *core.Scope) core.Node {
+					if audioClip.FilePath != "" && a.media != nil && a.media.isPathMissing(audioClip.FilePath) {
+						return detailMissingFileCard(cx, audioClip.Kind)
+					}
+					return core.View{
+						TestID:   "detail-media-open-preview",
+						Role:     core.RoleButton,
+						Desktop:  mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(audioClip)),
+						Style:    core.Style{Cursor: core.CursorPointer, CornerRadius: radiusControl, Overflow: core.Hidden},
+						OnPress:  func(core.PressEvent) { a.openPreviewPanel() },
+						Children: []core.Node{detailMediaPlaceholder(cx, audioClip)},
+					}
+				})
+			case clip.KindFile:
+				fileClip := c
+				if fileClip.FilePath != "" && a.media != nil {
+					previewNode = core.Dynamic(func(cx *core.Scope) core.Node {
+						if a.media.isPathMissing(fileClip.FilePath) {
+							return detailMissingFileCard(cx, fileClip.Kind)
+						}
+						return nil
+					})
+				}
+			}
+			if previewNode != nil {
+				mediaChildren = append(mediaChildren, previewNode)
 			}
 			label := c.FileName
 			if label == "" {
@@ -798,15 +892,28 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 			if label != "" {
 				var info core.Node
 				if c.FilePath != "" {
-					path, name := c.FilePath, c.FileName
-					info = ui.Link{
-						TestID: "action-open-file",
-						Text:   label,
-						Label:  label,
-						OnPress: func(core.PressEvent) {
-							cx.OpenFile(core.SharedFile{Path: path, Name: name}, func(bool, error) {})
-						},
-					}
+					fileClip := c
+					info = core.Dynamic(func(cx *core.Scope) core.Node {
+						if a.media != nil && a.media.isPathMissing(fileClip.FilePath) {
+							return ui.Tooltip{
+								TextFunc: func() string { return locales.ActionDisabledFileMissing(cx) },
+								Trigger: core.Text{
+									TestID:     "detail-file-name-missing",
+									Content:    label,
+									Selectable: core.SelectableOn,
+									Style:      typeCode.Merge(core.Style{Color: core.ColorTextMuted}),
+								},
+							}
+						}
+						return ui.Link{
+							TestID: "action-open-file",
+							Text:   label,
+							Label:  label,
+							OnPress: func(core.PressEvent) {
+								a.openClipFile(cx, fileClip)
+							},
+						}
+					})
 				} else {
 					info = core.Text{Content: label, Selectable: core.SelectableOn, Style: typeCode}
 				}
@@ -1017,6 +1124,44 @@ func metaRow(key, val string, first bool) core.Node {
 		Children: []core.Node{
 			core.Text{Content: key, Style: typeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
 			metaValueText(core.Text{Content: val}),
+		},
+	}
+}
+
+func detailMissingFileCard(cx *core.Scope, kind clip.Kind) core.Node {
+	icon := lucide.FileX
+	if kind == clip.KindImage {
+		icon = lucide.ImageOff
+	} else if kind == clip.KindVideo {
+		icon = lucide.Film
+	} else if kind == clip.KindAudio {
+		icon = lucide.AudioLines
+	}
+	return core.View{
+		TestID: "detail-media-missing",
+		Style: core.Style{
+			Direction:      core.Row,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			Gap:            spaceSM,
+			Width:          core.Pct(100),
+			Height:         core.Pt(76),
+			CornerRadius:   radiusControl,
+			BorderCurve:    core.BorderCurveContinuous,
+			Background:     ui.ColorInset,
+			Padding:        core.Symmetric(spaceMD, spaceLG),
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVG:   icon(),
+				Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), FlexShrink: core.NoShrink, Color: core.ColorTextMuted},
+			},
+			core.Text{
+				ContentFunc:   func() string { return locales.MissingSourceFile(cx) },
+				MaxLines:      1,
+				EllipsizeMode: core.EllipsizeTail,
+				Style:         typeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
+			},
 		},
 	}
 }

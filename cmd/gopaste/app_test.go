@@ -823,8 +823,8 @@ func TestRowPreviewAccentColorsLinksAndFilesBlue(t *testing.T) {
 	if !isBlue(panel.Find("id:clip-row-2 >> text:report.pdf")) {
 		t.Fatal("expected file row preview to use link blue")
 	}
-	if !isBlue(panel.Find("id:clip-ocr-text-3")) {
-		t.Fatal("expected file-path-backed image preview to use link blue")
+	if isBlue(panel.Find("id:clip-ocr-text-3")) {
+		t.Fatal("expected file-path-backed image OCR preview to keep muted ink")
 	}
 	if isBlue(panel.Find("id:clip-row-0 >> text:plain text preview")) {
 		t.Fatal("expected plain text row preview to keep body ink")

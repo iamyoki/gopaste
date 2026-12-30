@@ -19,6 +19,9 @@ filterFile: 文件
 actionOpenFile: 打开
 actionRevealFile: 在文件管理器中显示
 actionSaveFile: 另存为
+missingSourceFile: 源文件已移动或删除
+actionDisabledFileMissing: 源文件已移动或删除
+actionFileErrorTitle: 文件操作失败
 emptyHistory: 复制任意内容，这里会自动捕获。
 noMatches: 没有匹配的 Clip
 previewTitle: 预览
@@ -35,6 +38,7 @@ previewAudioPlay: 播放
 previewAudioPause: 暂停
 previewAudioUnavailable: 当前平台不支持音频播放。
 previewAudioError: 无法播放该音频文件。
+previewVideoError: 无法播放该视频，可尝试使用系统默认播放器打开
 previewQuickLook: 快速预览
 previewMetaName: 文件名
 previewMetaSize: 大小
@@ -136,6 +140,7 @@ syncErrorRateLimited: "请求过于频繁，将在 {seconds} 秒后重试。"
 syncErrorDecrypt: 无法解密，请检查加密口令。
 syncErrorNotConfigured: 尚未配置 GitHub 同步。
 actionUploadSource: 手动上传源文件
+actionUploadSourceTooltip: 点击同步一次，仅文字、图片自动同步
 uploadSucceeded: 源文件已上传至仓库。
 uploadTooLarge: 文件超过 10 MiB 上限，已拒绝上传。
 uploadNotConnected: 请先在设置中连接 GitHub 账号后再上传源文件。

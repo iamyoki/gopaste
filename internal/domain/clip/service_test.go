@@ -610,27 +610,38 @@ func TestImageFileCaptureRefOnlyReadImageOCRAndWriteBack(t *testing.T) {
 		t.Fatalf("historical KindFile capture: clip=%+v stored=%v err=%v", hist, stored, err)
 	}
 
-	// File-referenced Image capture stores metadata with no local media copy and no local size cap.
+	// File-referenced Image capture exceeding 10 MiB stores metadata with no local media copy.
 	const bigSize = int64(12 << 20)
+	bigImgPath := filepath.Join(dir, "big-poster.png")
+	bigFile, err := os.Create(bigImgPath)
+	if err != nil {
+		t.Fatalf("create %s: %v", bigImgPath, err)
+	}
+	if _, err := bigFile.Write(imgBytes); err != nil {
+		_ = bigFile.Close()
+		t.Fatalf("write %s: %v", bigImgPath, err)
+	}
+	if err := bigFile.Truncate(bigSize); err != nil {
+		_ = bigFile.Close()
+		t.Fatalf("truncate %s: %v", bigImgPath, err)
+	}
+	_ = bigFile.Close()
 	c, stored, err := svc.Capture(ctx, CaptureInput{
 		Kind:     KindImage,
-		FilePath: imgPath,
+		FilePath: bigImgPath,
 		FileSize: bigSize,
 	})
 	if err != nil || !stored {
 		t.Fatalf("file-ref KindImage capture: stored=%v err=%v", stored, err)
 	}
-	if c.ID == hist.ID || c.Hash == hist.Hash {
-		t.Fatalf("file-ref KindImage must not collide with historical KindFile clip")
-	}
-	if c.Kind != KindImage || c.FilePath != imgPath || c.FileName != "poster.png" || c.FileSize != bigSize {
+	if c.Kind != KindImage || c.FilePath != bigImgPath || c.FileName != "big-poster.png" || c.FileSize != bigSize {
 		t.Fatalf("unexpected file-ref Image clip: %+v", c)
 	}
 	if c.MediaPath != "" {
-		t.Fatalf("expected ref-only Image clip (MediaPath empty), got %q", c.MediaPath)
+		t.Fatalf("expected ref-only >10 MiB Image clip (MediaPath empty), got %q", c.MediaPath)
 	}
 	if media.saves != 0 {
-		t.Fatalf("expected 0 media saves for file-ref Image clip, got %d", media.saves)
+		t.Fatalf("expected 0 media saves for >10 MiB file-ref Image clip, got %d", media.saves)
 	}
 
 	// Historical KindFile clip is still intact in store.
@@ -646,15 +657,15 @@ func TestImageFileCaptureRefOnlyReadImageOCRAndWriteBack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecognizeOCR on file-ref Image: %v", err)
 	}
-	if ocr.runs != 1 || !bytes.Equal(ocr.got, imgBytes) {
-		t.Fatalf("OCR got runs=%d bytes=%v, want runs=1 bytes=%v", ocr.runs, ocr.got, imgBytes)
+	if ocr.runs != 1 || !bytes.Equal(ocr.got[:len(imgBytes)], imgBytes) {
+		t.Fatalf("OCR got runs=%d len=%d, want runs=1 prefix=%v", ocr.runs, len(ocr.got), imgBytes)
 	}
 	if updated.OCRText != "poster headline" || !updated.Pinned {
 		t.Fatalf("unexpected clip after OCR: %+v", updated)
 	}
 
 	now = now.Add(time.Minute)
-	dup, stored, err := svc.Capture(ctx, CaptureInput{Kind: KindImage, FilePath: imgPath, FileSize: bigSize})
+	dup, stored, err := svc.Capture(ctx, CaptureInput{Kind: KindImage, FilePath: bigImgPath, FileSize: bigSize})
 	if err != nil || !stored {
 		t.Fatalf("duplicate file-ref capture: stored=%v err=%v", stored, err)
 	}
@@ -668,16 +679,16 @@ func TestImageFileCaptureRefOnlyReadImageOCRAndWriteBack(t *testing.T) {
 	// ReadImage works even when Service has nil MediaStore.
 	noMediaSvc := NewService(ServiceOptions{Store: store, Files: files})
 	gotBytes, err := noMediaSvc.ReadImage(dup)
-	if err != nil || !bytes.Equal(gotBytes, imgBytes) {
-		t.Fatalf("ReadImage(no media) got bytes=%v err=%v", gotBytes, err)
+	if err != nil || int64(len(gotBytes)) != bigSize || !bytes.Equal(gotBytes[:len(imgBytes)], imgBytes) {
+		t.Fatalf("ReadImage(no media) got len=%d err=%v", len(gotBytes), err)
 	}
 
 	// Select prefers WriteFiles when the local file exists on disk.
 	if _, err := svc.Select(ctx, dup.ID, SelectCopyOnly); err != nil {
 		t.Fatalf("Select existing file-ref Image: %v", err)
 	}
-	if len(cb.files) != 1 || cb.files[0] != imgPath {
-		t.Fatalf("Select wrote files=%v, want [%q]", cb.files, imgPath)
+	if len(cb.files) != 1 || cb.files[0] != bigImgPath {
+		t.Fatalf("Select wrote files=%v, want [%q]", cb.files, bigImgPath)
 	}
 	if len(cb.image) != 0 {
 		t.Fatalf("expected WriteImage not called when file exists, got %d bytes", len(cb.image))
@@ -693,8 +704,8 @@ func TestImageFileCaptureRefOnlyReadImageOCRAndWriteBack(t *testing.T) {
 	if err := store.Save(ctx, dup); err != nil {
 		t.Fatalf("store.Save: %v", err)
 	}
-	if err := os.Remove(imgPath); err != nil {
-		t.Fatalf("remove %s: %v", imgPath, err)
+	if err := os.Remove(bigImgPath); err != nil {
+		t.Fatalf("remove %s: %v", bigImgPath, err)
 	}
 	cb.files = nil
 	cb.image = nil
@@ -919,5 +930,143 @@ func TestServiceSyncTombstonePreventsResurrection(t *testing.T) {
 	}
 	if _, ok := syncer.pushedDeleted[c.Hash]; !ok {
 		t.Fatalf("expected deletion tombstone pushed, got %+v", syncer.pushedDeleted)
+	}
+}
+
+func TestFileBackedImageCaptureCachesUpTo10MiB(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+
+	smallPath := filepath.Join(dir, "small.png")
+	smallBytes := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4}
+	if err := os.WriteFile(smallPath, smallBytes, 0o600); err != nil {
+		t.Fatalf("write small.png: %v", err)
+	}
+
+	exactPath := filepath.Join(dir, "exact.png")
+	exactBytes := make([]byte, DefaultMaxManualUploadBytes)
+	copy(exactBytes, smallBytes)
+	if err := os.WriteFile(exactPath, exactBytes, 0o600); err != nil {
+		t.Fatalf("write exact.png: %v", err)
+	}
+
+	bigPath := filepath.Join(dir, "big.png")
+	f, err := os.Create(bigPath)
+	if err != nil {
+		t.Fatalf("create big.png: %v", err)
+	}
+	if err := f.Truncate(DefaultMaxManualUploadBytes + 1); err != nil {
+		_ = f.Close()
+		t.Fatalf("truncate big.png: %v", err)
+	}
+	_ = f.Close()
+
+	store := newFakeStore()
+	media := newFakeMediaStore()
+	svc := NewService(ServiceOptions{
+		Store: store,
+		Media: media,
+		Files: osTestFileAccess{},
+	})
+
+	// <= 10 MiB is cached into MediaPath.
+	smallClip, stored, err := svc.Capture(ctx, CaptureInput{Kind: KindImage, FilePath: smallPath})
+	if err != nil || !stored {
+		t.Fatalf("capture small.png: stored=%v err=%v", stored, err)
+	}
+	if smallClip.MediaPath == "" {
+		t.Fatal("expected small file-backed image cached into MediaPath")
+	}
+	if err := os.Remove(smallPath); err != nil {
+		t.Fatalf("remove small.png: %v", err)
+	}
+	gotSmall, err := svc.ReadImage(smallClip)
+	if err != nil || !bytes.Equal(gotSmall, smallBytes) {
+		t.Fatalf("ReadImage after removing small.png: len=%d err=%v, want %d bytes", len(gotSmall), err, len(smallBytes))
+	}
+
+	// Exact 10 MiB boundary is cached.
+	exactClip, stored, err := svc.Capture(ctx, CaptureInput{Kind: KindImage, FilePath: exactPath})
+	if err != nil || !stored {
+		t.Fatalf("capture exact.png: stored=%v err=%v", stored, err)
+	}
+	if exactClip.MediaPath == "" {
+		t.Fatal("expected exactly 10 MiB file-backed image cached into MediaPath")
+	}
+
+	// > 10 MiB skips caching.
+	bigClip, stored, err := svc.Capture(ctx, CaptureInput{Kind: KindImage, FilePath: bigPath, FileSize: DefaultMaxManualUploadBytes + 1})
+	if err != nil || !stored {
+		t.Fatalf("capture big.png: stored=%v err=%v", stored, err)
+	}
+	if bigClip.MediaPath != "" {
+		t.Fatalf("expected >10 MiB file-backed image to skip caching, got MediaPath=%q", bigClip.MediaPath)
+	}
+
+	// Deduplicated existing clip missing MediaPath gets backfilled on recapture.
+	dupPath := filepath.Join(dir, "dup.png")
+	if err := os.WriteFile(dupPath, smallBytes, 0o600); err != nil {
+		t.Fatalf("write dup.png: %v", err)
+	}
+	dupHash := ComputeHash(KindImage, []byte(dupPath))
+	if err := store.Save(ctx, Clip{ID: "dup-existing", Kind: KindImage, Hash: dupHash, FilePath: dupPath, FileName: "dup.png"}); err != nil {
+		t.Fatalf("seed dup-existing: %v", err)
+	}
+	dupClip, stored, err := svc.Capture(ctx, CaptureInput{Kind: KindImage, FilePath: dupPath})
+	if err != nil || !stored {
+		t.Fatalf("recapture dup.png: stored=%v err=%v", stored, err)
+	}
+	if dupClip.ID != "dup-existing" || dupClip.MediaPath == "" {
+		t.Fatalf("expected deduplicated existing clip to backfill MediaPath, got %+v", dupClip)
+	}
+}
+
+func TestMarkUploadedPreservesUpdatedAt(t *testing.T) {
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	tUpload := t0.Add(2 * time.Hour)
+	store := newFakeStore()
+	svc := NewService(ServiceOptions{Store: store, Now: func() time.Time { return t0 }})
+
+	c, _, err := svc.Capture(ctx, CaptureInput{Kind: KindVideo, FilePath: "/tmp/demo.mp4", FileSize: 1024})
+	if err != nil {
+		t.Fatalf("Capture: %v", err)
+	}
+	if !c.UploadedAt.IsZero() {
+		t.Fatalf("expected initial UploadedAt zero, got %v", c.UploadedAt)
+	}
+
+	updated, err := svc.MarkUploaded(ctx, c.ID, tUpload)
+	if err != nil {
+		t.Fatalf("MarkUploaded: %v", err)
+	}
+	if !updated.UploadedAt.Equal(tUpload) {
+		t.Fatalf("UploadedAt = %v, want %v", updated.UploadedAt, tUpload)
+	}
+	if !updated.UpdatedAt.Equal(t0) {
+		t.Fatalf("UpdatedAt mutated: got %v, want %v", updated.UpdatedAt, t0)
+	}
+}
+
+func TestMergeSnapshotPreservesNewerUploadedAt(t *testing.T) {
+	t0 := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	tOld := t0.Add(10 * time.Minute)
+	tNew := t0.Add(30 * time.Minute)
+	h := ComputeHash(KindVideo, []byte("/tmp/demo.mp4"))
+
+	local := []Clip{{ID: "l1", Kind: KindVideo, Hash: h, FilePath: "/tmp/demo.mp4", CreatedAt: t0, UpdatedAt: t0, UploadedAt: tOld}}
+	remote := []Clip{{ID: "r1", Kind: KindVideo, Hash: h, CreatedAt: t0, UpdatedAt: t0.Add(time.Minute), UploadedAt: tNew}}
+
+	merged, _ := MergeSnapshot(local, nil, remote, nil, tNew)
+	if len(merged) != 1 || !merged[0].UploadedAt.Equal(tNew) {
+		t.Fatalf("expected newer remote UploadedAt %v preserved, got %+v", tNew, merged)
+	}
+
+	// Also when local has newer UploadedAt and remote wins UpdatedAt.
+	local[0].UploadedAt = tNew
+	remote[0].UploadedAt = tOld
+	merged2, _ := MergeSnapshot(local, nil, remote, nil, tNew)
+	if len(merged2) != 1 || !merged2[0].UploadedAt.Equal(tNew) {
+		t.Fatalf("expected newer local UploadedAt %v preserved, got %+v", tNew, merged2)
 	}
 }

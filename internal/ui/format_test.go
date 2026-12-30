@@ -76,3 +76,27 @@ func TestKindFilterTestID(t *testing.T) {
 		t.Fatalf("kindFilterTestID(image) = %q, want filter-image", got)
 	}
 }
+
+func TestRowPreviewAccent(t *testing.T) {
+	tests := []struct {
+		name string
+		clip clip.Clip
+		want bool
+	}{
+		{name: "text", clip: clip.Clip{Kind: clip.KindText, Text: "note"}, want: false},
+		{name: "color", clip: clip.Clip{Kind: clip.KindColor, Text: "#ff0000"}, want: false},
+		{name: "link", clip: clip.Clip{Kind: clip.KindLink, URL: "https://example.com"}, want: true},
+		{name: "video", clip: clip.Clip{Kind: clip.KindVideo, FilePath: "/tmp/a.mp4"}, want: true},
+		{name: "audio", clip: clip.Clip{Kind: clip.KindAudio, FilePath: "/tmp/a.mp3"}, want: true},
+		{name: "file", clip: clip.Clip{Kind: clip.KindFile, FilePath: "/tmp/a.pdf"}, want: true},
+		{name: "embedded image", clip: clip.Clip{Kind: clip.KindImage, OCRText: "hello"}, want: false},
+		{name: "file-backed image", clip: clip.Clip{Kind: clip.KindImage, FilePath: "/tmp/shot.png", OCRText: "hello"}, want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := rowPreviewAccent(tc.clip); got != tc.want {
+				t.Fatalf("rowPreviewAccent(%+v) = %v, want %v", tc.clip, got, tc.want)
+			}
+		})
+	}
+}

@@ -44,22 +44,23 @@ var (
 )
 
 type clipRecord struct {
-	ID        string          `json:"id"`
-	Kind      clip.Kind       `json:"kind"`
-	Hash      string          `json:"hash"`
-	Text      string          `json:"text,omitempty"`
-	URL       string          `json:"url,omitempty"`
-	FilePath  string          `json:"file_path,omitempty"`
-	FileName  string          `json:"file_name,omitempty"`
-	FileSize  int64           `json:"file_size,omitempty"`
-	MediaPath string          `json:"media_path,omitempty"`
-	Source    string          `json:"source,omitempty"`
-	SourceID  string          `json:"source_id,omitempty"`
-	OCRText   string          `json:"ocr_text,omitempty"`
-	OCRBlocks []clip.OCRBlock `json:"ocr_blocks,omitempty"`
-	Pinned    bool            `json:"pinned,omitempty"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
+	ID         string          `json:"id"`
+	Kind       clip.Kind       `json:"kind"`
+	Hash       string          `json:"hash"`
+	Text       string          `json:"text,omitempty"`
+	URL        string          `json:"url,omitempty"`
+	FilePath   string          `json:"file_path,omitempty"`
+	FileName   string          `json:"file_name,omitempty"`
+	FileSize   int64           `json:"file_size,omitempty"`
+	MediaPath  string          `json:"media_path,omitempty"`
+	Source     string          `json:"source,omitempty"`
+	SourceID   string          `json:"source_id,omitempty"`
+	OCRText    string          `json:"ocr_text,omitempty"`
+	OCRBlocks  []clip.OCRBlock `json:"ocr_blocks,omitempty"`
+	Pinned     bool            `json:"pinned,omitempty"`
+	CreatedAt  time.Time       `json:"created_at"`
+	UpdatedAt  time.Time       `json:"updated_at"`
+	UploadedAt time.Time       `json:"uploaded_at,omitempty"`
 }
 
 func toRecord(c clip.Clip) clipRecord {
@@ -67,23 +68,28 @@ func toRecord(c clip.Clip) clipRecord {
 	if len(c.OCRBlocks) > 0 {
 		blocks = append([]clip.OCRBlock(nil), c.OCRBlocks...)
 	}
+	var uploadedAt time.Time
+	if !c.UploadedAt.IsZero() {
+		uploadedAt = c.UploadedAt.UTC()
+	}
 	return clipRecord{
-		ID:        c.ID,
-		Kind:      c.Kind,
-		Hash:      c.Hash,
-		Text:      c.Text,
-		URL:       c.URL,
-		FilePath:  c.FilePath,
-		FileName:  c.FileName,
-		FileSize:  c.FileSize,
-		MediaPath: c.MediaPath,
-		Source:    c.Source,
-		SourceID:  c.SourceID,
-		OCRText:   c.OCRText,
-		OCRBlocks: blocks,
-		Pinned:    c.Pinned,
-		CreatedAt: c.CreatedAt.UTC(),
-		UpdatedAt: c.UpdatedAt.UTC(),
+		ID:         c.ID,
+		Kind:       c.Kind,
+		Hash:       c.Hash,
+		Text:       c.Text,
+		URL:        c.URL,
+		FilePath:   c.FilePath,
+		FileName:   c.FileName,
+		FileSize:   c.FileSize,
+		MediaPath:  c.MediaPath,
+		Source:     c.Source,
+		SourceID:   c.SourceID,
+		OCRText:    c.OCRText,
+		OCRBlocks:  blocks,
+		Pinned:     c.Pinned,
+		CreatedAt:  c.CreatedAt.UTC(),
+		UpdatedAt:  c.UpdatedAt.UTC(),
+		UploadedAt: uploadedAt,
 	}
 }
 
@@ -92,23 +98,28 @@ func (r clipRecord) toClip() clip.Clip {
 	if len(r.OCRBlocks) > 0 {
 		blocks = append([]clip.OCRBlock(nil), r.OCRBlocks...)
 	}
+	var uploadedAt time.Time
+	if !r.UploadedAt.IsZero() {
+		uploadedAt = r.UploadedAt.UTC()
+	}
 	return clip.Clip{
-		ID:        r.ID,
-		Kind:      r.Kind,
-		Hash:      r.Hash,
-		Text:      r.Text,
-		URL:       r.URL,
-		FilePath:  r.FilePath,
-		FileName:  r.FileName,
-		FileSize:  r.FileSize,
-		MediaPath: r.MediaPath,
-		Source:    r.Source,
-		SourceID:  r.SourceID,
-		OCRText:   r.OCRText,
-		OCRBlocks: blocks,
-		Pinned:    r.Pinned,
-		CreatedAt: r.CreatedAt.UTC(),
-		UpdatedAt: r.UpdatedAt.UTC(),
+		ID:         r.ID,
+		Kind:       r.Kind,
+		Hash:       r.Hash,
+		Text:       r.Text,
+		URL:        r.URL,
+		FilePath:   r.FilePath,
+		FileName:   r.FileName,
+		FileSize:   r.FileSize,
+		MediaPath:  r.MediaPath,
+		Source:     r.Source,
+		SourceID:   r.SourceID,
+		OCRText:    r.OCRText,
+		OCRBlocks:  blocks,
+		Pinned:     r.Pinned,
+		CreatedAt:  r.CreatedAt.UTC(),
+		UpdatedAt:  r.UpdatedAt.UTC(),
+		UploadedAt: uploadedAt,
 	}
 }
 

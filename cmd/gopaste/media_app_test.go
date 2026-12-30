@@ -545,9 +545,9 @@ func TestImageFileCaptureRefOnlyPreviewOCRWriteBackAndActions(t *testing.T) {
 			return p.Exists("id:clip-row-0 >> text:Wallpaper 4K") && p.Exists("id:clip-row-1 >> text:Photo Banner")
 		})
 
-		// Ref-only: no files duplicated into local media storage.
-		if mediaFiles := listMediaFiles(t, dataDir); len(mediaFiles) != 0 {
-			t.Fatalf("expected 0 media files for local image files, got %v", mediaFiles)
+		// Only photo.png (<= 10 MiB) is cached locally; wallpaper.PNG (> 10 MiB) skips caching.
+		if mediaFiles := listMediaFiles(t, dataDir); len(mediaFiles) != 1 {
+			t.Fatalf("expected 1 cached media file for <=10 MiB local image, got %v", mediaFiles)
 		}
 
 		panel := app.Surface("id:main-panel")
@@ -646,5 +646,86 @@ func TestImageFileCaptureRefOnlyPreviewOCRWriteBackAndActions(t *testing.T) {
 		if !panel.Exists("text:File") {
 			t.Fatalf("expected historical File clip to remain KindFile, texts=%v", panel.Texts())
 		}
+	})
+}
+
+func TestMissingSourceFilePlaceholdersAndDisabledActions(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	t.Run("missing uncached image shows compact placeholders and disables file actions", func(t *testing.T) {
+		dataDir := t.TempDir()
+		srcDir := t.TempDir()
+		imgPath := filepath.Join(srcDir, "gone.png")
+		if err := os.WriteFile(imgPath, makeTestPNG(t, 10, 20, 30), 0o600); err != nil {
+			t.Fatalf("write gone.png: %v", err)
+		}
+		now := time.Now().UTC()
+		seed := clip.Clip{
+			ID:        "img-missing-1",
+			Kind:      clip.KindImage,
+			Hash:      clip.ComputeHash(clip.KindImage, []byte(imgPath)),
+			FilePath:  imgPath,
+			FileName:  "gone.png",
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		if err := os.Remove(imgPath); err != nil {
+			t.Fatalf("remove gone.png: %v", err)
+		}
+
+		app := nsgotest.StartApp(t, appWithSeededStore(t, dataDir, []clip.Clip{seed}), desktopEnv(core.OSWindows))
+		app.HotKey("alt+v")
+		panel := app.Surface("id:main-panel")
+
+		waitForSurfaceCondition(t, app, "missing image placeholders rendered", func() bool {
+			return panel.Exists("id:clip-thumb-missing-0") && panel.Exists("id:detail-media-missing")
+		})
+		if !panel.Exists("id:detail-file-name-missing") {
+			t.Fatal("expected muted non-clickable detail-file-name-missing")
+		}
+		if !panel.Find("id:action-save-file").Props.Disabled {
+			t.Fatal("expected action-save-file disabled when source file is missing")
+		}
+		if !panel.Find("id:action-reveal-file").Props.Disabled {
+			t.Fatal("expected action-reveal-file disabled when source file is missing")
+		}
+
+		panel.Key("down")
+		panel.Key("up")
+		panel.Key("space")
+		preview := app.Surface("id:preview-panel")
+		waitForSurfaceCondition(t, app, "preview missing image placeholder", func() bool {
+			return preview.Exists("id:preview-image-missing")
+		})
+	})
+
+	t.Run("cached file-backed image renders and stays saveable after source removal", func(t *testing.T) {
+		dataDir := t.TempDir()
+		srcDir := t.TempDir()
+		imgPath := filepath.Join(srcDir, "temp-shot.png")
+		if err := os.WriteFile(imgPath, makeTestPNG(t, 40, 180, 90), 0o600); err != nil {
+			t.Fatalf("write temp-shot.png: %v", err)
+		}
+
+		t.Run("capture", func(t *testing.T) {
+			app := nsgotest.StartApp(t, appWithOCR(dataDir, nil), desktopEnv(core.OSWindows))
+			simulateFilesCopy(app, []string{imgPath})
+			if mediaFiles := listMediaFiles(t, dataDir); len(mediaFiles) != 1 {
+				t.Fatalf("expected temp-shot.png cached into media store, got %v", mediaFiles)
+			}
+		})
+
+		if err := os.Remove(imgPath); err != nil {
+			t.Fatalf("remove temp-shot.png: %v", err)
+		}
+
+		t.Run("restart", func(t *testing.T) {
+			restarted := nsgotest.StartApp(t, appWithOCR(dataDir, nil), desktopEnv(core.OSWindows))
+			restarted.HotKey("alt+v")
+			panel := restarted.Surface("id:main-panel")
+			waitForSurfaceCondition(t, restarted, "cached image remains visible and saveable", func() bool {
+				return panel.Exists("id:clip-thumb-0") && panel.Exists("id:detail-media") && !panel.Find("id:action-save-file").Props.Disabled && panel.Find("id:action-reveal-file").Props.Disabled
+			})
+		})
 	})
 }

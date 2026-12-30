@@ -140,12 +140,18 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 	if existing, ok, err := s.store.FindByHash(ctx, hash); err != nil {
 		return Clip{}, false, err
 	} else if ok {
-		if kind == KindImage && len(in.ImageData) > 0 && existing.MediaPath == "" && s.media != nil {
-			mediaPath, err := s.media.SaveMedia(hash, in.ImageData)
-			if err != nil {
-				return Clip{}, false, err
+		if kind == KindImage && existing.MediaPath == "" && s.media != nil {
+			if len(in.ImageData) > 0 {
+				mediaPath, err := s.media.SaveMedia(hash, in.ImageData)
+				if err != nil {
+					return Clip{}, false, err
+				}
+				existing.MediaPath = mediaPath
+			} else if filePath != "" {
+				if mp := s.cacheFileBackedImage(hash, filePath); mp != "" {
+					existing.MediaPath = mp
+				}
 			}
-			existing.MediaPath = mediaPath
 		}
 		if kind == KindColor {
 			existing.Text = text
@@ -178,11 +184,15 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 	}
 
 	var mediaPath string
-	if kind == KindImage && len(in.ImageData) > 0 && s.media != nil {
-		var err error
-		mediaPath, err = s.media.SaveMedia(hash, in.ImageData)
-		if err != nil {
-			return Clip{}, false, err
+	if kind == KindImage && s.media != nil {
+		if len(in.ImageData) > 0 {
+			var err error
+			mediaPath, err = s.media.SaveMedia(hash, in.ImageData)
+			if err != nil {
+				return Clip{}, false, err
+			}
+		} else if filePath != "" {
+			mediaPath = s.cacheFileBackedImage(hash, filePath)
 		}
 	}
 
@@ -215,6 +225,25 @@ func (s *Service) Capture(ctx context.Context, in CaptureInput) (Clip, bool, err
 		return c, true, err
 	}
 	return c, true, nil
+}
+
+func (s *Service) cacheFileBackedImage(hash, filePath string) string {
+	if s.files == nil || s.media == nil || filePath == "" {
+		return ""
+	}
+	size, exists := s.files.StatFile(filePath)
+	if !exists || size <= 0 || size > DefaultMaxManualUploadBytes {
+		return ""
+	}
+	data, err := s.files.ReadFile(filePath)
+	if err != nil || len(data) == 0 || int64(len(data)) > DefaultMaxManualUploadBytes {
+		return ""
+	}
+	mediaPath, err := s.media.SaveMedia(hash, data)
+	if err != nil {
+		return ""
+	}
+	return mediaPath
 }
 
 func (s *Service) currentPolicy() RetentionPolicy {
@@ -414,6 +443,23 @@ func (s *Service) Touch(ctx context.Context, id string) (Clip, error) {
 		return Clip{}, err
 	}
 	c.UpdatedAt = s.now()
+	if err := s.store.Save(ctx, c); err != nil {
+		return Clip{}, err
+	}
+	return c, nil
+}
+
+// MarkUploaded records the manual upload completion timestamp for a Clip
+// without mutating UpdatedAt (preserving Clip History sort order).
+func (s *Service) MarkUploaded(ctx context.Context, id string, at time.Time) (Clip, error) {
+	if s.store == nil {
+		return Clip{}, errors.New("clip: store is nil")
+	}
+	c, err := s.store.Get(ctx, id)
+	if err != nil {
+		return Clip{}, err
+	}
+	c.UploadedAt = at.UTC()
 	if err := s.store.Save(ctx, c); err != nil {
 		return Clip{}, err
 	}

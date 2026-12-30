@@ -132,6 +132,9 @@ const (
 	textActionOpenFile
 	textActionRevealFile
 	textActionSaveFile
+	textMissingSourceFile
+	textActionDisabledFileMissing
+	textActionFileErrorTitle
 	textEmptyHistory
 	textNoMatches
 	textPreviewTitle
@@ -148,6 +151,7 @@ const (
 	textPreviewAudioPause
 	textPreviewAudioUnavailable
 	textPreviewAudioError
+	textPreviewVideoError
 	textPreviewQuickLook
 	textPreviewMetaName
 	textPreviewMetaSize
@@ -237,6 +241,7 @@ const (
 	textSyncErrorDecrypt
 	textSyncErrorNotConfigured
 	textActionUploadSource
+	textActionUploadSourceTooltip
 	textUploadSucceeded
 	textUploadTooLarge
 	textUploadNotConnected
@@ -333,6 +338,9 @@ var keyOfText = [numTexts]string{
 	"actionOpenFile",
 	"actionRevealFile",
 	"actionSaveFile",
+	"missingSourceFile",
+	"actionDisabledFileMissing",
+	"actionFileErrorTitle",
 	"emptyHistory",
 	"noMatches",
 	"previewTitle",
@@ -349,6 +357,7 @@ var keyOfText = [numTexts]string{
 	"previewAudioPause",
 	"previewAudioUnavailable",
 	"previewAudioError",
+	"previewVideoError",
 	"previewQuickLook",
 	"previewMetaName",
 	"previewMetaSize",
@@ -438,6 +447,7 @@ var keyOfText = [numTexts]string{
 	"syncErrorDecrypt",
 	"syncErrorNotConfigured",
 	"actionUploadSource",
+	"actionUploadSourceTooltip",
 	"uploadSucceeded",
 	"uploadTooLarge",
 	"uploadNotConnected",
@@ -532,6 +542,9 @@ Files
 Open
 Reveal in Folder
 Save As
+Source file moved or deleted
+Source file is missing
+File action failed
 Copy something to see it here.
 No matching clips
 Preview
@@ -548,6 +561,7 @@ Play
 Pause
 Audio playback is unavailable on this platform.
 Unable to play this audio file.
+Unable to play this video. Try opening it in your default player.
 Quick Look
 Name
 Size
@@ -637,6 +651,7 @@ Sync is in progress. Please try again.
 Could not decrypt. Check your passphrase.
 GitHub Sync is not configured.
 Upload Source File
+Sync once; only text and images sync automatically
 Source file uploaded to repository.
 File exceeds the 10 MiB manual upload limit.
 Connect GitHub in Settings before uploading source files.
@@ -731,6 +746,9 @@ GoPaste 剪贴板
 打开
 在文件管理器中显示
 另存为
+源文件已移动或删除
+源文件已移动或删除
+文件操作失败
 复制任意内容，这里会自动捕获。
 没有匹配的 Clip
 预览
@@ -747,6 +765,7 @@ GoPaste 剪贴板
 暂停
 当前平台不支持音频播放。
 无法播放该音频文件。
+无法播放该视频，可尝试使用系统默认播放器打开
 快速预览
 文件名
 大小
@@ -836,6 +855,7 @@ GitHub 同步
 无法解密，请检查加密口令。
 尚未配置 GitHub 同步。
 手动上传源文件
+点击同步一次，仅文字、图片自动同步
 源文件已上传至仓库。
 文件超过 10 MiB 上限，已拒绝上传。
 请先在设置中连接 GitHub 账号后再上传源文件。
@@ -1243,6 +1263,31 @@ func ActionSaveFile(cx *core.Scope) string { return textFor(cx, textActionSaveFi
 // ActionSaveFile is the package's ActionSaveFile in the language of msgs.
 func (msgs Messages) ActionSaveFile() string { return msgs.text(textActionSaveFile) }
 
+// MissingSourceFile says "Source file moved or deleted"
+// in the language the app shows under cx.
+func MissingSourceFile(cx *core.Scope) string { return textFor(cx, textMissingSourceFile) }
+
+// MissingSourceFile is the package's MissingSourceFile in the language of msgs.
+func (msgs Messages) MissingSourceFile() string { return msgs.text(textMissingSourceFile) }
+
+// ActionDisabledFileMissing says "Source file is missing"
+// in the language the app shows under cx.
+func ActionDisabledFileMissing(cx *core.Scope) string {
+	return textFor(cx, textActionDisabledFileMissing)
+}
+
+// ActionDisabledFileMissing is the package's ActionDisabledFileMissing in the language of msgs.
+func (msgs Messages) ActionDisabledFileMissing() string {
+	return msgs.text(textActionDisabledFileMissing)
+}
+
+// ActionFileErrorTitle says "File action failed"
+// in the language the app shows under cx.
+func ActionFileErrorTitle(cx *core.Scope) string { return textFor(cx, textActionFileErrorTitle) }
+
+// ActionFileErrorTitle is the package's ActionFileErrorTitle in the language of msgs.
+func (msgs Messages) ActionFileErrorTitle() string { return msgs.text(textActionFileErrorTitle) }
+
 // EmptyHistory says "Copy something to see it here."
 // in the language the app shows under cx.
 func EmptyHistory(cx *core.Scope) string { return textFor(cx, textEmptyHistory) }
@@ -1354,6 +1399,13 @@ func PreviewAudioError(cx *core.Scope) string { return textFor(cx, textPreviewAu
 
 // PreviewAudioError is the package's PreviewAudioError in the language of msgs.
 func (msgs Messages) PreviewAudioError() string { return msgs.text(textPreviewAudioError) }
+
+// PreviewVideoError says "Unable to play this video. Try opening it in your default player."
+// in the language the app shows under cx.
+func PreviewVideoError(cx *core.Scope) string { return textFor(cx, textPreviewVideoError) }
+
+// PreviewVideoError is the package's PreviewVideoError in the language of msgs.
+func (msgs Messages) PreviewVideoError() string { return msgs.text(textPreviewVideoError) }
 
 // PreviewQuickLook says "Quick Look"
 // in the language the app shows under cx.
@@ -2623,6 +2675,17 @@ func ActionUploadSource(cx *core.Scope) string { return textFor(cx, textActionUp
 
 // ActionUploadSource is the package's ActionUploadSource in the language of msgs.
 func (msgs Messages) ActionUploadSource() string { return msgs.text(textActionUploadSource) }
+
+// ActionUploadSourceTooltip says "Sync once; only text and images sync automatically"
+// in the language the app shows under cx.
+func ActionUploadSourceTooltip(cx *core.Scope) string {
+	return textFor(cx, textActionUploadSourceTooltip)
+}
+
+// ActionUploadSourceTooltip is the package's ActionUploadSourceTooltip in the language of msgs.
+func (msgs Messages) ActionUploadSourceTooltip() string {
+	return msgs.text(textActionUploadSourceTooltip)
+}
 
 // UploadSucceeded says "Source file uploaded to repository."
 // in the language the app shows under cx.

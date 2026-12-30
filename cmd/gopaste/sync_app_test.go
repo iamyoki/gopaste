@@ -1248,3 +1248,91 @@ func TestSyncConnectButtonBusyStateBlocksRepeatedPress(t *testing.T) {
 		return win.Exists("id:settings-sync-disconnect")
 	}, "connection completes after gate release")
 }
+
+func TestManualUploadTimestampPerClipAndTooltip(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	gh := newTestGitHubServer(t, "alice", "gopaste-sync")
+	dataDir := t.TempDir()
+	srcDir := t.TempDir()
+	videoPath := filepath.Join(srcDir, "demo.mp4")
+	if err := os.WriteFile(videoPath, []byte("small-mp4-bytes"), 0o600); err != nil {
+		t.Fatalf("write demo.mp4: %v", err)
+	}
+
+	t.Run("unuploaded video shows not synced yet and upload persists timestamp", func(t *testing.T) {
+		app := nsgotest.StartApp(
+			t,
+			makeSyncTestApp(dataDir, gh, nil),
+			desktopEnv(core.OSWindows),
+			nsgotest.Secrets(map[string]string{
+				github.SecretTokenKey: "gho_preseeded",
+			}),
+		)
+
+		// Wait for initial global sync to complete so st.lastSyncedAt is populated.
+		app.HotKey("alt+v")
+		panel := app.Surface("id:main-panel")
+		simulateCopy(app, "synced text note")
+		app.Advance(2 * time.Second)
+		panel.Press("id:footer-sync-btn")
+		waitForCondition(t, app, 3*time.Second, func() bool {
+			return gh.pushCalls.Load() >= 1
+		}, "initial global snapshot sync")
+
+		// Capture a Video clip — must NOT inherit global lastSyncedAt.
+		simulateFilesCopy(app, []string{videoPath})
+		app.HotKey("alt+v")
+		panel = app.Surface("id:main-panel")
+		if !panel.Exists("id:clip-row-0 >> text:demo.mp4") {
+			t.Fatal("expected demo.mp4 at clip-row-0")
+		}
+		waitForCondition(t, app, 2*time.Second, func() bool {
+			return panel.Exists("id:detail-meta-sync-value")
+		}, "detail-meta-sync-value rendered")
+		if got := panel.Find("id:detail-meta-sync-value").Text; got != "Not synced yet" {
+			t.Fatalf("unuploaded video sync meta = %q, want %q", got, "Not synced yet")
+		}
+
+		// Trigger manual upload -> real per-clip UploadedAt is persisted and displayed.
+		panel.Press("id:action-upload-source")
+		waitForCondition(t, app, 3*time.Second, func() bool {
+			return panel.Exists("id:upload-status") && panel.Find("id:detail-meta-sync-value").Text == "Just now"
+		}, "manual upload persists UploadedAt and updates detail-meta-sync-value")
+
+		// Verify tooltip text on upload button.
+		panel.Hover("id:action-upload-source")
+		app.Advance(600 * time.Millisecond)
+		tooltipQuery := `text:"Sync once; only text and images sync automatically"`
+		waitForCondition(t, app, time.Second, func() bool {
+			return panel.Exists(tooltipQuery)
+		}, "upload tooltip text")
+		panel.HoverOut()
+
+		// Auto-sync text clip still shows global lastSyncedAt.
+		panel.Press("id:clip-row-1")
+		if got := panel.Find("id:detail-meta-sync-value").Text; got != "Just now" {
+			t.Fatalf("text clip sync meta = %q, want %q", got, "Just now")
+		}
+	})
+
+	// Reopen and verify persisted UploadedAt survives restart (even before any new global sync).
+	t.Run("uploaded timestamp persists across restart", func(t *testing.T) {
+		restarted := nsgotest.StartApp(
+			t,
+			makeSyncTestApp(dataDir, gh, nil),
+			desktopEnv(core.OSWindows),
+			nsgotest.Secrets(map[string]string{
+				github.SecretTokenKey: "gho_preseeded",
+			}),
+		)
+		restarted.HotKey("alt+v")
+		rPanel := restarted.Surface("id:main-panel")
+		waitForCondition(t, restarted, 2*time.Second, func() bool {
+			return rPanel.Exists("id:detail-meta-sync-value")
+		}, "restarted detail-meta-sync-value")
+		if got := rPanel.Find("id:detail-meta-sync-value").Text; got != "Just now" {
+			t.Fatalf("after restart uploaded video sync meta = %q, want %q", got, "Just now")
+		}
+	})
+}
