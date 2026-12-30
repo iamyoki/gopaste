@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-30
+
+### Changed
+- **Hash-first remote media reuse** (`#36`): GitHub **Sync Snapshot** pushes now index remote `media/<hash>.*` blobs (strictly matching `.enc` suffix) before reading local files, performing zero `ReadMedia` disk reads and zero `POST /git/blobs` uploads for unchanged remote `Image` **Clips** while preserving `MediaSize` via lightweight metadata stat or cached snapshot fallback (including when the local image file is missing).
+- **No-op push skipping** (`#36`): compares the canonical **Sync Snapshot** state (`Clips`, normalized deletion tombstones, and active `media/*` paths, ignoring top-level `UpdatedAt` and compaction counters) to skip blob uploads, tree/commit creation, and ref updates when nothing changed.
+- **Streamlined tree-based pulls & push-through cache** (`#36`): pulls resolve `snapshot.enc` vs `snapshot.json` and missing image blobs directly from the remote `HEAD` tree by blob SHA (eliminating `GET /repos` checks and plaintext `snapshot.enc` 404 probes). Successful pushes immediately update the local pull cache (guarded by a concurrency generation counter, healing missing local images with empty `MediaPath`, and clearing stale cache on empty repo/branch).
+- **Incremental Git commits & periodic orphan compaction** (`#37`, `#35`): ordinary pushes build on `base_tree` with `parents: [headCommitSHA]`, send only new/updated blobs plus explicit `"sha": null` deletions for removed `media/*` blobs (leaving `uploads/*` untouched), and update the branch ref with `force: false`. Orphan compaction (`no base_tree`, `parents: []`, `force: true`, counters reset to `0`) runs only on initial branch creation, forced rewrites (encryption transitions / forgotten-passphrase resets), opposite snapshot format presence, or configurable `CompactCommitThreshold` (default `50`) and `CompactDeletedMediaThreshold` (default `20`).
+- Added ADR-0009, renamed ADR-0002 to `docs/adr/0002-github-pat-and-snapshot-sync.md`, and updated `README.md` and `PRODUCT.md`.
+
+### Fixed
+- Handled non-fast-forward ref update rejections safely by invalidating the local pull cache and returning an error without force-overwriting another device's concurrent commit (`#37`).
+- Protected `uploads/*` on truncated remote trees by refusing destructive orphan compaction (keeping periodic pushes incremental on `base_tree` and failing explicit forced rewrites/format switches).
+- Preserved compaction counters on direct `PushSnapshot` calls after `UploadMedia` (when pull cache misses remote `HEAD`) by fetching remote snapshot metadata instead of resetting counters to `0`.
+- Fixed in-flight push/pull cache writes racing with concurrent `SetEncryptionEnabled`, `SetRepoFullName`, or `ResetSession` invalidations, and ensured push-through cache does not mask missing local `Image` **Clips** on subsequent pulls.
+
 ## [0.8.1] - 2026-12-30
 
 ### Fixed
@@ -246,7 +261,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/iamyoki/gopaste/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/iamyoki/gopaste/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/iamyoki/gopaste/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/iamyoki/gopaste/compare/v0.6.0...v0.7.0
