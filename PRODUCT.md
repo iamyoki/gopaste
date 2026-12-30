@@ -37,7 +37,7 @@ GoPaste is a minimalist, local-first desktop clipboard manager for macOS and Win
 - **Core surfaces**:
   - **Main Panel**: sidebar/detail layout with OS-extracted source app icons, fuzzy search, kind filters, scroll-edge fade, IME-friendly focus handling, 8-direction resize with session-scoped geometry (resets on restart), and one-click `Restore window`.
   - **Preview Panel**: image zoom, full-height video playback with failure fallback, file drag-out, save copy, audio playback, system Quick Look, collapsible **OCR Text**, and opt-in cross-line **Live Text** selection.
-  - **Sync Snapshot** (optional): GitHub **Sync Repository** snapshot sync with per-Clip upload timestamps for manual-upload kinds (`Video`/`Audio`/`File`), a `10 MiB` manual source-file upload limit, and optional passphrase encryption.
+  - **Sync Snapshot** (optional): GitHub **Sync Repository** snapshot sync using incremental commits with periodic orphan compaction, per-Clip upload timestamps for manual-upload kinds (`Video`/`Audio`/`File`), a `10 MiB` manual source-file upload limit, and optional passphrase encryption.
 - **Technical constraints**:
   - Stack: `Go 1.27.5` + `NSGo` (`cmd/gopaste/nsgo.yaml` is the version source of truth, `single_instance: strict`; `-target web` is unsupported because `bbolt` excludes `js/wasm`).
   - macOS **Apply** requires Accessibility permission (`Privacy & Security → Accessibility`); when missing, GoPaste falls back to copy-only and guides the user via a System Notification, a red dot on More, and Settings → System → Accessibility.
