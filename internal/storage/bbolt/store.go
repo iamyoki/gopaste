@@ -348,19 +348,31 @@ func (s *Store) removeAndGC(
 	deletedAt time.Time,
 	collect func(clips *bolt.Bucket) ([]keyPair, error),
 ) (int, error) {
+	return s.removeAndGCWithPolicy(ctx, deletedAt, clip.RetentionPolicy{}, collect)
+}
+
+func (s *Store) removeAndGCWithPolicy(
+	ctx context.Context,
+	deletedAt time.Time,
+	policy clip.RetentionPolicy,
+	collect func(clips *bolt.Bucket) ([]keyPair, error),
+) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	db, err := s.database()
-	if err != nil {
-		return 0, err
+	// Always acquire s.mu before s.mediaMu to prevent deadlock with compaction.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db == nil {
+		return 0, errStoreClosed
 	}
 	s.mediaMu.Lock()
 	defer s.mediaMu.Unlock()
 
 	var removed int
+	var liveDataBytes int64
 	var referenced map[string]struct{}
-	err = db.Update(func(tx *bolt.Tx) error {
+	err := s.db.Update(func(tx *bolt.Tx) error {
 		clips := tx.Bucket(bucketClips)
 		hashes := tx.Bucket(bucketHashes)
 		tb, err := tx.CreateBucketIfNotExists(bucketTombstones)
@@ -384,7 +396,7 @@ func (s *Store) removeAndGC(
 		}
 		removed = len(toDelete)
 		if removed > 0 {
-			referenced, err = collectReferencedMedia(clips)
+			referenced, liveDataBytes, err = collectReferencedMediaAndBytes(clips)
 			if err != nil {
 				return err
 			}
@@ -398,8 +410,182 @@ func (s *Store) removeAndGC(
 		if err := s.gcOrphanMedia(referenced); err != nil {
 			return removed, err
 		}
+		if err := s.compactIfNeededLocked(policy, liveDataBytes); err != nil {
+			return removed, err
+		}
 	}
 	return removed, nil
+}
+
+func (s *Store) mediaBytesLocked() int64 {
+	dir := s.mediaDir()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	var total int64
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && info.Mode().IsRegular() {
+			total += info.Size()
+		}
+	}
+	return total
+}
+
+func (s *Store) dbFileSizeLocked() int64 {
+	info, err := os.Stat(filepath.Join(s.dataDir, dbFileName))
+	if err != nil {
+		return 0
+	}
+	return info.Size()
+}
+
+// compactIfNeededLocked compacts gopaste.db when deletions left substantial
+// reclaimable slack (Windows-safe swap under s.mu + s.mediaMu).
+func (s *Store) compactIfNeededLocked(policy clip.RetentionPolicy, liveDataBytes int64) error {
+	if s.db == nil {
+		return nil
+	}
+	dbFileSize := s.dbFileSizeLocked()
+	if dbFileSize <= 0 {
+		return nil
+	}
+	reclaimable := dbFileSize - liveDataBytes
+	shouldCompact := dbFileSize > 2*liveDataBytes && reclaimable >= 1<<20
+	if !shouldCompact && policy.MaxBytes > 0 {
+		mediaBytes := s.mediaBytesLocked()
+		if dbFileSize+mediaBytes > policy.MaxBytes && reclaimable >= 64<<10 {
+			shouldCompact = true
+		}
+	}
+	if !shouldCompact {
+		return nil
+	}
+
+	dbPath := filepath.Join(s.dataDir, dbFileName)
+	compactPath := dbPath + ".compact"
+	bakPath := dbPath + ".bak"
+	_ = os.Remove(compactPath)
+
+	dst, err := bolt.Open(compactPath, 0o600, &bolt.Options{Timeout: 2 * time.Second})
+	if err != nil {
+		return fmt.Errorf("bbolt: open compact db: %w", err)
+	}
+	if err := bolt.Compact(dst, s.db, 0); err != nil {
+		_ = dst.Close()
+		_ = os.Remove(compactPath)
+		return fmt.Errorf("bbolt: compact db: %w", err)
+	}
+	if err := dst.Close(); err != nil {
+		_ = os.Remove(compactPath)
+		return fmt.Errorf("bbolt: close compact db: %w", err)
+	}
+
+	if info, err := os.Stat(compactPath); err == nil && info.Size() >= dbFileSize {
+		_ = os.Remove(compactPath)
+		return nil
+	}
+
+	if err := s.db.Close(); err != nil {
+		_ = os.Remove(compactPath)
+		return fmt.Errorf("bbolt: close db before compact swap: %w", err)
+	}
+	s.db = nil
+
+	_ = os.Remove(bakPath)
+	if err := os.Rename(dbPath, bakPath); err != nil {
+		_ = os.Remove(compactPath)
+		if reopened, reopenErr := bolt.Open(dbPath, 0o600, &bolt.Options{Timeout: 2 * time.Second}); reopenErr == nil {
+			s.db = reopened
+		}
+		return fmt.Errorf("bbolt: backup db for compact swap: %w", err)
+	}
+	if err := os.Rename(compactPath, dbPath); err != nil {
+		_ = os.Rename(bakPath, dbPath)
+		_ = os.Remove(compactPath)
+		if reopened, reopenErr := bolt.Open(dbPath, 0o600, &bolt.Options{Timeout: 2 * time.Second}); reopenErr == nil {
+			s.db = reopened
+		}
+		return fmt.Errorf("bbolt: replace db with compacted file: %w", err)
+	}
+
+	reopened, err := bolt.Open(dbPath, 0o600, &bolt.Options{Timeout: 2 * time.Second})
+	if err != nil {
+		_ = os.Rename(bakPath, dbPath)
+		if fallback, fbErr := bolt.Open(dbPath, 0o600, &bolt.Options{Timeout: 2 * time.Second}); fbErr == nil {
+			s.db = fallback
+		}
+		return fmt.Errorf("bbolt: reopen compacted db: %w", err)
+	}
+	s.db = reopened
+	_ = os.Remove(bakPath)
+	return nil
+}
+
+// StorageUsage reports the on-disk size of gopaste.db and media/ plus clip counts.
+func (s *Store) StorageUsage(ctx context.Context) (clip.StorageStats, error) {
+	if err := ctx.Err(); err != nil {
+		return clip.StorageStats{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db == nil {
+		return clip.StorageStats{}, errStoreClosed
+	}
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
+
+	var stats clip.StorageStats
+	err := s.db.View(func(tx *bolt.Tx) error {
+		clips := tx.Bucket(bucketClips)
+		if clips == nil {
+			return nil
+		}
+		return clips.ForEach(func(_, v []byte) error {
+			var rec clipRecord
+			if err := json.Unmarshal(v, &rec); err != nil {
+				return fmt.Errorf("bbolt: unmarshal clip: %w", err)
+			}
+			if rec.Pinned {
+				stats.PinnedCount++
+			} else {
+				stats.UnpinnedCount++
+			}
+			return nil
+		})
+	})
+	if err != nil {
+		return clip.StorageStats{}, err
+	}
+	stats.DBBytes = s.dbFileSizeLocked()
+	stats.MediaBytes = s.mediaBytesLocked()
+	stats.TotalBytes = stats.DBBytes + stats.MediaBytes
+	return stats, nil
+}
+
+// DeleteByRange removes Clips matching r relative to now, records tombstones
+// at now.UTC(), GCs orphan media, and compacts gopaste.db when needed.
+func (s *Store) DeleteByRange(ctx context.Context, r clip.DeleteRange, now time.Time) (int, error) {
+	if !clip.IsValidDeleteRange(r) {
+		return 0, fmt.Errorf("bbolt: invalid delete range %d", r)
+	}
+	return s.removeAndGCWithPolicy(ctx, now.UTC(), clip.RetentionPolicy{}, func(clips *bolt.Bucket) ([]keyPair, error) {
+		var toDelete []keyPair
+		err := clips.ForEach(func(k, v []byte) error {
+			var rec clipRecord
+			if err := json.Unmarshal(v, &rec); err != nil {
+				return fmt.Errorf("bbolt: unmarshal clip: %w", err)
+			}
+			if clip.MatchesDeleteRange(r, rec.Pinned, rec.UpdatedAt, now) {
+				toDelete = append(toDelete, newKeyPair(k, rec.Hash))
+			}
+			return nil
+		})
+		return toDelete, err
+	})
 }
 
 func (s *Store) Delete(ctx context.Context, id string) error {
@@ -445,13 +631,6 @@ func deleteKeyPair(clips, hashes *bolt.Bucket, kp keyPair) error {
 	return clips.Delete(kp.id)
 }
 
-func clipUpdatedDesc(atA time.Time, idA string, atB time.Time, idB string) bool {
-	if !atA.Equal(atB) {
-		return atA.After(atB)
-	}
-	return idA < idB
-}
-
 func (s *Store) ClearUnpinned(ctx context.Context) (int, error) {
 	return s.ClearUnpinnedAt(ctx, time.Now().UTC())
 }
@@ -482,48 +661,80 @@ func (s *Store) ClearAll(ctx context.Context) (int, error) {
 
 // ClearAllAt removes every Clip (including Pinned Clips) and records deletion tombstones at deletedAt.
 func (s *Store) ClearAllAt(ctx context.Context, deletedAt time.Time) (int, error) {
-	return s.removeAndGC(ctx, deletedAt, func(clips *bolt.Bucket) ([]keyPair, error) {
-		var toDelete []keyPair
-		err := clips.ForEach(func(k, v []byte) error {
-			var rec clipRecord
-			if err := json.Unmarshal(v, &rec); err != nil {
-				return fmt.Errorf("bbolt: unmarshal clip: %w", err)
-			}
-			toDelete = append(toDelete, newKeyPair(k, rec.Hash))
-			return nil
-		})
-		return toDelete, err
-	})
+	return s.DeleteByRange(ctx, clip.DeleteRangeAll, deletedAt)
 }
 
 func (s *Store) Prune(ctx context.Context, policy clip.RetentionPolicy, now time.Time) (int, error) {
-	return s.removeAndGC(ctx, now.UTC(), func(clips *bolt.Bucket) ([]keyPair, error) {
-		var unpinned []clipRecord
-		var toDelete []keyPair
-		err := clips.ForEach(func(k, v []byte) error {
+	if policy.MaxBytes <= 0 {
+		return 0, nil
+	}
+	return s.removeAndGCWithPolicy(ctx, now.UTC(), policy, func(clips *bolt.Bucket) ([]keyPair, error) {
+		type candidate struct {
+			rec       clipRecord
+			jsonLen   int64
+			mediaNorm string
+		}
+		var unpinned []candidate
+		var estimated int64
+		mediaRefCount := make(map[string]int)
+		mediaSize := make(map[string]int64)
+
+		err := clips.ForEach(func(_, v []byte) error {
 			var rec clipRecord
 			if err := json.Unmarshal(v, &rec); err != nil {
 				return fmt.Errorf("bbolt: unmarshal clip: %w", err)
 			}
-			if rec.Pinned {
-				return nil
+			jlen := int64(len(v))
+			estimated += jlen
+			var norm string
+			if rec.MediaPath != "" {
+				norm = normMediaPath(rec.MediaPath)
+				if _, seen := mediaSize[norm]; !seen {
+					if info, statErr := os.Stat(rec.MediaPath); statErr == nil && info.Mode().IsRegular() {
+						mediaSize[norm] = info.Size()
+					} else {
+						mediaSize[norm] = 0
+					}
+					estimated += mediaSize[norm]
+				}
+				mediaRefCount[norm]++
 			}
-			if policy.MaxAge > 0 && now.Sub(rec.UpdatedAt) > policy.MaxAge {
-				toDelete = append(toDelete, newKeyPair(k, rec.Hash))
-				return nil
+			if !rec.Pinned {
+				unpinned = append(unpinned, candidate{
+					rec:       rec,
+					jsonLen:   jlen,
+					mediaNorm: norm,
+				})
 			}
-			unpinned = append(unpinned, rec)
 			return nil
 		})
 		if err != nil {
 			return nil, err
 		}
-		if policy.MaxItems > 0 && len(unpinned) > policy.MaxItems {
-			sort.Slice(unpinned, func(i, j int) bool {
-				return clipUpdatedDesc(unpinned[i].UpdatedAt, unpinned[i].ID, unpinned[j].UpdatedAt, unpinned[j].ID)
-			})
-			for _, rec := range unpinned[policy.MaxItems:] {
-				toDelete = append(toDelete, newKeyPair([]byte(rec.ID), rec.Hash))
+		if estimated <= policy.MaxBytes || len(unpinned) == 0 {
+			return nil, nil
+		}
+
+		// Evict oldest unpinned first (UpdatedAt ascending, tie-break ID descending).
+		sort.Slice(unpinned, func(i, j int) bool {
+			if !unpinned[i].rec.UpdatedAt.Equal(unpinned[j].rec.UpdatedAt) {
+				return unpinned[i].rec.UpdatedAt.Before(unpinned[j].rec.UpdatedAt)
+			}
+			return unpinned[i].rec.ID > unpinned[j].rec.ID
+		})
+
+		var toDelete []keyPair
+		for _, item := range unpinned {
+			if estimated <= policy.MaxBytes {
+				break
+			}
+			toDelete = append(toDelete, newKeyPair([]byte(item.rec.ID), item.rec.Hash))
+			estimated -= item.jsonLen
+			if item.mediaNorm != "" {
+				mediaRefCount[item.mediaNorm]--
+				if mediaRefCount[item.mediaNorm] == 0 {
+					estimated -= mediaSize[item.mediaNorm]
+				}
 			}
 		}
 		return toDelete, nil

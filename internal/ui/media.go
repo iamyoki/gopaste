@@ -625,6 +625,13 @@ func (a *App) mediaActionsNode(cx *core.Scope, c clip.Clip) core.Node {
 	}
 }
 
+func formatStorageBytes(bytes int64) string {
+	if bytes <= 0 {
+		return "0 B"
+	}
+	return formatFileSize(bytes)
+}
+
 func formatFileSize(bytes int64) string {
 	if bytes <= 0 {
 		return ""

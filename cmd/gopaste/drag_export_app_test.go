@@ -50,6 +50,7 @@ func appWithSeededDragExport(t *testing.T, dataDir, exportDir string, seeds []cl
 			Now:       cx.WallTime,
 		})
 		ui.NewApp(svc,
+			ui.WithDataDir(dataDir),
 			ui.WithClipboard(cb),
 			ui.WithSettingsStore(s),
 			ui.WithDragExportDir(exportDir),
@@ -99,7 +100,8 @@ func TestDragExportDeletePruneAndClearAllLifecycle(t *testing.T) {
 	dataDir := t.TempDir()
 	exportDir := filepath.Join(t.TempDir(), "gopaste-drag-export")
 
-	base := time.Now().UTC().Add(-2 * time.Hour)
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	base := now.Add(-2 * time.Hour)
 	seeds := make([]clip.Clip, 0, 52)
 	for i := range 52 {
 		text := fmt.Sprintf("clip-entry-%02d", i)
@@ -114,7 +116,11 @@ func TestDragExportDeletePruneAndClearAllLifecycle(t *testing.T) {
 		})
 	}
 
-	app := nsgotest.StartApp(t, appWithSeededDragExport(t, dataDir, exportDir, seeds), desktopEnv(core.OSWindows))
+	// Make id-00 older than 30 days so graded delete removes it and its export file.
+	seeds[0].CreatedAt = now.Add(-35 * 24 * time.Hour)
+	seeds[0].UpdatedAt = now.Add(-35 * 24 * time.Hour)
+
+	app := nsgotest.StartApp(t, appWithSeededDragExport(t, dataDir, exportDir, seeds), desktopEnv(core.OSWindows), nsgotest.WallTime(now))
 	app.HotKey("alt+v")
 	panel := app.Surface("id:main-panel")
 
@@ -135,7 +141,7 @@ func TestDragExportDeletePruneAndClearAllLifecycle(t *testing.T) {
 	}
 
 	// Scroll / search to materialize export file for the oldest clip (id-00),
-	// then reset search so retention pruning runs with 51 live clips -> drops id-00.
+	// then reset search and delete older than 30 days -> drops id-00 and its export file.
 	panel.Type("id:search-input", "clip-entry-00")
 	app.Settle()
 	oldestPath := panel.DragFilesOut("id:clip-row-0", core.DragCopied)
@@ -148,16 +154,16 @@ func TestDragExportDeletePruneAndClearAllLifecycle(t *testing.T) {
 	panel.Press("id:search-clear")
 	app.Settle()
 
-	// Set Max items = 50 -> prunes id-00 and removes its export file.
 	win := openSettingsFromTray(t, app)
-	win.Press("id:settings-max-items")
-	win.Press("id:max-items-50")
+	win.Press("id:settings-delete-menu-btn")
+	win.Press("id:delete-range-30d")
+	win.Press("id:delete-confirm-btn")
 	app.Settle()
 	if _, err := os.Stat(oldestPath[0]); !os.IsNotExist(err) {
 		t.Fatalf("expected pruned clip export %q removed, err=%v", oldestPath[0], err)
 	}
 
-	// Materialize a file and confirm Clear All History wipes exportDir contents.
+	// Materialize a file and confirm Delete -> All wipes exportDir contents.
 	app.HotKey("alt+v")
 	panel = app.Surface("id:main-panel")
 	livePath := panel.DragFilesOut("id:clip-row-0", core.DragCopied)
@@ -169,9 +175,10 @@ func TestDragExportDeletePruneAndClearAllLifecycle(t *testing.T) {
 		t.Fatalf("write extra: %v", err)
 	}
 
-	win.Press("id:settings-clear-history-btn")
+	win.Press("id:settings-delete-menu-btn")
+	win.Press("id:delete-range-all")
 	app.Settle()
-	win.Press("id:clear-confirm-btn")
+	win.Press("id:delete-confirm-btn")
 	app.Settle()
 
 	entries, err := os.ReadDir(exportDir)

@@ -84,28 +84,57 @@ func (f *fakeStore) ClearUnpinned(_ context.Context) (int, error) {
 	return removed, nil
 }
 
-func (f *fakeStore) Prune(_ context.Context, policy RetentionPolicy, now time.Time) (int, error) {
-	var unpinned []Clip
+func (f *fakeStore) DeleteByRange(_ context.Context, r DeleteRange, now time.Time) (int, error) {
 	var removed int
 	for id, c := range f.items {
-		if c.Pinned {
-			continue
-		}
-		if policy.MaxAge > 0 && now.Sub(c.UpdatedAt) > policy.MaxAge {
+		if MatchesDeleteRange(r, c.Pinned, c.UpdatedAt, now) {
 			delete(f.items, id)
 			removed++
-			continue
 		}
-		unpinned = append(unpinned, c)
 	}
-	if policy.MaxItems > 0 && len(unpinned) > policy.MaxItems {
-		sort.Slice(unpinned, func(i, j int) bool {
-			return unpinned[i].UpdatedAt.After(unpinned[j].UpdatedAt)
-		})
-		for _, c := range unpinned[policy.MaxItems:] {
-			delete(f.items, c.ID)
-			removed++
+	return removed, nil
+}
+
+func (f *fakeStore) StorageUsage(_ context.Context) (StorageStats, error) {
+	var stats StorageStats
+	for _, c := range f.items {
+		stats.DBBytes += int64(len(c.Text))
+		if c.Pinned {
+			stats.PinnedCount++
+		} else {
+			stats.UnpinnedCount++
 		}
+	}
+	stats.TotalBytes = stats.DBBytes + stats.MediaBytes
+	return stats, nil
+}
+
+func (f *fakeStore) Prune(_ context.Context, policy RetentionPolicy, _ time.Time) (int, error) {
+	if policy.MaxBytes <= 0 {
+		return 0, nil
+	}
+	var total int64
+	var unpinned []Clip
+	for _, c := range f.items {
+		total += int64(len(c.Text))
+		if !c.Pinned {
+			unpinned = append(unpinned, c)
+		}
+	}
+	sort.Slice(unpinned, func(i, j int) bool {
+		if !unpinned[i].UpdatedAt.Equal(unpinned[j].UpdatedAt) {
+			return unpinned[i].UpdatedAt.Before(unpinned[j].UpdatedAt)
+		}
+		return unpinned[i].ID > unpinned[j].ID
+	})
+	var removed int
+	for _, c := range unpinned {
+		if total <= policy.MaxBytes {
+			break
+		}
+		delete(f.items, c.ID)
+		total -= int64(len(c.Text))
+		removed++
 	}
 	return removed, nil
 }
@@ -237,20 +266,21 @@ func TestClearAndRetentionPreservePinned(t *testing.T) {
 	now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
 	store := newFakeStore()
 	svc := NewService(ServiceOptions{
-		Store:  store,
-		Policy: RetentionPolicy{MaxItems: 2, MaxAge: 24 * time.Hour},
-		Now:    func() time.Time { return now },
+		Store:     store,
+		Policy:    RetentionPolicy{MaxBytes: 16},
+		PolicySet: true,
+		Now:       func() time.Time { return now },
 	})
 
-	pinned, _, _ := svc.Capture(context.Background(), CaptureInput{Text: "keep me"})
+	pinned, _, _ := svc.Capture(context.Background(), CaptureInput{Text: "keepme!!"})
 	_, _ = svc.TogglePin(context.Background(), pinned.ID)
 
 	now = now.Add(time.Minute)
-	_, _, _ = svc.Capture(context.Background(), CaptureInput{Text: "one"})
+	_, _, _ = svc.Capture(context.Background(), CaptureInput{Text: "one1"})
 	now = now.Add(time.Minute)
-	_, _, _ = svc.Capture(context.Background(), CaptureInput{Text: "two"})
+	_, _, _ = svc.Capture(context.Background(), CaptureInput{Text: "two2"})
 	now = now.Add(time.Minute)
-	_, _, _ = svc.Capture(context.Background(), CaptureInput{Text: "three"})
+	_, _, _ = svc.Capture(context.Background(), CaptureInput{Text: "thr3"})
 
 	items, _ := svc.List(context.Background(), Filter{})
 	if len(items) != 3 {

@@ -43,13 +43,8 @@ type Service struct {
 // NewService constructs a Service with sensible defaults for Policy and Now.
 func NewService(opts ServiceOptions) *Service {
 	policy := opts.Policy
-	if !opts.PolicySet {
-		if policy.MaxItems <= 0 {
-			policy.MaxItems = DefaultRetentionPolicy().MaxItems
-		}
-		if policy.MaxAge <= 0 {
-			policy.MaxAge = DefaultRetentionPolicy().MaxAge
-		}
+	if !opts.PolicySet && policy.MaxBytes <= 0 {
+		policy.MaxBytes = DefaultRetentionPolicy().MaxBytes
 	}
 	nowFn := opts.Now
 	if nowFn == nil {
@@ -259,18 +254,62 @@ func (s *Service) currentPolicy() RetentionPolicy {
 }
 
 // UpdatePolicy replaces the active rolling retention policy and immediately
-// prunes excess non-pinned Clips. Zero MaxItems or MaxAge means unlimited.
+// prunes excess non-pinned Clips. Zero MaxBytes means unlimited.
 func (s *Service) UpdatePolicy(ctx context.Context, policy RetentionPolicy) (int, error) {
 	if s.store == nil {
 		return 0, errors.New("clip: store is nil")
 	}
-	if policy.MaxItems < 0 || policy.MaxAge < 0 {
+	if policy.MaxBytes < 0 {
 		return 0, ErrInvalidRetention
 	}
 	s.mu.Lock()
 	s.policy = policy
 	s.mu.Unlock()
 	return s.store.Prune(ctx, policy, s.now())
+}
+
+// DeleteByRange removes Clips matching r relative to s.now(), recording
+// deletion tombstones when supported by the Store. Pinned Clips are preserved
+// for all time-range options and removed only on DeleteRangeAll.
+func (s *Service) DeleteByRange(ctx context.Context, r DeleteRange) (int, error) {
+	if s.store == nil {
+		return 0, errors.New("clip: store is nil")
+	}
+	if !IsValidDeleteRange(r) {
+		return 0, fmt.Errorf("clip: invalid delete range %d", r)
+	}
+	return s.store.DeleteByRange(ctx, r, s.now().UTC())
+}
+
+// CountByRange returns the number of Clips matching r relative to s.now(),
+// using the exact same predicate as DeleteByRange.
+func (s *Service) CountByRange(ctx context.Context, r DeleteRange) (int, error) {
+	if s.store == nil {
+		return 0, errors.New("clip: store is nil")
+	}
+	if !IsValidDeleteRange(r) {
+		return 0, fmt.Errorf("clip: invalid delete range %d", r)
+	}
+	items, err := s.store.List(ctx, Filter{})
+	if err != nil {
+		return 0, err
+	}
+	now := s.now().UTC()
+	count := 0
+	for _, c := range items {
+		if MatchesDeleteRange(r, c.Pinned, c.UpdatedAt, now) {
+			count++
+		}
+	}
+	return count, nil
+}
+
+// StorageUsage returns local storage size and clip counts from the Store.
+func (s *Service) StorageUsage(ctx context.Context) (StorageStats, error) {
+	if s.store == nil {
+		return StorageStats{}, errors.New("clip: store is nil")
+	}
+	return s.store.StorageUsage(ctx)
 }
 
 // List returns Clips matching filter.

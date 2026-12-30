@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -338,6 +339,7 @@ func makeSyncTestApp(dataDir string, gh *testGitHubServer, outApp **ui.App, extr
 			Now:       cx.WallTime,
 		})
 		opts := []ui.AppOption{
+			ui.WithDataDir(dataDir),
 			ui.WithClipboard(cb),
 			ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")),
 			ui.WithSettingsStore(store),
@@ -1132,26 +1134,43 @@ func TestSyncRetentionShrinkTriggersSyncAndEncryptionPersistsInBbolt(t *testing.
 	dataDir := t.TempDir()
 
 	t.Run("retention shrink pushes compacted snapshot and enables encryption", func(t *testing.T) {
+		now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+		st, err := bbolt.Open(dataDir)
+		if err != nil {
+			t.Fatalf("bbolt.Open: %v", err)
+		}
+		oldAt := now.Add(-35 * 24 * time.Hour)
+		if err := st.Save(context.Background(), clip.Clip{
+			ID:        "old-1ns-id",
+			Kind:      clip.KindText,
+			Hash:      clip.ComputeHash(clip.KindText, []byte("old-1ns")),
+			Text:      "old-1ns",
+			CreatedAt: oldAt,
+			UpdatedAt: oldAt,
+		}); err != nil {
+			_ = st.Close()
+			t.Fatalf("seed old-1ns: %v", err)
+		}
+		_ = st.Close()
+
 		app := nsgotest.StartApp(
 			t,
 			makeSyncTestApp(dataDir, gh, nil),
 			desktopEnv(core.OSWindows),
+			nsgotest.WallTime(now),
 			nsgotest.Secrets(map[string]string{github.SecretTokenKey: "gho_preseeded"}),
 		)
 		waitForCondition(t, app, 2*time.Second, func() bool {
 			return openSettingsFromTray(t, app).Exists("id:settings-sync-disconnect")
 		}, "connected")
 
-		for i := 1; i <= 52; i++ {
-			simulateCopy(app, "old-"+time.Duration(i).String())
-			app.Advance(time.Millisecond)
-		}
 		simulateCopy(app, "keep-latest")
 
 		win := openSettingsFromTray(t, app)
-		// Shrink retention to MaxItems=50 -> must trigger background sync excluding oldest items.
-		win.Press("id:settings-max-items")
-		win.Press("id:max-items-50")
+		// Delete older than 30 days -> must trigger background sync excluding old-1ns.
+		win.Press("id:settings-delete-menu-btn")
+		win.Press("id:delete-range-30d")
+		win.Press("id:delete-confirm-btn")
 
 		waitForCondition(t, app, 8*time.Second, func() bool {
 			// Advance the test clock so scheduleSync's debounce and any in-flight retry fire.

@@ -58,6 +58,9 @@ func (a *App) refresh(selectFirst bool) {
 	a.ensureValidKind(all)
 	a.ocr.pruneTo(all)
 	a.media.pruneDragExports(all)
+	if a.settings != nil && a.settings.window != nil && !a.settings.window.Closed() && a.root != nil {
+		a.refreshStorageInfo(a.root)
+	}
 
 	kindVal := a.kind.GetUntracked()
 	queryVal := a.query.GetUntracked()
@@ -137,17 +140,6 @@ func (a *App) deleteClip(id string) {
 		return
 	}
 	a.media.removeDragExportsForClip(id)
-	a.refresh(false)
-	a.scheduleSync()
-}
-
-func (a *App) clearAllClips() {
-	if a.svc == nil {
-		return
-	}
-	if _, err := a.svc.ClearAll(context.Background()); err == nil {
-		a.media.clearDragExports()
-	}
 	a.refresh(false)
 	a.scheduleSync()
 }

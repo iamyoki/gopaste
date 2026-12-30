@@ -160,8 +160,9 @@ func TestImageCaptureDedupThumbnailWriteBackAndGC(t *testing.T) {
 	app.ClickTray("index:0", core.MouseButtonRight)
 	app.ChoosePopup("Settings")
 	settingsWin := app.Surface("id:settings-window")
-	settingsWin.Press("id:settings-clear-history-btn")
-	settingsWin.Press("id:clear-confirm-btn")
+	settingsWin.Press("id:settings-delete-menu-btn")
+	settingsWin.Press("id:delete-range-all")
+	settingsWin.Press("id:delete-confirm-btn")
 	app.Advance(100 * time.Millisecond)
 	if remaining := listMediaFiles(t, dataDir); len(remaining) != 0 {
 		t.Fatalf("expected orphan media files GC'd after clear, got %v", remaining)
