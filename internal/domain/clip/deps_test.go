@@ -64,10 +64,11 @@ func TestArchitectureDependencyBoundaries(t *testing.T) {
 	// Outer packages must not import each other (except internal/ui -> internal/locales).
 	repoRoot := filepath.Join("..", "..", "..")
 	outer := map[string]string{
-		"storage/bbolt": "gopaste/internal/storage",
-		"sync/github":   "gopaste/internal/sync",
-		"platform":      "gopaste/internal/platform",
-		"ui":            "gopaste/internal/ui",
+		"storage/bbolt":  "gopaste/internal/storage",
+		"storage/memory": "gopaste/internal/storage",
+		"sync/github":    "gopaste/internal/sync",
+		"platform":       "gopaste/internal/platform",
+		"ui":             "gopaste/internal/ui",
 	}
 	for name, selfPkg := range outer {
 		dir := filepath.Join(repoRoot, "internal", filepath.FromSlash(name))

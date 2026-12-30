@@ -366,6 +366,23 @@ func TestIncognitoModeFullLifecycleAndZeroDiskIsolation(t *testing.T) {
 		t.Fatalf("dragExportDir changed during Incognito Mode:\nbefore=%+v\nafter=%+v", dragSnapBefore, got)
 	}
 
+	// Settings Data controls are disabled during Incognito Mode.
+	app.ClickTray("index:0", core.MouseButtonRight)
+	app.ChoosePopup("Settings")
+	settingsWin := app.Surface("id:settings-window")
+	if !settingsWin.Exists("id:settings-incognito-data-disabled") {
+		t.Fatal("expected settings-incognito-data-disabled notice during Incognito Mode")
+	}
+	if !settingsWin.Find("id:settings-max-storage").Props.Disabled {
+		t.Fatal("expected settings-max-storage disabled during Incognito Mode")
+	}
+	if !settingsWin.Find("id:settings-delete-menu-btn").Props.Disabled {
+		t.Fatal("expected settings-delete-menu-btn disabled during Incognito Mode")
+	}
+	if settingsWin.Exists("id:settings-delete-confirm-dialog") {
+		t.Fatal("expected delete confirmation dialog not to open during Incognito Mode")
+	}
+
 	// Non-empty exit: clicking incognito-active-btn opens confirmation dialog with honest boundary copy.
 	panel.Press("id:incognito-active-btn")
 	app.Advance(30 * time.Millisecond)
@@ -402,6 +419,16 @@ func TestIncognitoModeFullLifecycleAndZeroDiskIsolation(t *testing.T) {
 	}
 	if !strings.Contains(panel.Find("id:clip-row-0").Props.Label, "persistent note") {
 		t.Fatalf("expected persistent note restored after exit, got %q", panel.Find("id:clip-row-0").Props.Label)
+	}
+	// Settings Data controls are re-enabled after exiting Incognito Mode.
+	if settingsWin.Exists("id:settings-incognito-data-disabled") {
+		t.Fatal("expected settings-incognito-data-disabled hidden after exiting Incognito Mode")
+	}
+	if settingsWin.Find("id:settings-max-storage").Props.Disabled {
+		t.Fatal("expected settings-max-storage re-enabled after exiting Incognito Mode")
+	}
+	if settingsWin.Find("id:settings-delete-menu-btn").Props.Disabled {
+		t.Fatal("expected settings-delete-menu-btn re-enabled after exiting Incognito Mode")
 	}
 
 	// Tray menu Sync item is re-enabled after exit.

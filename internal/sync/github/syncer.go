@@ -147,20 +147,21 @@ type Snapshot struct {
 
 // SnapshotClip is the portable, machine-independent representation of a Clip.
 type SnapshotClip struct {
-	ID        string          `json:"id"`
-	Kind      clip.Kind       `json:"kind"`
-	Hash      string          `json:"hash"`
-	Text      string          `json:"text,omitempty"`
-	URL       string          `json:"url,omitempty"`
-	FileName  string          `json:"file_name,omitempty"`
-	FileSize  int64           `json:"file_size,omitempty"`
-	OCRText   string          `json:"ocr_text,omitempty"`
-	OCRBlocks []clip.OCRBlock `json:"ocr_blocks,omitempty"`
-	Pinned    bool            `json:"pinned,omitempty"`
-	MediaFile string          `json:"media_file,omitempty"`
-	MediaSize int64           `json:"media_size,omitempty"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
+	ID         string          `json:"id"`
+	Kind       clip.Kind       `json:"kind"`
+	Hash       string          `json:"hash"`
+	Text       string          `json:"text,omitempty"`
+	URL        string          `json:"url,omitempty"`
+	FileName   string          `json:"file_name,omitempty"`
+	FileSize   int64           `json:"file_size,omitempty"`
+	OCRText    string          `json:"ocr_text,omitempty"`
+	OCRBlocks  []clip.OCRBlock `json:"ocr_blocks,omitempty"`
+	Pinned     bool            `json:"pinned,omitempty"`
+	MediaFile  string          `json:"media_file,omitempty"`
+	MediaSize  int64           `json:"media_size,omitempty"`
+	CreatedAt  time.Time       `json:"created_at"`
+	UpdatedAt  time.Time       `json:"updated_at"`
+	UploadedAt time.Time       `json:"uploaded_at,omitempty"`
 }
 
 // Syncer implements clip.Syncer backed by a configured GitHub repository.
@@ -913,15 +914,16 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 		switch c.Kind {
 		case clip.KindText, clip.KindLink, clip.KindColor:
 			snapClips = append(snapClips, SnapshotClip{
-				ID:        c.ID,
-				Kind:      c.Kind,
-				Hash:      c.Hash,
-				Text:      c.Text,
-				URL:       c.URL,
-				OCRText:   c.OCRText,
-				Pinned:    c.Pinned,
-				CreatedAt: c.CreatedAt,
-				UpdatedAt: c.UpdatedAt,
+				ID:         c.ID,
+				Kind:       c.Kind,
+				Hash:       c.Hash,
+				Text:       c.Text,
+				URL:        c.URL,
+				OCRText:    c.OCRText,
+				Pinned:     c.Pinned,
+				CreatedAt:  c.CreatedAt,
+				UpdatedAt:  c.UpdatedAt,
+				UploadedAt: c.UploadedAt,
 			})
 		case clip.KindImage:
 			imgBytes, readErr := clip.ReadImageBytes(c, media, osFileAccess{}, s.cfg.MaxAutoImageSize)
@@ -949,16 +951,17 @@ func (s *Syncer) pushSnapshotInternal(ctx context.Context, clips []clip.Clip, de
 				blocks = append([]clip.OCRBlock(nil), c.OCRBlocks...)
 			}
 			snapClips = append(snapClips, SnapshotClip{
-				ID:        c.ID,
-				Kind:      c.Kind,
-				Hash:      c.Hash,
-				OCRText:   c.OCRText,
-				OCRBlocks: blocks,
-				Pinned:    c.Pinned,
-				MediaFile: mediaPath,
-				MediaSize: int64(len(imgBytes)),
-				CreatedAt: c.CreatedAt,
-				UpdatedAt: c.UpdatedAt,
+				ID:         c.ID,
+				Kind:       c.Kind,
+				Hash:       c.Hash,
+				OCRText:    c.OCRText,
+				OCRBlocks:  blocks,
+				Pinned:     c.Pinned,
+				MediaFile:  mediaPath,
+				MediaSize:  int64(len(imgBytes)),
+				CreatedAt:  c.CreatedAt,
+				UpdatedAt:  c.UpdatedAt,
+				UploadedAt: c.UploadedAt,
 			})
 		case clip.KindVideo, clip.KindAudio, clip.KindFile:
 			// Never auto-sync Video, Audio, or File source bytes; they use UploadMedia.
@@ -1249,18 +1252,19 @@ func (s *Syncer) PullSnapshotWithTombstones(ctx context.Context) ([]clip.Clip, m
 			blocks = append([]clip.OCRBlock(nil), sc.OCRBlocks...)
 		}
 		c := clip.Clip{
-			ID:        sc.ID,
-			Kind:      sc.Kind,
-			Hash:      sc.Hash,
-			Text:      sc.Text,
-			URL:       sc.URL,
-			FileName:  sc.FileName,
-			FileSize:  sc.FileSize,
-			OCRText:   sc.OCRText,
-			OCRBlocks: blocks,
-			Pinned:    sc.Pinned,
-			CreatedAt: sc.CreatedAt,
-			UpdatedAt: sc.UpdatedAt,
+			ID:         sc.ID,
+			Kind:       sc.Kind,
+			Hash:       sc.Hash,
+			Text:       sc.Text,
+			URL:        sc.URL,
+			FileName:   sc.FileName,
+			FileSize:   sc.FileSize,
+			OCRText:    sc.OCRText,
+			OCRBlocks:  blocks,
+			Pinned:     sc.Pinned,
+			CreatedAt:  sc.CreatedAt,
+			UpdatedAt:  sc.UpdatedAt,
+			UploadedAt: sc.UploadedAt,
 		}
 		idx := len(out)
 		if sc.Kind == clip.KindImage && sc.MediaFile != "" && media != nil {

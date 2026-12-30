@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -291,5 +292,222 @@ func TestStoreCompactionAfterBulkDelete(t *testing.T) {
 	got, err = reopened.Get(ctx, pinned.ID)
 	if err != nil || got.Text != pinned.Text {
 		t.Fatalf("expected pinned clip after reopen, got %+v err=%v", got, err)
+	}
+}
+
+func TestStorePruneCompactsSlackWhenRemovedZero(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+
+	store, err := Open(dataDir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	chunk := strings.Repeat("S", 32<<10)
+	for i := range 96 {
+		text := fmt.Sprintf("slack-%03d-%s", i, chunk)
+		c := clip.Clip{
+			ID:        fmt.Sprintf("slack-%03d", i),
+			Kind:      clip.KindText,
+			Hash:      clip.ComputeHash(clip.KindText, []byte(text)),
+			Text:      text,
+			CreatedAt: now.Add(time.Duration(i) * time.Second),
+			UpdatedAt: now.Add(time.Duration(i) * time.Second),
+		}
+		if err := store.Save(ctx, c); err != nil {
+			t.Fatalf("Save(%d): %v", i, err)
+		}
+	}
+	pinned := clip.Clip{
+		ID:        "slack-keep",
+		Kind:      clip.KindText,
+		Hash:      clip.ComputeHash(clip.KindText, []byte("keep")),
+		Text:      "keep",
+		Pinned:    true,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := store.Save(ctx, pinned); err != nil {
+		t.Fatalf("Save pinned: %v", err)
+	}
+
+	// Remove rows directly via bbolt so the file keeps reclaimable slack.
+	if err := store.db.Update(func(tx *bolt.Tx) error {
+		clips := tx.Bucket(bucketClips)
+		hashes := tx.Bucket(bucketHashes)
+		for i := range 96 {
+			id := []byte(fmt.Sprintf("slack-%03d", i))
+			if raw := clips.Get(id); raw != nil {
+				_ = clips.Delete(id)
+			}
+			text := fmt.Sprintf("slack-%03d-%s", i, chunk)
+			_ = hashes.Delete([]byte(clip.ComputeHash(clip.KindText, []byte(text))))
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("raw delete: %v", err)
+	}
+
+	before, err := store.StorageUsage(ctx)
+	if err != nil {
+		t.Fatalf("StorageUsage before: %v", err)
+	}
+	if before.DBBytes < 2<<20 {
+		t.Fatalf("expected uncompacted DB >= 2 MiB, got %d", before.DBBytes)
+	}
+
+	removed, err := store.Prune(ctx, clip.RetentionPolicy{MaxBytes: 512 << 10}, now.Add(time.Minute))
+	if err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
+	if removed != 0 {
+		t.Fatalf("removed = %d, want 0", removed)
+	}
+
+	after, err := store.StorageUsage(ctx)
+	if err != nil {
+		t.Fatalf("StorageUsage after: %v", err)
+	}
+	if after.DBBytes >= before.DBBytes/2 {
+		t.Fatalf("expected Prune to compact slack when removed==0: before=%d after=%d", before.DBBytes, after.DBBytes)
+	}
+	if got, err := store.Get(ctx, pinned.ID); err != nil || got.Text != pinned.Text {
+		t.Fatalf("expected pinned clip intact, got %+v err=%v", got, err)
+	}
+}
+
+func TestStoreConcurrentReadWriteWithCompaction(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+
+	store, err := Open(dataDir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	keepText := "concurrent-keep"
+	keepHash := clip.ComputeHash(clip.KindText, []byte(keepText))
+	if err := store.Save(ctx, clip.Clip{
+		ID:        "keep",
+		Kind:      clip.KindText,
+		Hash:      keepHash,
+		Text:      keepText,
+		Pinned:    true,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("Save keep: %v", err)
+	}
+	if err := store.SaveSettings(ctx, clip.DefaultSettings("alt+v")); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+
+	done := make(chan struct{})
+	errCh := make(chan error, 16)
+	var wg sync.WaitGroup
+
+	// Concurrent readers + settings writer while compaction swaps s.db.
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				if _, err := store.Get(ctx, "keep"); err != nil {
+					errCh <- fmt.Errorf("Get: %w", err)
+					return
+				}
+				if _, ok, err := store.FindByHash(ctx, keepHash); err != nil || !ok {
+					errCh <- fmt.Errorf("FindByHash: ok=%v err=%w", ok, err)
+					return
+				}
+				if _, err := store.List(ctx, clip.Filter{}); err != nil {
+					errCh <- fmt.Errorf("List: %w", err)
+					return
+				}
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; ; i++ {
+			select {
+			case <-done:
+				return
+			default:
+				id := fmt.Sprintf("writer-%d", i%8)
+				text := fmt.Sprintf("w-%d", i)
+				if err := store.Save(ctx, clip.Clip{
+					ID:        id,
+					Kind:      clip.KindText,
+					Hash:      clip.ComputeHash(clip.KindText, []byte(text)),
+					Text:      text,
+					Pinned:    true,
+					CreatedAt: now,
+					UpdatedAt: now,
+				}); err != nil {
+					errCh <- fmt.Errorf("Save: %w", err)
+					return
+				}
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; ; i++ {
+			select {
+			case <-done:
+				return
+			default:
+				if _, _, err := store.LoadSettings(ctx); err != nil {
+					errCh <- fmt.Errorf("LoadSettings: %w", err)
+					return
+				}
+				s := clip.DefaultSettings("alt+v")
+				s.PromoteOnApply = i%2 == 0
+				if err := store.SaveSettings(ctx, s); err != nil {
+					errCh <- fmt.Errorf("SaveSettings: %w", err)
+					return
+				}
+			}
+		}
+	}()
+
+	chunk := strings.Repeat("C", 32<<10)
+	for round := range 2 {
+		for i := range 64 {
+			text := fmt.Sprintf("r%d-%03d-%s", round, i, chunk)
+			if err := store.Save(ctx, clip.Clip{
+				ID:        fmt.Sprintf("r%d-%03d", round, i),
+				Kind:      clip.KindText,
+				Hash:      clip.ComputeHash(clip.KindText, []byte(text)),
+				Text:      text,
+				CreatedAt: now.Add(time.Duration(i) * time.Second),
+				UpdatedAt: now.Add(time.Duration(i) * time.Second),
+			}); err != nil {
+				close(done)
+				wg.Wait()
+				t.Fatalf("bulk Save: %v", err)
+			}
+		}
+		if _, err := store.DeleteByRange(ctx, clip.DeleteRangeLastHour, now.Add(5*time.Minute)); err != nil {
+			close(done)
+			wg.Wait()
+			t.Fatalf("DeleteByRange: %v", err)
+		}
+	}
+
+	close(done)
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatal(err)
 	}
 }

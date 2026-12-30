@@ -83,6 +83,14 @@ func newMediaThumbs(root *core.Scope, dragExportDir string) *mediaThumbs {
 	}
 }
 
+func deleteMemKeys[V any](m map[string]V) {
+	for k := range m {
+		if isMemURI(k) {
+			delete(m, k)
+		}
+	}
+}
+
 func (m *mediaThumbs) setIncognito(on bool, readMemPath func(path string) ([]byte, error)) {
 	if m == nil {
 		return
@@ -90,41 +98,13 @@ func (m *mediaThumbs) setIncognito(on bool, readMemPath func(path string) ([]byt
 	m.incognito = on
 	m.readMemPath = readMemPath
 	clear(m.memImages)
-	for k := range m.dims {
-		if isMemURI(k) {
-			delete(m.dims, k)
-		}
-	}
-	for k := range m.imgFormats {
-		if isMemURI(k) {
-			delete(m.imgFormats, k)
-		}
-	}
-	for k := range m.dimsPending {
-		if isMemURI(k) {
-			delete(m.dimsPending, k)
-		}
-	}
-	for k := range m.dimsFailed {
-		if isMemURI(k) {
-			delete(m.dimsFailed, k)
-		}
-	}
-	for k := range m.sizes {
-		if isMemURI(k) {
-			delete(m.sizes, k)
-		}
-	}
-	for k := range m.missing {
-		if isMemURI(k) {
-			delete(m.missing, k)
-		}
-	}
-	for k := range m.statPending {
-		if isMemURI(k) {
-			delete(m.statPending, k)
-		}
-	}
+	deleteMemKeys(m.dims)
+	deleteMemKeys(m.imgFormats)
+	deleteMemKeys(m.dimsPending)
+	deleteMemKeys(m.dimsFailed)
+	deleteMemKeys(m.sizes)
+	deleteMemKeys(m.missing)
+	deleteMemKeys(m.statPending)
 	m.bump()
 }
 

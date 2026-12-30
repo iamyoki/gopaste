@@ -53,6 +53,29 @@ func (a *App) toggleIncognito() {
 	a.enterIncognito()
 }
 
+func (a *App) resetModeState() {
+	a.closePreviewPanelNoFocus()
+	if a.preview != nil {
+		a.preview.releaseAudio()
+		a.preview.resetLiveText()
+		a.preview.resetZoom()
+		clear(a.preview.backfilledOCR)
+	}
+	if a.ocr != nil {
+		a.ocr.resetForModeSwitch()
+	}
+	if a.settings != nil {
+		a.settings.deleteMenuOpen.Set(false)
+		a.settings.deleteConfirmOpen.Set(false)
+	}
+	a.menuOpen.Set(false)
+	a.clearConfirmOpen.Set(false)
+	a.incognitoExitConfirmOpen.Set(false)
+	a.query.Set("")
+	a.kind.Set("")
+	a.selectedID.Set("")
+}
+
 func (a *App) enterIncognito() {
 	if a == nil || a.isIncognito() || a.incognitoStoreFactory == nil || a.root == nil {
 		return
@@ -64,16 +87,6 @@ func (a *App) enterIncognito() {
 
 	if a.sync != nil {
 		a.sync.stopTimers()
-	}
-	a.closePreviewPanelNoFocus()
-	if a.preview != nil {
-		a.preview.releaseAudio()
-		a.preview.resetLiveText()
-		a.preview.resetZoom()
-		clear(a.preview.backfilledOCR)
-	}
-	if a.ocr != nil {
-		a.ocr.resetForModeSwitch()
 	}
 
 	a.incognitoStore = memStore
@@ -100,12 +113,7 @@ func (a *App) enterIncognito() {
 	}
 
 	a.svc = a.incognitoSvc
-	a.menuOpen.Set(false)
-	a.clearConfirmOpen.Set(false)
-	a.incognitoExitConfirmOpen.Set(false)
-	a.query.Set("")
-	a.kind.Set("")
-	a.selectedID.Set("")
+	a.resetModeState()
 	a.incognito.Set(true)
 	a.refresh(true)
 }
@@ -126,17 +134,6 @@ func (a *App) exitIncognito() {
 	if a == nil || !a.isIncognito() {
 		return
 	}
-	a.incognitoExitConfirmOpen.Set(false)
-	a.closePreviewPanelNoFocus()
-	if a.preview != nil {
-		a.preview.releaseAudio()
-		a.preview.resetLiveText()
-		a.preview.resetZoom()
-		clear(a.preview.backfilledOCR)
-	}
-	if a.ocr != nil {
-		a.ocr.resetForModeSwitch()
-	}
 
 	a.svc = a.persistentSvc
 	if a.incognitoStore != nil {
@@ -152,11 +149,7 @@ func (a *App) exitIncognito() {
 		a.appIcons.setIncognito(false)
 	}
 
-	a.menuOpen.Set(false)
-	a.clearConfirmOpen.Set(false)
-	a.query.Set("")
-	a.kind.Set("")
-	a.selectedID.Set("")
+	a.resetModeState()
 	a.incognito.Set(false)
 	a.refresh(true)
 }
@@ -203,10 +196,7 @@ func (a *App) incognitoActiveButtonNode(cx *core.Scope) core.Node {
 							ContentFunc:   func() string { return locales.IncognitoActive(cx) },
 							MaxLines:      1,
 							EllipsizeMode: core.EllipsizeTail,
-							Style: core.Style{
-								FontSize:   typeCaption.FontSize,
-								FontWeight: typeLabel.FontWeight,
-							},
+							Style:         typeCaption,
 						},
 					},
 				},

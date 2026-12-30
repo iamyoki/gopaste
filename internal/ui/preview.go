@@ -586,6 +586,25 @@ func previewHeaderTitle(cx *core.Scope, kind clip.Kind, fileName, rawURL string)
 	return locales.PreviewTitle(cx)
 }
 
+func previewMissingFileCard(cx *core.Scope, testID string, icon func() *core.SVG) core.Node {
+	return previewStageCard(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, core.All(spaceXL), core.Style{
+		AlignItems:     core.AlignCenter,
+		JustifyContent: core.JustifyCenter,
+		Gap:            spaceSM,
+		Height:         core.Pt(120),
+	},
+		core.Icon{
+			SVG:   icon(),
+			Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), Color: core.ColorTextMuted},
+		},
+		core.Text{
+			TestID:      testID,
+			ContentFunc: func() string { return locales.MissingSourceFile(cx) },
+			Style:       typeBody.Merge(core.Style{Color: core.ColorTextMuted}),
+		},
+	)
+}
+
 func previewStageCard(drag core.DesktopViewProps, padding core.Edges, style core.Style, children ...core.Node) core.Node {
 	base := core.Style{
 		CornerRadius: radiusCard,
@@ -1194,22 +1213,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 
 	stageOrMissing := core.Dynamic(func(cx *core.Scope) core.Node {
 		if a.media != nil && a.media.isPathMissing(imgPath) {
-			return previewStageCard(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, core.All(spaceXL), core.Style{
-				AlignItems:     core.AlignCenter,
-				JustifyContent: core.JustifyCenter,
-				Gap:            spaceSM,
-				Height:         core.Pt(120),
-			},
-				core.Icon{
-					SVG:   lucide.ImageOff(),
-					Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), Color: core.ColorTextMuted},
-				},
-				core.Text{
-					TestID:      "preview-image-missing",
-					ContentFunc: func() string { return locales.MissingSourceFile(cx) },
-					Style:       typeBody.Merge(core.Style{Color: core.ColorTextMuted}),
-				},
-			)
+			return previewMissingFileCard(cx, "preview-image-missing", lucide.ImageOff)
 		}
 		return viewport
 	})
@@ -1230,6 +1234,11 @@ func (a *App) previewOCRCard(cx *core.Scope, c clip.Clip) core.Node {
 	})
 }
 
+// previewVideoNode renders inline video playback with explicit failure handling.
+// Root cause (#33): on NSGo v0.8.0 (Windows Media Foundation), decode/source
+// errors surfaced only via core.Video.OnError (previously unwired, leaving an
+// empty black box), and DragFiles on the native video wrapper intercepted
+// pointer drags on the control bar and scrubber.
 func (a *App) previewVideoNode(cx *core.Scope, c clip.Clip) core.Node {
 	videoErr := core.NewSignal(cx, "")
 	path := c.FilePath
@@ -1239,22 +1248,7 @@ func (a *App) previewVideoNode(cx *core.Scope, c clip.Clip) core.Node {
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				if a.media != nil && a.media.isPathMissing(path) {
-					return previewStageCard(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, core.All(spaceXL), core.Style{
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifyCenter,
-						Gap:            spaceSM,
-						Height:         core.Pt(120),
-					},
-						core.Icon{
-							SVG:   lucide.Film(),
-							Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), Color: core.ColorTextMuted},
-						},
-						core.Text{
-							TestID:      "preview-video-missing",
-							ContentFunc: func() string { return locales.MissingSourceFile(cx) },
-							Style:       typeBody.Merge(core.Style{Color: core.ColorTextMuted}),
-						},
-					)
+					return previewMissingFileCard(cx, "preview-video-missing", lucide.Film)
 				}
 				if videoErr.Get() != "" {
 					return previewStageCard(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, core.All(spaceXL), core.Style{
@@ -1378,8 +1372,15 @@ func (a *App) previewAudioNode(cx *core.Scope, c clip.Clip) core.Node {
 	}
 
 	stage := core.Scroll{
-		Style:    ui.FillRest,
-		Children: []core.Node{playerCard},
+		Style: ui.FillRest,
+		Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				if c.FilePath != "" && a.media != nil && a.media.isPathMissing(c.FilePath) {
+					return previewMissingFileCard(cx, "preview-audio-missing", lucide.AudioLines)
+				}
+				return playerCard
+			}),
+		},
 	}
 	var rightActions []core.Node
 	if openBtn := a.previewOpenActionNode(cx, c); openBtn != nil {
@@ -1428,8 +1429,15 @@ func (a *App) previewFileNode(cx *core.Scope, c clip.Clip) core.Node {
 	}
 
 	stage := core.Scroll{
-		Style:    ui.FillRest,
-		Children: []core.Node{fileCard},
+		Style: ui.FillRest,
+		Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				if c.FilePath != "" && a.media != nil && a.media.isPathMissing(c.FilePath) {
+					return previewMissingFileCard(cx, "preview-file-missing", lucide.FileX)
+				}
+				return fileCard
+			}),
+		},
 	}
 	rightActions := make([]core.Node, 0, 2)
 	if c.FilePath != "" && a.canQuickLook(cx) {

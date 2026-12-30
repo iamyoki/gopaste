@@ -90,19 +90,20 @@ settingsSectionDanger: 数据
 settingsStorageCapLabel: 存储上限
 settingsStorageUsageWithCap: "当前占用 {used} / {cap}"
 settingsStorageUsageUnlimited: "当前占用 {used}"
-settingsPinnedExceedsCapWarning: "仅已置顶的 Clip 已超过存储上限，不会被自动淘汰。可调高上限或手动清理。"
-settingsDeleteLabel: 删除记录
+settingsPinnedExceedsCapWarning: "仅 Pinned Clip 已超过存储上限，不会被自动淘汰。可调高上限或手动清理。"
+settingsDeleteLabel: 删除 Clip
 settingsDeleteButton: 删除…
 settingsDeleteRangeLastHour: 1 小时内
 settingsDeleteRangeLastDay: 1 天内
 settingsDeleteRangeLast7Days: 7 天内
 settingsDeleteRangeOlderThan30Days: 30 天前
 settingsDeleteRangeAll: 全部
-settingsDeleteConfirmTitle: 确认删除所选记录？
-settingsDeleteConfirmAllTitle: 确认删除全部记录？
+settingsDeleteConfirmTitle: 确认删除所选 Clip？
+settingsDeleteConfirmAllTitle: 确认删除全部 Clip？
 settingsDeleteConfirmRangeDesc: "将永久删除 {range} 的 {count} 条 Clip，Pinned Clip 会保留。此操作无法撤销。"
 settingsDeleteConfirmAllDesc: "将永久删除全部 {count} 条 Clip（包括 Pinned Clip），此操作无法撤销。"
 settingsDeleteConfirmAction: 删除
+settingsIncognitoDataDisabled: 无痕模式下暂不可修改数据设置
 settingsDirClipData: 剪贴板数据
 settingsDirAppIcons: 应用图标缓存
 settingsDirDragExport: 拖拽导出临时文件

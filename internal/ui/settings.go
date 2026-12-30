@@ -158,6 +158,7 @@ type settingsState struct {
 	appIconDirExists    *core.Signal[bool]
 	dragExportDirSize   *core.Signal[int64]
 	dragExportDirExists *core.Signal[bool]
+	dirSizeGen          uint64
 	deleteMenuOpen      *core.Signal[bool]
 	deleteConfirmOpen   *core.Signal[bool]
 	deletePendingRange  *core.Signal[clip.DeleteRange]
@@ -528,21 +529,38 @@ func (a *App) refreshStorageInfo(cx *core.Scope) {
 			st.storageStats.Set(stats)
 		}
 	}
-	dataSize, dataExists := dirSizeAndExists(a.dataDir)
-	st.dataDirSize.Set(dataSize)
-	st.dataDirExists.Set(dataExists)
-
-	iconSize, iconExists := dirSizeAndExists(a.appIconCacheDir(cx))
-	st.appIconDirSize.Set(iconSize)
-	st.appIconDirExists.Set(iconExists)
-
-	dragSize, dragExists := dirSizeAndExists(a.dragExportCacheDir())
-	st.dragExportDirSize.Set(dragSize)
-	st.dragExportDirExists.Set(dragExists)
+	root := a.root
+	if root == nil || root.Disposed() {
+		return
+	}
+	dataDir := a.dataDir
+	iconDir := a.appIconCacheDir(cx)
+	dragDir := a.dragExportCacheDir()
+	st.dirSizeGen++
+	gen := st.dirSizeGen
+	go func() {
+		dataSize, dataExists := dirSizeAndExists(dataDir)
+		iconSize, iconExists := dirSizeAndExists(iconDir)
+		dragSize, dragExists := dirSizeAndExists(dragDir)
+		if root.Disposed() {
+			return
+		}
+		root.Post(func() {
+			if root.Disposed() || a.settings != st || st.dirSizeGen != gen {
+				return
+			}
+			st.dataDirSize.Set(dataSize)
+			st.dataDirExists.Set(dataExists)
+			st.appIconDirSize.Set(iconSize)
+			st.appIconDirExists.Set(iconExists)
+			st.dragExportDirSize.Set(dragSize)
+			st.dragExportDirExists.Set(dragExists)
+		})
+	}()
 }
 
 func (a *App) applyStorageCap(cx *core.Scope, maxBytes int64) {
-	if a.settings == nil {
+	if a.settings == nil || a.isIncognito() {
 		return
 	}
 	st := a.settings
@@ -596,7 +614,7 @@ func deleteRangeLabel(cx *core.Scope, r clip.DeleteRange) string {
 
 func (a *App) openDeleteConfirm(cx *core.Scope, r clip.DeleteRange) {
 	ds := a.dataSvc()
-	if a.settings == nil || ds == nil {
+	if a.settings == nil || ds == nil || a.isIncognito() {
 		return
 	}
 	st := a.settings
@@ -613,7 +631,7 @@ func (a *App) openDeleteConfirm(cx *core.Scope, r clip.DeleteRange) {
 
 func (a *App) confirmDeleteRange(cx *core.Scope) {
 	ds := a.dataSvc()
-	if a.settings == nil || ds == nil {
+	if a.settings == nil || ds == nil || a.isIncognito() {
 		return
 	}
 	st := a.settings
@@ -642,7 +660,15 @@ func (a *App) openDirectory(cx *core.Scope, path string) {
 		a.openDirFn(cx, path)
 		return
 	}
-	cx.OpenFile(core.SharedFile{Path: path}, func(bool, error) {})
+	scope := a.root
+	if scope == nil {
+		scope = cx
+	}
+	scope.OpenFile(core.SharedFile{Path: path}, func(ok bool, err error) {
+		if err != nil || !ok {
+			a.reportFileActionError(scope, path, err)
+		}
+	})
 }
 
 func (a *App) directoryRow(
@@ -1118,10 +1144,30 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 
 	appIconDir := a.appIconCacheDir(cx)
 	dragExportDir := a.dragExportCacheDir()
+	isIncognito := func() bool {
+		return a.incognito != nil && a.incognito.Get()
+	}
 
 	children = append(children, ui.FormSection{
 		TitleFunc: func() string { return locales.SettingsSectionDanger(cx) },
 		Children: []core.Node{
+			core.Show{
+				When: isIncognito,
+				Then: func(*core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{
+							Padding: core.Edges{Top: spaceXS, Bottom: spaceXS, Left: spaceMD, Right: spaceMD},
+						},
+						Children: []core.Node{
+							core.Text{
+								TestID:      "settings-incognito-data-disabled",
+								ContentFunc: func() string { return locales.SettingsIncognitoDataDisabled(cx) },
+								Style:       typeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
+							},
+						},
+					}
+				},
+			},
 			ui.FormRow{
 				TestID:    "settings-storage-cap-row",
 				TitleFunc: func() string { return locales.SettingsStorageCapLabel(cx) },
@@ -1135,10 +1181,11 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 					return locales.SettingsStorageUsageUnlimited(cx, used)
 				},
 				Control: ui.Select[int64]{
-					TestID:  "settings-max-storage",
-					Options: maxStorageOptions,
-					Value:   st.maxStorageDraft.Get,
-					Style:   core.Style{Width: core.Pt(settingsControlWidth)},
+					TestID:   "settings-max-storage",
+					Options:  maxStorageOptions,
+					Value:    st.maxStorageDraft.Get,
+					Disabled: isIncognito,
+					Style:    core.Style{Width: core.Pt(settingsControlWidth)},
 					OnChange: func(v int64) {
 						a.applyStorageCap(cx, v)
 					},
@@ -1168,47 +1215,61 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 			ui.FormRow{
 				TestID:    "settings-delete-row",
 				TitleFunc: func() string { return locales.SettingsDeleteLabel(cx) },
-				Control: ui.Menu{
-					TestID:       "settings-delete-menu-btn",
-					Open:         st.deleteMenuOpen.Get,
-					OnOpenChange: func(open bool, _ base.Reason) { st.deleteMenuOpen.Set(open) },
-					Placement:    core.PlaceTop,
-					Align:        core.AlignEnd,
-					Trigger: ui.Button{
-						TextFunc: func() string { return locales.SettingsDeleteButton(cx) },
-						Icon:     lucide.Trash,
-						Variant:  ui.ButtonDanger,
-					},
-					Children: []core.Node{
-						ui.MenuItem{
-							TestID:   "delete-range-1h",
-							TextFunc: func() string { return locales.SettingsDeleteRangeLastHour(cx) },
-							OnSelect: func() { a.openDeleteConfirm(cx, clip.DeleteRangeLastHour) },
+				Control: core.Dynamic(func(cx *core.Scope) core.Node {
+					if isIncognito() {
+						return ui.Tooltip{
+							TextFunc: func() string { return locales.SettingsIncognitoDataDisabled(cx) },
+							Trigger: ui.Button{
+								TestID:   "settings-delete-menu-btn",
+								TextFunc: func() string { return locales.SettingsDeleteButton(cx) },
+								Icon:     lucide.Trash,
+								Variant:  ui.ButtonDanger,
+								Disabled: func() bool { return true },
+							},
+						}
+					}
+					return ui.Menu{
+						TestID:       "settings-delete-menu-btn",
+						Open:         st.deleteMenuOpen.Get,
+						OnOpenChange: func(open bool, _ base.Reason) { st.deleteMenuOpen.Set(open) },
+						Placement:    core.PlaceTop,
+						Align:        core.AlignEnd,
+						Trigger: ui.Button{
+							TextFunc: func() string { return locales.SettingsDeleteButton(cx) },
+							Icon:     lucide.Trash,
+							Variant:  ui.ButtonDanger,
 						},
-						ui.MenuItem{
-							TestID:   "delete-range-1d",
-							TextFunc: func() string { return locales.SettingsDeleteRangeLastDay(cx) },
-							OnSelect: func() { a.openDeleteConfirm(cx, clip.DeleteRangeLastDay) },
+						Children: []core.Node{
+							ui.MenuItem{
+								TestID:   "delete-range-1h",
+								TextFunc: func() string { return locales.SettingsDeleteRangeLastHour(cx) },
+								OnSelect: func() { a.openDeleteConfirm(cx, clip.DeleteRangeLastHour) },
+							},
+							ui.MenuItem{
+								TestID:   "delete-range-1d",
+								TextFunc: func() string { return locales.SettingsDeleteRangeLastDay(cx) },
+								OnSelect: func() { a.openDeleteConfirm(cx, clip.DeleteRangeLastDay) },
+							},
+							ui.MenuItem{
+								TestID:   "delete-range-7d",
+								TextFunc: func() string { return locales.SettingsDeleteRangeLast7Days(cx) },
+								OnSelect: func() { a.openDeleteConfirm(cx, clip.DeleteRangeLast7Days) },
+							},
+							ui.MenuItem{
+								TestID:   "delete-range-30d",
+								TextFunc: func() string { return locales.SettingsDeleteRangeOlderThan30Days(cx) },
+								OnSelect: func() { a.openDeleteConfirm(cx, clip.DeleteRangeOlderThan30Days) },
+							},
+							ui.MenuSeparator{},
+							ui.MenuItem{
+								TestID:   "delete-range-all",
+								TextFunc: func() string { return locales.SettingsDeleteRangeAll(cx) },
+								Variant:  ui.MenuItemDanger,
+								OnSelect: func() { a.openDeleteConfirm(cx, clip.DeleteRangeAll) },
+							},
 						},
-						ui.MenuItem{
-							TestID:   "delete-range-7d",
-							TextFunc: func() string { return locales.SettingsDeleteRangeLast7Days(cx) },
-							OnSelect: func() { a.openDeleteConfirm(cx, clip.DeleteRangeLast7Days) },
-						},
-						ui.MenuItem{
-							TestID:   "delete-range-30d",
-							TextFunc: func() string { return locales.SettingsDeleteRangeOlderThan30Days(cx) },
-							OnSelect: func() { a.openDeleteConfirm(cx, clip.DeleteRangeOlderThan30Days) },
-						},
-						ui.MenuSeparator{},
-						ui.MenuItem{
-							TestID:   "delete-range-all",
-							TextFunc: func() string { return locales.SettingsDeleteRangeAll(cx) },
-							Variant:  ui.MenuItemDanger,
-							OnSelect: func() { a.openDeleteConfirm(cx, clip.DeleteRangeAll) },
-						},
-					},
-				},
+					}
+				}),
 			},
 			a.directoryRow(
 				cx,

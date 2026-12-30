@@ -208,6 +208,7 @@ const (
 	textSettingsDeleteConfirmTitle
 	textSettingsDeleteConfirmAllTitle
 	textSettingsDeleteConfirmAction
+	textSettingsIncognitoDataDisabled
 	textSettingsDirClipData
 	textSettingsDirAppIcons
 	textSettingsDirDragExport
@@ -420,6 +421,7 @@ var keyOfText = [numTexts]string{
 	"settingsDeleteConfirmTitle",
 	"settingsDeleteConfirmAllTitle",
 	"settingsDeleteConfirmAction",
+	"settingsIncognitoDataDisabled",
 	"settingsDirClipData",
 	"settingsDirAppIcons",
 	"settingsDirDragExport",
@@ -627,9 +629,10 @@ Last 24 hours
 Last 7 days
 Older than 30 days
 All
-Delete selected clips?
+Delete selected Clips?
 Delete all history?
 Delete
+Data changes are disabled during Incognito Mode
 Clip data
 App icon cache
 Drag-export temporary files
@@ -829,17 +832,18 @@ OCR Text
 
 数据
 存储上限
-仅已置顶的 Clip 已超过存储上限，不会被自动淘汰。可调高上限或手动清理。
-删除记录
+仅 Pinned Clip 已超过存储上限，不会被自动淘汰。可调高上限或手动清理。
+删除 Clip
 删除…
 1 小时内
 1 天内
 7 天内
 30 天前
 全部
-确认删除所选记录？
-确认删除全部记录？
+确认删除所选 Clip？
+确认删除全部 Clip？
 删除
+无痕模式下暂不可修改数据设置
 剪贴板数据
 应用图标缓存
 拖拽导出临时文件
@@ -2218,7 +2222,7 @@ func SettingsDeleteRangeAll(cx *core.Scope) string { return textFor(cx, textSett
 // SettingsDeleteRangeAll is the package's SettingsDeleteRangeAll in the language of msgs.
 func (msgs Messages) SettingsDeleteRangeAll() string { return msgs.text(textSettingsDeleteRangeAll) }
 
-// SettingsDeleteConfirmTitle says "Delete selected clips?"
+// SettingsDeleteConfirmTitle says "Delete selected Clips?"
 // in the language the app shows under cx.
 func SettingsDeleteConfirmTitle(cx *core.Scope) string {
 	return textFor(cx, textSettingsDeleteConfirmTitle)
@@ -2339,6 +2343,17 @@ func SettingsDeleteConfirmAction(cx *core.Scope) string {
 // SettingsDeleteConfirmAction is the package's SettingsDeleteConfirmAction in the language of msgs.
 func (msgs Messages) SettingsDeleteConfirmAction() string {
 	return msgs.text(textSettingsDeleteConfirmAction)
+}
+
+// SettingsIncognitoDataDisabled says "Data changes are disabled during Incognito Mode"
+// in the language the app shows under cx.
+func SettingsIncognitoDataDisabled(cx *core.Scope) string {
+	return textFor(cx, textSettingsIncognitoDataDisabled)
+}
+
+// SettingsIncognitoDataDisabled is the package's SettingsIncognitoDataDisabled in the language of msgs.
+func (msgs Messages) SettingsIncognitoDataDisabled() string {
+	return msgs.text(textSettingsIncognitoDataDisabled)
 }
 
 // SettingsDirClipData says "Clip data"

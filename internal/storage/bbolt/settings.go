@@ -20,13 +20,9 @@ func (s *Store) LoadSettings(ctx context.Context) (clip.Settings, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return clip.Settings{}, false, err
 	}
-	db, err := s.database()
-	if err != nil {
-		return clip.Settings{}, false, err
-	}
 	var loaded clip.Settings
 	var found bool
-	err = db.View(func(tx *bolt.Tx) error {
+	err := s.withView(func(tx *bolt.Tx) error {
 		meta := tx.Bucket(bucketMeta)
 		if meta == nil {
 			return nil
@@ -56,15 +52,11 @@ func (s *Store) SaveSettings(ctx context.Context, settings clip.Settings) error 
 	if err := settings.Validate(); err != nil {
 		return err
 	}
-	db, err := s.database()
-	if err != nil {
-		return err
-	}
 	data, err := json.Marshal(settings)
 	if err != nil {
 		return fmt.Errorf("bbolt: marshal settings: %w", err)
 	}
-	return db.Update(func(tx *bolt.Tx) error {
+	return s.withUpdate(func(tx *bolt.Tx) error {
 		meta, err := tx.CreateBucketIfNotExists(bucketMeta)
 		if err != nil {
 			return err

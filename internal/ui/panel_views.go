@@ -462,12 +462,6 @@ func (a *App) clipRowIcon(r core.ListRow) core.Node {
 }
 
 func (a *App) clipRowThumb(r core.ListRow) core.Node {
-	c0, _ := a.clipRowClip(r)
-	isVideo := c0.Kind == clip.KindVideo
-	placeholderIcon := lucide.ImageOff
-	if isVideo {
-		placeholderIcon = lucide.Film
-	}
 	showImage := func() bool {
 		c, ok := a.clipRowClip(r)
 		if !ok || a.media == nil {
@@ -543,10 +537,16 @@ func (a *App) clipRowThumb(r core.ListRow) core.Node {
 					return core.Style{}
 				},
 				Children: []core.Node{
-					core.Icon{
-						SVG:   placeholderIcon(),
-						Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted},
-					},
+					core.Dynamic(func(_ *core.Scope) core.Node {
+						icon := lucide.ImageOff
+						if c, ok := a.clipRowClip(r); ok && c.Kind == clip.KindVideo {
+							icon = lucide.Film
+						}
+						return core.Icon{
+							SVG:   icon(),
+							Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted},
+						}
+					}),
 				},
 			},
 		},
@@ -775,50 +775,94 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 					if a.media != nil && a.media.isPathMissing(imgPath) {
 						return detailMissingFileCard(cx, imgClip.Kind)
 					}
-					return core.View{
-						TestID:  "detail-media-open-preview",
-						Role:    core.RoleButton,
-						Desktop: mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(imgClip)),
-						Style:   core.Style{Cursor: core.CursorPointer, CornerRadius: radiusControl, Overflow: core.Hidden},
-						OnPress: func(core.PressEvent) { a.openPreviewPanel() },
-						Children: []core.Node{
-							core.Image{
-								TestID:     "detail-media",
-								Source:     a.clipImageSource(imgClip),
-								ResizeMode: core.Contain,
-								StyleFunc: func() core.Style {
-									h := detailMediaFallbackH
-									if imgW, imgH, ok := a.media.imageDims(imgPath); ok && imgW > 0 && imgH > 0 {
-										availW := float64(a.panelWidth.Get()) - float64(a.sidebarWidth.Get()) - 48
-										if availW < 240 {
-											availW = 240
-										}
-										scaled := availW * float64(imgH) / float64(imgW)
-										if scaled < 120 {
-											scaled = 120
-										}
-										if scaled > detailMediaMaxHeight {
-											scaled = detailMediaMaxHeight
-										}
-										h = scaled
+					return detailMediaPreviewButton(
+						mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(imgClip)),
+						a.openPreviewPanel,
+						core.Image{
+							TestID:     "detail-media",
+							Source:     a.clipImageSource(imgClip),
+							ResizeMode: core.Contain,
+							StyleFunc: func() core.Style {
+								h := detailMediaFallbackH
+								if imgW, imgH, ok := a.media.imageDims(imgPath); ok && imgW > 0 && imgH > 0 {
+									availW := float64(a.panelWidth.Get()) - float64(a.sidebarWidth.Get()) - 48
+									if availW < 240 {
+										availW = 240
 									}
-									return core.Style{
-										Width:        core.Pct(100),
-										Height:       core.Pt(core.Points(h)),
-										MaxHeight:    core.Pt(detailMediaMaxHeight),
-										CornerRadius: radiusControl,
-										FlexShrink:   core.NoShrink,
+									scaled := availW * float64(imgH) / float64(imgW)
+									if scaled < 120 {
+										scaled = 120
 									}
-								},
+									if scaled > detailMediaMaxHeight {
+										scaled = detailMediaMaxHeight
+									}
+									h = scaled
+								}
+								return core.Style{
+									Width:        core.Pct(100),
+									Height:       core.Pt(core.Points(h)),
+									MaxHeight:    core.Pt(detailMediaMaxHeight),
+									CornerRadius: radiusControl,
+									FlexShrink:   core.NoShrink,
+								}
 							},
 						},
-					}
+					)
 				})
 			case clip.KindVideo:
 				videoClip := c
 				previewNode = core.Dynamic(func(cx *core.Scope) core.Node {
 					if videoClip.FilePath != "" && a.media != nil && a.media.isPathMissing(videoClip.FilePath) {
 						return detailMissingFileCard(cx, videoClip.Kind)
+					}
+					if videoClip.FilePath != "" && a.media != nil && a.media.videoFrameFailed(videoClip.FilePath) {
+						errCard := core.View{
+							TestID: "detail-media-video-error",
+							Style: core.Style{
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+								Gap:            spaceXS,
+								Width:          core.Pct(100),
+								MinHeight:      core.Pt(88),
+								CornerRadius:   radiusControl,
+								BorderCurve:    core.BorderCurveContinuous,
+								Background:     ui.ColorInset,
+								Padding:        core.Symmetric(spaceMD, spaceLG),
+							},
+							Children: []core.Node{
+								core.Icon{
+									SVG:   lucide.Film(),
+									Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), FlexShrink: core.NoShrink, Color: core.ColorTextMuted},
+								},
+								core.Text{
+									ContentFunc: func() string { return locales.PreviewVideoError(cx) },
+									Style:       typeCaption.Merge(core.Style{Color: core.ColorTextMuted, TextAlign: core.TextAlignCenter}),
+								},
+							},
+						}
+						return vstack(core.Style{Gap: spaceXS},
+							detailMediaPreviewButton(
+								mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(videoClip)),
+								a.openPreviewPanel,
+								errCard,
+							),
+							core.View{
+								Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+								Style:   core.Style{AlignItems: core.AlignStart},
+								Children: []core.Node{
+									ui.Button{
+										TestID:   "detail-video-open-external",
+										TextFunc: func() string { return locales.ActionOpenFile(cx) },
+										Icon:     lucide.ExternalLink,
+										Variant:  ui.ButtonOutline,
+										Size:     ui.SizeSmall,
+										OnPress: func() {
+											a.openClipFile(cx, videoClip)
+										},
+									},
+								},
+							},
+						)
 					}
 					var trigger core.Node
 					if videoClip.FilePath != "" && a.media != nil {
@@ -840,14 +884,11 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 					if trigger == nil {
 						trigger = detailMediaPlaceholder(cx, videoClip)
 					}
-					return core.View{
-						TestID:   "detail-media-open-preview",
-						Role:     core.RoleButton,
-						Desktop:  mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(videoClip)),
-						Style:    core.Style{Cursor: core.CursorPointer, CornerRadius: radiusControl, Overflow: core.Hidden},
-						OnPress:  func(core.PressEvent) { a.openPreviewPanel() },
-						Children: []core.Node{trigger},
-					}
+					return detailMediaPreviewButton(
+						mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(videoClip)),
+						a.openPreviewPanel,
+						trigger,
+					)
 				})
 			case clip.KindAudio:
 				audioClip := c
@@ -855,14 +896,11 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 					if audioClip.FilePath != "" && a.media != nil && a.media.isPathMissing(audioClip.FilePath) {
 						return detailMissingFileCard(cx, audioClip.Kind)
 					}
-					return core.View{
-						TestID:   "detail-media-open-preview",
-						Role:     core.RoleButton,
-						Desktop:  mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(audioClip)),
-						Style:    core.Style{Cursor: core.CursorPointer, CornerRadius: radiusControl, Overflow: core.Hidden},
-						OnPress:  func(core.PressEvent) { a.openPreviewPanel() },
-						Children: []core.Node{detailMediaPlaceholder(cx, audioClip)},
-					}
+					return detailMediaPreviewButton(
+						mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(audioClip)),
+						a.openPreviewPanel,
+						detailMediaPlaceholder(cx, audioClip),
+					)
 				})
 			case clip.KindFile:
 				fileClip := c
@@ -1121,6 +1159,22 @@ func metaRow(key, val string, first bool) core.Node {
 			core.Text{Content: key, Style: typeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
 			metaValueText(core.Text{Content: val}),
 		},
+	}
+}
+
+func detailMediaPreviewButton(drag core.DesktopViewProps, onPress func(), child core.Node) core.Node {
+	return core.View{
+		TestID:  "detail-media-open-preview",
+		Role:    core.RoleButton,
+		Desktop: drag,
+		Style: core.Style{
+			Cursor:       core.CursorPointer,
+			CornerRadius: radiusControl,
+			BorderCurve:  core.BorderCurveContinuous,
+			Overflow:     core.Hidden,
+		},
+		OnPress:  func(core.PressEvent) { onPress() },
+		Children: []core.Node{child},
 	}
 }
 

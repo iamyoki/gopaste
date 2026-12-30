@@ -1101,7 +1101,7 @@ func (c *syncController) confirmResetRemoteWithLocal() {
 }
 
 func (c *syncController) uploadClipSource(it clip.Clip) {
-	if c.root == nil {
+	if c.root == nil || c.isIncognitoActive() {
 		return
 	}
 	c.uploadClipID.Set(it.ID)
@@ -1147,7 +1147,10 @@ func (c *syncController) uploadClipSource(it clip.Clip) {
 				return
 			}
 			if c.svc != nil {
-				_, _ = c.svc.MarkUploaded(bgCtx, it.ID, c.now().UTC())
+				if _, markErr := c.svc.MarkUploaded(bgCtx, it.ID, c.now().UTC()); markErr != nil {
+					c.uploadError.Set(locales.UploadFailed(root, formatSyncError(root, markErr)))
+					return
+				}
 			}
 			c.uploadStatus.Set(locales.UploadSucceeded(root))
 			c.notifySynced()

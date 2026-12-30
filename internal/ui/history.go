@@ -59,9 +59,9 @@ func (a *App) refresh(selectFirst bool) {
 	a.ocr.pruneTo(all)
 	if !a.isIncognito() {
 		a.media.pruneDragExports(all)
-	}
-	if a.settings != nil && a.settings.window != nil && !a.settings.window.Closed() && a.root != nil {
-		a.refreshStorageInfo(a.root)
+		if a.settings != nil && a.settings.window != nil && !a.settings.window.Closed() && a.root != nil {
+			a.refreshStorageInfo(a.root)
+		}
 	}
 
 	kindVal := a.kind.GetUntracked()

@@ -655,10 +655,11 @@ func TestSyncerEncryptedAndPlaintextRoundTrip(t *testing.T) {
 			t.Fatalf("SaveMedia: %v", err)
 		}
 
+		uploadedAt := now.Add(-10 * time.Minute)
 		clips := []clip.Clip{
-			{ID: "1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("secret-note")), Text: "secret-note", CreatedAt: now, UpdatedAt: now},
+			{ID: "1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("secret-note")), Text: "secret-note", CreatedAt: now, UpdatedAt: now, UploadedAt: uploadedAt},
 			{ID: "2", Kind: clip.KindLink, Hash: clip.ComputeHash(clip.KindLink, []byte("https://example.com")), URL: "https://example.com", Text: "https://example.com", CreatedAt: now, UpdatedAt: now},
-			{ID: "3", Kind: clip.KindImage, Hash: clip.ComputeHash(clip.KindImage, pngBytes), MediaPath: imgPath, OCRText: "invoice 42", Pinned: true, CreatedAt: now, UpdatedAt: now},
+			{ID: "3", Kind: clip.KindImage, Hash: clip.ComputeHash(clip.KindImage, pngBytes), MediaPath: imgPath, OCRText: "invoice 42", Pinned: true, CreatedAt: now, UpdatedAt: now, UploadedAt: uploadedAt},
 		}
 
 		if err := sA.PushSnapshot(context.Background(), clips); err != nil {
@@ -693,14 +694,23 @@ func TestSyncerEncryptedAndPlaintextRoundTrip(t *testing.T) {
 		if len(pulled) != 3 {
 			t.Fatalf("pulled %d clips, want 3", len(pulled))
 		}
-		var gotImg clip.Clip
+		var gotImg, gotText clip.Clip
 		for _, c := range pulled {
 			if c.Kind == clip.KindImage {
 				gotImg = c
 			}
+			if c.Kind == clip.KindText {
+				gotText = c
+			}
 		}
 		if gotImg.OCRText != "invoice 42" || !gotImg.Pinned || gotImg.MediaPath == "" {
 			t.Fatalf("unexpected pulled image clip: %+v", gotImg)
+		}
+		if !gotImg.UploadedAt.Equal(uploadedAt) {
+			t.Fatalf("pulled image UploadedAt = %v, want %v", gotImg.UploadedAt, uploadedAt)
+		}
+		if !gotText.UploadedAt.Equal(uploadedAt) {
+			t.Fatalf("pulled text UploadedAt = %v, want %v", gotText.UploadedAt, uploadedAt)
 		}
 		gotBytes, err := mediaB.ReadMedia(gotImg.MediaPath)
 		if err != nil || !bytes.Equal(gotBytes, pngBytes) {

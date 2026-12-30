@@ -381,6 +381,14 @@ func (a *App) trayMenu(cx *core.Scope) []desktop.MenuItem {
 	}
 }
 
+func (a *App) isOverlayOpen() bool {
+	return a.clearConfirmOpen.Get() || a.incognitoExitConfirmOpen.Get() || a.menuOpen.Get()
+}
+
+func (a *App) isOverlayOpenUntracked() bool {
+	return a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked()
+}
+
 func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 	// Space keeps its native behavior inside the search field (typing a space);
 	// it toggles the Preview Panel only while no text input holds focus, so IME
@@ -393,27 +401,27 @@ func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 	// idle search they blur the field and cycle Clip Kinds, keeping the
 	// keyboard-only fast path intact.
 	cx.Effect(func() {
-		if a.clearConfirmOpen.Get() || a.incognitoExitConfirmOpen.Get() || a.menuOpen.Get() {
+		if a.isOverlayOpen() {
 			return
 		}
 		if a.searchFocused.Get() && (a.query.Get() != "" || a.composing.Get()) {
 			return
 		}
 		cx.OnKeyWith("left", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
-			if a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+			if a.isOverlayOpenUntracked() {
 				return
 			}
 			a.cycleKind(-1)
 		})
 		cx.OnKeyWith("right", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
-			if a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+			if a.isOverlayOpenUntracked() {
 				return
 			}
 			a.cycleKind(1)
 		})
 	})
 	cx.OnKeyWith("backspace", core.KeyOptions{When: core.KeyNotEditing}, func() {
-		if a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+		if a.isOverlayOpenUntracked() {
 			return
 		}
 		q := a.query.GetUntracked()
@@ -425,13 +433,13 @@ func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 		a.searchRef.Focus()
 	})
 	cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
-		if a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+		if a.isOverlayOpenUntracked() {
 			return
 		}
 		a.moveSelection(-1)
 	})
 	cx.OnKeyWith("down", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
-		if a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+		if a.isOverlayOpenUntracked() {
 			return
 		}
 		a.moveSelection(1)
@@ -462,13 +470,13 @@ func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 		a.hidePanels()
 	})
 	cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyAlways}, func() {
-		if a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+		if a.isOverlayOpenUntracked() {
 			return
 		}
 		a.copySelected()
 	})
 	cx.OnKeyWith("enter", core.KeyOptions{When: core.KeyAlways}, func() {
-		if a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() {
+		if a.isOverlayOpenUntracked() {
 			return
 		}
 		a.pasteSelected()

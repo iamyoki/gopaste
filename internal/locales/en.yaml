@@ -98,11 +98,12 @@ settingsDeleteRangeLastDay: Last 24 hours
 settingsDeleteRangeLast7Days: Last 7 days
 settingsDeleteRangeOlderThan30Days: Older than 30 days
 settingsDeleteRangeAll: All
-settingsDeleteConfirmTitle: Delete selected clips?
+settingsDeleteConfirmTitle: Delete selected Clips?
 settingsDeleteConfirmAllTitle: Delete all history?
 settingsDeleteConfirmRangeDesc: "Permanently deletes {count} Clips ({range}). Pinned Clips will be kept. This cannot be undone."
 settingsDeleteConfirmAllDesc: "Permanently deletes all {count} Clips, including Pinned Clips. This cannot be undone."
 settingsDeleteConfirmAction: Delete
+settingsIncognitoDataDisabled: Data changes are disabled during Incognito Mode
 settingsDirClipData: Clip data
 settingsDirAppIcons: App icon cache
 settingsDirDragExport: Drag-export temporary files

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/core"
 
@@ -39,8 +40,8 @@ type appIcons struct {
 	cacheDir  string
 	sem       chan struct{}
 	version   *core.Signal[int]
-	incognito bool
-	gen       uint64
+	incognito atomic.Bool
+	gen       atomic.Uint64
 	paths     map[string]string
 	memIcons  map[string][]byte
 	pending   map[string]bool
@@ -68,12 +69,16 @@ func newAppIcons(root *core.Scope, extractor clip.AppIcon) *appIcons {
 	}
 }
 
+func (ic *appIcons) isIncognito() bool {
+	return ic != nil && ic.incognito.Load()
+}
+
 func (ic *appIcons) setIncognito(on bool) {
-	if ic == nil || ic.incognito == on {
+	if ic == nil || ic.incognito.Load() == on {
 		return
 	}
-	ic.incognito = on
-	ic.gen++
+	ic.incognito.Store(on)
+	ic.gen.Add(1)
 	clear(ic.memIcons)
 	clear(ic.pending)
 	clear(ic.failed)
@@ -96,7 +101,7 @@ func appIconCachePath(cacheDir, sourceID string) string {
 
 func (ic *appIcons) iconPath(sourceID string) string {
 	id := strings.TrimSpace(sourceID)
-	if ic == nil || id == "" || ic.incognito {
+	if ic == nil || id == "" || ic.isIncognito() {
 		return ""
 	}
 	_ = ic.version.Get()
@@ -108,9 +113,12 @@ func (ic *appIcons) iconPath(sourceID string) string {
 	}
 	ic.pending[id] = true
 	ctx := ic.ctx
-	gen := ic.gen
+	gen := ic.gen.Load()
 	cachePath := appIconCachePath(ic.cacheDir, id)
 	extractor := ic.extractor
+	stale := func() bool {
+		return ctx.Err() != nil || ic.isIncognito() || ic.gen.Load() != gen
+	}
 	go func() {
 		select {
 		case ic.sem <- struct{}{}:
@@ -118,7 +126,7 @@ func (ic *appIcons) iconPath(sourceID string) string {
 		case <-ctx.Done():
 			return
 		}
-		if ctx.Err() != nil {
+		if stale() {
 			return
 		}
 		if cachePath != "" {
@@ -128,6 +136,9 @@ func (ic *appIcons) iconPath(sourceID string) string {
 			}
 		}
 		data, err := extractor.ExtractIcon(ctx, id)
+		if stale() {
+			return
+		}
 		if err != nil || len(data) == 0 {
 			ic.finish(gen, id, "", err)
 			return
@@ -140,10 +151,17 @@ func (ic *appIcons) iconPath(sourceID string) string {
 			ic.finish(gen, id, "", err)
 			return
 		}
+		if stale() {
+			return
+		}
 		tmpPath := cachePath + ".tmp"
 		if err := os.WriteFile(tmpPath, data, 0o644); err != nil {
 			_ = os.Remove(tmpPath)
 			ic.finish(gen, id, "", err)
+			return
+		}
+		if stale() {
+			_ = os.Remove(tmpPath)
 			return
 		}
 		if err := os.Rename(tmpPath, cachePath); err != nil {
@@ -161,7 +179,7 @@ func (ic *appIcons) iconSource(sourceID string) core.ImageSource {
 	if ic == nil || id == "" {
 		return core.ImageSource{}
 	}
-	if !ic.incognito {
+	if !ic.isIncognito() {
 		if path := ic.iconPath(id); path != "" {
 			return core.ImageSource{URI: path}
 		}
@@ -176,7 +194,7 @@ func (ic *appIcons) iconSource(sourceID string) core.ImageSource {
 	}
 	ic.pending[id] = true
 	ctx := ic.ctx
-	gen := ic.gen
+	gen := ic.gen.Load()
 	extractor := ic.extractor
 	go func() {
 		select {
@@ -185,10 +203,13 @@ func (ic *appIcons) iconSource(sourceID string) core.ImageSource {
 		case <-ctx.Done():
 			return
 		}
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || ic.gen.Load() != gen {
 			return
 		}
 		data, err := extractor.ExtractIcon(ctx, id)
+		if ctx.Err() != nil || ic.gen.Load() != gen {
+			return
+		}
 		if err != nil || len(data) == 0 {
 			ic.finishMem(gen, id, nil, err)
 			return
@@ -205,7 +226,7 @@ func (ic *appIcons) finish(gen uint64, id, path string, err error) {
 		return
 	}
 	ic.root.Post(func() {
-		if ic.gen != gen {
+		if ic.gen.Load() != gen || ic.isIncognito() {
 			return
 		}
 		delete(ic.pending, id)
@@ -223,7 +244,7 @@ func (ic *appIcons) finishMem(gen uint64, id string, data []byte, err error) {
 		return
 	}
 	ic.root.Post(func() {
-		if ic.gen != gen {
+		if ic.gen.Load() != gen {
 			return
 		}
 		delete(ic.pending, id)

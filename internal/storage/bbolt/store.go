@@ -127,7 +127,7 @@ func (r clipRecord) toClip() clip.Clip {
 type Store struct {
 	dataDir string
 	matcher clip.Matcher
-	mu      sync.Mutex
+	mu      sync.RWMutex
 	mediaMu sync.Mutex
 	db      *bolt.DB
 }
@@ -186,21 +186,28 @@ func Open(dataDir string) (*Store, error) {
 // DataDir returns the directory backing this Store.
 func (s *Store) DataDir() string { return s.dataDir }
 
-func (s *Store) database() (*bolt.DB, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Store) withView(fn func(tx *bolt.Tx) error) error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if s.db == nil {
-		return nil, errStoreClosed
+		return errStoreClosed
 	}
-	return s.db, nil
+	return s.db.View(fn)
+}
+
+func (s *Store) withUpdate(fn func(tx *bolt.Tx) error) error {
+	// Hold RLock so concurrent writers cannot race with compaction/Close swapping s.db.
+	// bbolt serializes concurrent Update transactions internally.
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.db == nil {
+		return errStoreClosed
+	}
+	return s.db.Update(fn)
 }
 
 func (s *Store) Save(ctx context.Context, c clip.Clip) error {
 	if err := ctx.Err(); err != nil {
-		return err
-	}
-	db, err := s.database()
-	if err != nil {
 		return err
 	}
 	data, err := json.Marshal(toRecord(c))
@@ -208,9 +215,15 @@ func (s *Store) Save(ctx context.Context, c clip.Clip) error {
 		return fmt.Errorf("bbolt: marshal clip: %w", err)
 	}
 	idKey := []byte(c.ID)
+	// Always acquire s.mu before s.mediaMu to prevent deadlock with compaction.
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.db == nil {
+		return errStoreClosed
+	}
 	s.mediaMu.Lock()
 	defer s.mediaMu.Unlock()
-	return db.Update(func(tx *bolt.Tx) error {
+	return s.db.Update(func(tx *bolt.Tx) error {
 		clips := tx.Bucket(bucketClips)
 		hashes := tx.Bucket(bucketHashes)
 		if prevRaw := clips.Get(idKey); prevRaw != nil {
@@ -250,13 +263,9 @@ func (s *Store) FindByHash(ctx context.Context, hash string) (clip.Clip, bool, e
 	if err := ctx.Err(); err != nil {
 		return clip.Clip{}, false, err
 	}
-	db, err := s.database()
-	if err != nil {
-		return clip.Clip{}, false, err
-	}
 	var found clip.Clip
 	var ok bool
-	err = db.View(func(tx *bolt.Tx) error {
+	err := s.withView(func(tx *bolt.Tx) error {
 		hashes := tx.Bucket(bucketHashes)
 		clips := tx.Bucket(bucketClips)
 		id := hashes.Get([]byte(hash))
@@ -285,12 +294,8 @@ func (s *Store) Get(ctx context.Context, id string) (clip.Clip, error) {
 	if err := ctx.Err(); err != nil {
 		return clip.Clip{}, err
 	}
-	db, err := s.database()
-	if err != nil {
-		return clip.Clip{}, err
-	}
 	var found clip.Clip
-	err = db.View(func(tx *bolt.Tx) error {
+	err := s.withView(func(tx *bolt.Tx) error {
 		raw := tx.Bucket(bucketClips).Get([]byte(id))
 		if raw == nil {
 			return clip.ErrNotFound
@@ -312,12 +317,8 @@ func (s *Store) List(ctx context.Context, filter clip.Filter) ([]clip.Clip, erro
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	db, err := s.database()
-	if err != nil {
-		return nil, err
-	}
 	var out []clip.Clip
-	err = db.View(func(tx *bolt.Tx) error {
+	err := s.withView(func(tx *bolt.Tx) error {
 		return tx.Bucket(bucketClips).ForEach(func(_, v []byte) error {
 			var rec clipRecord
 			if err := json.Unmarshal(v, &rec); err != nil {
@@ -334,9 +335,9 @@ func (s *Store) List(ctx context.Context, filter clip.Filter) ([]clip.Clip, erro
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
+	s.mu.RLock()
 	matcher := s.matcher
-	s.mu.Unlock()
+	s.mu.RUnlock()
 	if matcher == nil {
 		matcher = clip.DefaultMatcher
 	}
@@ -400,6 +401,11 @@ func (s *Store) removeAndGCWithPolicy(
 			if err != nil {
 				return err
 			}
+		} else if policy.MaxBytes > 0 && s.dbFileSizeLocked()+s.mediaBytesLocked() > policy.MaxBytes {
+			_, liveDataBytes, err = collectReferencedMediaAndBytes(clips)
+			if err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -410,6 +416,10 @@ func (s *Store) removeAndGCWithPolicy(
 		if err := s.gcOrphanMedia(referenced); err != nil {
 			return removed, err
 		}
+		if err := s.compactIfNeededLocked(policy, liveDataBytes); err != nil {
+			return removed, err
+		}
+	} else if policy.MaxBytes > 0 && s.dbFileSizeLocked() > liveDataBytes && s.dbFileSizeLocked()+s.mediaBytesLocked() > policy.MaxBytes {
 		if err := s.compactIfNeededLocked(policy, liveDataBytes); err != nil {
 			return removed, err
 		}
@@ -530,8 +540,9 @@ func (s *Store) StorageUsage(ctx context.Context) (clip.StorageStats, error) {
 	if err := ctx.Err(); err != nil {
 		return clip.StorageStats{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// Always acquire s.mu before s.mediaMu to prevent deadlock with compaction.
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if s.db == nil {
 		return clip.StorageStats{}, errStoreClosed
 	}
@@ -746,12 +757,8 @@ func (s *Store) ListTombstones(ctx context.Context) (map[string]time.Time, error
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	db, err := s.database()
-	if err != nil {
-		return nil, err
-	}
 	out := make(map[string]time.Time)
-	err = db.View(func(tx *bolt.Tx) error {
+	err := s.withView(func(tx *bolt.Tx) error {
 		tb := tx.Bucket(bucketTombstones)
 		if tb == nil {
 			return nil
@@ -779,11 +786,7 @@ func (s *Store) PutTombstones(ctx context.Context, tombstones map[string]time.Ti
 	if len(tombstones) == 0 {
 		return nil
 	}
-	db, err := s.database()
-	if err != nil {
-		return err
-	}
-	return db.Update(func(tx *bolt.Tx) error {
+	return s.withUpdate(func(tx *bolt.Tx) error {
 		tb, err := tx.CreateBucketIfNotExists(bucketTombstones)
 		if err != nil {
 			return err
@@ -815,11 +818,7 @@ func (s *Store) DeleteTombstone(ctx context.Context, hash string) error {
 	if hash == "" {
 		return nil
 	}
-	db, err := s.database()
-	if err != nil {
-		return err
-	}
-	return db.Update(func(tx *bolt.Tx) error {
+	return s.withUpdate(func(tx *bolt.Tx) error {
 		tb := tx.Bucket(bucketTombstones)
 		if tb == nil {
 			return nil
