@@ -13,7 +13,7 @@ _Avoid_: 系统粘贴板、OS 剪贴板、原生剪贴板
 _Avoid_: 条目、记录、项目、片段、item、snippet
 
 **Clip History**:
-GoPaste 在本地维护的、受留存上限约束的 **Clip** 集合。
+GoPaste 在本地维护的、受存储上限约束的 **Clip** 集合。
 _Avoid_: 剪切板、历史列表、剪贴板仓库
 
 **Clip Kind**:
@@ -21,7 +21,7 @@ _Avoid_: 剪切板、历史列表、剪贴板仓库
 _Avoid_: 类型、分类、格式、type、category
 
 **Pinned Clip**:
-被用户显式固定、免于滚动淘汰和一键清空的 **Clip**。
+被用户显式固定、免于存储上限滚动淘汰与按时间范围删除的 **Clip**（仅在用户确认「删除全部」时一并移除）。
 _Avoid_: 收藏、置顶项、锁定条目、favorite
 
 **Sensitive Clip**:
@@ -67,3 +67,7 @@ _Avoid_: token、PAT、密钥（连接引导的粘贴输入框按界面约定例
 **System Notification**:
 由操作系统通知中心展示、在 **Main Panel** 失焦或关闭后仍可见的提醒。
 _Avoid_: 页内横幅、弹窗、toast
+
+**Incognito Mode**:
+GoPaste 提供的临时隐私会话模式；期间 **Clip History** 仅保存在初始为空的内存中，不落盘且不同步至 **Sync Repository**，退出后立即清空，但不干预外部应用对 **System Clipboard** 的读写。
+_Avoid_: 无痕模型、隐私模式、隐身模式、临时剪贴板
