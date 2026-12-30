@@ -266,7 +266,8 @@ func lowLevelKeyboardProc(nCode, wParam, lParam uintptr) uintptr {
 	if sess == nil {
 		return callNextHook(nCode, wParam, lParam)
 	}
-	info := (*kbdLLHookStruct)(unsafe.Pointer(lParam))
+	var info *kbdLLHookStruct
+	*(*uintptr)(unsafe.Pointer(&info)) = lParam
 	switch sess.matcher.handleKey(uint32(wParam), info.vkCode, info.dwExtraInfo, isKeyDownAsync) {
 	case shortcutSwallow:
 		return 1
