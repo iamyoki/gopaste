@@ -250,6 +250,13 @@ type AppIcon interface {
 	ExtractIcon(ctx context.Context, sourceID string) ([]byte, error)
 }
 
+// FileIcon extracts a PNG icon for a file extension (e.g. ".jpg", ".mp4")
+// representing the OS default associated application or file type without
+// requiring the file to exist on disk.
+type FileIcon interface {
+	ExtractFileIcon(ctx context.Context, ext string) ([]byte, error)
+}
+
 // Syncer synchronizes Clip History snapshots with a remote repository.
 type Syncer interface {
 	PushSnapshot(ctx context.Context, clips []Clip) error

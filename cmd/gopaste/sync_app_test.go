@@ -1063,16 +1063,22 @@ func TestManualUploadRejectsFileOver10MiB(t *testing.T) {
 	panel.Key("up")
 	panel.Key("space")
 	preview := app.Surface("id:preview-panel")
-	if !preview.Exists("id:action-upload-source") {
-		t.Fatal("expected Upload Source File button in preview panel for video clip")
+	if preview.Exists("id:action-upload-source") {
+		t.Fatal("expected Upload Source File button removed from preview panel")
 	}
-	preview.Press("id:action-upload-source")
+	preview.Key("escape")
 	app.Settle()
 
-	if !preview.Exists("id:upload-error") {
+	if !panel.Exists("id:action-upload-source") {
+		t.Fatal("expected Upload Source File action in main panel detail metadata row")
+	}
+	panel.Press("id:action-upload-source")
+	app.Settle()
+
+	if !panel.Exists("id:upload-error") {
 		t.Fatal("expected clear rejection message for >10 MiB file")
 	}
-	if msg := preview.Find("id:upload-error").Text; !strings.Contains(msg, "10 MiB") {
+	if msg := panel.Find("id:upload-error").Text; !strings.Contains(msg, "10 MiB") {
 		t.Fatalf("unexpected upload rejection message: %q", msg)
 	}
 	if got := gh.uploadCalls.Load(); got != 0 {

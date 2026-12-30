@@ -141,15 +141,6 @@ func (a *App) footerSyncButtonNode(cx *core.Scope) core.Node {
 	}
 }
 
-func (a *App) uploadSourceFileNode(cx *core.Scope, c clip.Clip) core.Node {
-	return core.Show{
-		When: func() bool { return a.incognito == nil || !a.incognito.Get() },
-		Then: func(cx *core.Scope) core.Node {
-			return uploadSourceFileView(cx, a.sync, c)
-		},
-	}
-}
-
 func (a *App) syncMetaRowNode(cx *core.Scope, c clip.Clip) core.Node {
 	return core.Show{
 		When: func() bool { return a.incognito == nil || !a.incognito.Get() },
@@ -669,57 +660,6 @@ func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node 
 								TestID:      "upload-status",
 								ContentFunc: st.uploadStatus.Get,
 								Style:       typeCaption.Merge(core.Style{TextAlign: core.TextAlignRight, Color: core.ColorSuccess}),
-							}
-						},
-					},
-				},
-			}
-		},
-	}
-}
-
-func uploadSourceFileView(cx *core.Scope, st *syncController, c clip.Clip) core.Node {
-	if st == nil || !isFileLikeKind(c.Kind) || c.FilePath == "" {
-		return nil
-	}
-	clipCopy := c
-	return core.Show{
-		When: st.connected.Get,
-		Then: func(cx *core.Scope) core.Node {
-			return core.View{
-				Style: core.Style{Gap: spaceXS},
-				Children: []core.Node{
-					ui.Tooltip{
-						TextFunc: func() string { return locales.ActionUploadSourceTooltip(cx) },
-						Trigger: ui.Button{
-							TestID:   "action-upload-source",
-							TextFunc: func() string { return locales.ActionUploadSource(cx) },
-							Icon:     lucide.CloudUpload,
-							Variant:  ui.ButtonOutline,
-							Size:     ui.SizeSmall,
-							Disabled: st.uploading.Get,
-							OnPress:  func() { st.uploadClipSource(clipCopy) },
-						},
-					},
-					core.Show{
-						When: func() bool { return st.uploadClipID.Get() == clipCopy.ID && st.uploadError.Get() != "" },
-						Then: func(cx *core.Scope) core.Node {
-							return core.Text{
-								TestID:      "upload-error",
-								ContentFunc: st.uploadError.Get,
-								Style:       typeCaption.Merge(core.Style{Color: ui.ColorDown}),
-							}
-						},
-					},
-					core.Show{
-						When: func() bool {
-							return st.uploadClipID.Get() == clipCopy.ID && st.uploadError.Get() == "" && st.uploadStatus.Get() != ""
-						},
-						Then: func(cx *core.Scope) core.Node {
-							return core.Text{
-								TestID:      "upload-status",
-								ContentFunc: st.uploadStatus.Get,
-								Style:       typeCaption.Merge(core.Style{Color: core.ColorSuccess}),
 							}
 						},
 					},

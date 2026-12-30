@@ -103,40 +103,38 @@ func (darwinAppIcon) ExtractIcon(ctx context.Context, sourceID string) ([]byte, 
 			extractErr = errors.New("platform: iconForFile returned nil")
 			return
 		}
-		tiff := icon.Send(objc.RegisterName("TIFFRepresentation"))
-		if tiff == 0 {
-			extractErr = errors.New("platform: icon TIFFRepresentation failed")
-			return
-		}
-		repCls := objc.GetClass("NSBitmapImageRep")
-		if repCls == 0 {
-			extractErr = errors.New("platform: NSBitmapImageRep unavailable")
-			return
-		}
-		rep := objc.ID(repCls).Send(objc.RegisterName("imageRepWithData:"), tiff)
-		if rep == 0 {
-			extractErr = errors.New("platform: NSBitmapImageRep failed")
-			return
-		}
-		pngData := rep.Send(objc.RegisterName("representationUsingType:properties:"), uintptr(nsBitmapImageTypePNG), objc.ID(0))
-		if pngData == 0 {
-			extractErr = errors.New("platform: PNG representation failed")
-			return
-		}
-		length := int(pngData.Send(objc.RegisterName("length")))
-		if length <= 0 {
-			extractErr = errors.New("platform: empty PNG data")
-			return
-		}
-		ptr := objc.Send[unsafe.Pointer](pngData, objc.RegisterName("bytes"))
-		if ptr == nil {
-			extractErr = errors.New("platform: nil PNG bytes")
-			return
-		}
-		data = append([]byte(nil), unsafe.Slice((*byte)(ptr), length)...)
+		data, extractErr = nsImageToPNG(icon)
 	})
 	if extractErr != nil {
 		return nil, extractErr
 	}
 	return data, nil
+}
+
+func nsImageToPNG(icon objc.ID) ([]byte, error) {
+	tiff := icon.Send(objc.RegisterName("TIFFRepresentation"))
+	if tiff == 0 {
+		return nil, errors.New("platform: icon TIFFRepresentation failed")
+	}
+	repCls := objc.GetClass("NSBitmapImageRep")
+	if repCls == 0 {
+		return nil, errors.New("platform: NSBitmapImageRep unavailable")
+	}
+	rep := objc.ID(repCls).Send(objc.RegisterName("imageRepWithData:"), tiff)
+	if rep == 0 {
+		return nil, errors.New("platform: NSBitmapImageRep failed")
+	}
+	pngData := rep.Send(objc.RegisterName("representationUsingType:properties:"), uintptr(nsBitmapImageTypePNG), objc.ID(0))
+	if pngData == 0 {
+		return nil, errors.New("platform: PNG representation failed")
+	}
+	length := int(pngData.Send(objc.RegisterName("length")))
+	if length <= 0 {
+		return nil, errors.New("platform: empty PNG data")
+	}
+	ptr := objc.Send[unsafe.Pointer](pngData, objc.RegisterName("bytes"))
+	if ptr == nil {
+		return nil, errors.New("platform: nil PNG bytes")
+	}
+	return append([]byte(nil), unsafe.Slice((*byte)(ptr), length)...), nil
 }

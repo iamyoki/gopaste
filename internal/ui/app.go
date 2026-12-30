@@ -115,6 +115,7 @@ type App struct {
 	focusRestorer         clip.FocusRestorer
 	ocrAdapter            clip.OCR
 	appIconAdapter        clip.AppIcon
+	fileIconAdapter       clip.FileIcon
 	sourceNameFn          func(sourceID, fallback string) string
 	watcher               *clipboardWatcher
 	settingsStore         clip.SettingsStore
@@ -131,6 +132,7 @@ type App struct {
 	dragExportDir         string
 	openDirFn             func(cx *core.Scope, path string)
 	appIcons              *appIcons
+	fileIcons             *fileIcons
 	ocr                   *ocrState
 	preview               *previewState
 	quickLookFn           func(cx *core.Scope, path string) bool
@@ -219,6 +221,7 @@ func (a *App) Mount(cx *core.Scope) {
 	a.media = newMediaThumbs(cx, a.dragExportDir)
 	a.media.clearDragExports()
 	a.appIcons = newAppIcons(cx, a.appIconAdapter)
+	a.fileIcons = newFileIcons(cx, a.fileIconAdapter)
 	a.ocr = newOCRState(a, cx)
 	a.preview = newPreviewState(cx, a.quickLookFn)
 
@@ -706,7 +709,7 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 																}
 																return locales.MenuIncognito(cx)
 															},
-															Icon:     lucide.EyeOff,
+															Icon:     lucide.Ghost,
 															OnSelect: a.toggleIncognito,
 														},
 														ui.MenuSeparator{},

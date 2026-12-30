@@ -390,8 +390,8 @@ func TestIncognitoModeFullLifecycleAndZeroDiskIsolation(t *testing.T) {
 		t.Fatal("expected incognito-exit-confirm-dialog when exiting non-empty Incognito Mode")
 	}
 	dlgText := strings.Join(panel.Texts(), " ")
-	if !strings.Contains(dlgText, "System Clipboard") {
-		t.Fatalf("expected exit confirmation copy to mention external System Clipboard boundary, texts=%v", panel.Texts())
+	if !strings.Contains(dlgText, "Incognito data stays in memory, never syncs, and clears on exit.") {
+		t.Fatalf("expected simplified exit confirmation copy, texts=%v", panel.Texts())
 	}
 
 	// Cancel keeps incognito mode and all 5 clips intact.
@@ -483,7 +483,7 @@ func TestIncognitoModeChineseCopyAndBoundary(t *testing.T) {
 	panel.Press("id:incognito-active-btn")
 	app.Advance(30 * time.Millisecond)
 	allText := strings.Join(panel.Texts(), " ")
-	if !strings.Contains(allText, "系统剪贴板") {
-		t.Fatalf("expected zh-Hans exit dialog to mention '系统剪贴板' boundary, texts=%v", panel.Texts())
+	if !strings.Contains(allText, "无痕模式中的数据不落盘不同步，退出即清空") {
+		t.Fatalf("expected simplified zh-Hans exit dialog copy, texts=%v", panel.Texts())
 	}
 }

@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"strconv"
-
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -189,7 +187,7 @@ func (a *App) incognitoActiveButtonNode(cx *core.Scope) core.Node {
 					},
 					Children: []core.Node{
 						core.Icon{
-							SVG:   lucide.EyeOff(),
+							SVG:   lucide.Ghost(),
 							Style: core.Style{Width: core.Pt(13), Height: core.Pt(13), FlexShrink: core.NoShrink},
 						},
 						core.Text{
@@ -212,7 +210,7 @@ func (a *App) incognitoExitConfirmDialogNode(cx *core.Scope) core.Node {
 		OnOpenChange: func(open bool, _ base.Reason) { a.incognitoExitConfirmOpen.Set(open) },
 		TitleFunc:    func() string { return locales.IncognitoExitConfirmTitle(cx) },
 		DescriptionFunc: func() string {
-			return locales.IncognitoExitConfirmDesc(cx, strconv.Itoa(len(a.allClips.Get())))
+			return locales.IncognitoExitConfirmDesc(cx)
 		},
 		Actions: []ui.AlertAction{
 			{

@@ -8,9 +8,9 @@ menuSync: 同步
 menuIncognito: 无痕模式
 menuExitIncognito: 退出无痕模式
 incognitoActive: 无痕模式中
-incognitoActiveTooltip: 退出无痕模式。数据仅存内存、不落盘不同步；不控制外部应用的系统剪贴板记录。
+incognitoActiveTooltip: 无痕模式中的数据不落盘不同步，退出即清空
 incognitoExitConfirmTitle: 退出无痕模式？
-incognitoExitConfirmDesc: 退出将清空本次会话中的所有内存 Clip（共 {count} 条），不会写入磁盘或同步。外部应用的系统剪贴板记录不受 GoPaste 控制。
+incognitoExitConfirmDesc: 无痕模式中的数据不落盘不同步，退出即清空。
 incognitoExitConfirmAction: 退出并清空
 menuSettings: 设置
 menuQuit: 退出
@@ -91,8 +91,8 @@ settingsStorageCapLabel: 存储上限
 settingsStorageUsageWithCap: "当前占用 {used} / {cap}"
 settingsStorageUsageUnlimited: "当前占用 {used}"
 settingsPinnedExceedsCapWarning: "仅 Pinned Clip 已超过存储上限，不会被自动淘汰。可调高上限或手动清理。"
-settingsDeleteLabel: 删除 Clip
-settingsDeleteButton: 删除…
+settingsDeleteLabel: 删除数据
+settingsDeleteButton: 操作
 settingsDeleteRangeLastHour: 1 小时内
 settingsDeleteRangeLastDay: 1 天内
 settingsDeleteRangeLast7Days: 7 天内
@@ -106,7 +106,7 @@ settingsDeleteConfirmAction: 删除
 settingsIncognitoDataDisabled: 无痕模式下暂不可修改数据设置
 settingsDirClipData: 剪贴板数据
 settingsDirAppIcons: 应用图标缓存
-settingsDirDragExport: 拖拽导出临时文件
+settingsDirDragExport: 临时文件
 settingsDirOpen: 打开目录
 settingsDirNotCreated: 尚未创建
 settingsDirNotCreatedTooltip: 该目录尚未创建

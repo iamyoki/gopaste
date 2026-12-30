@@ -538,9 +538,22 @@ func (a *App) clipRowThumb(r core.ListRow) core.Node {
 				},
 				Children: []core.Node{
 					core.Dynamic(func(_ *core.Scope) core.Node {
+						c, ok := a.clipRowClip(r)
 						icon := lucide.ImageOff
-						if c, ok := a.clipRowClip(r); ok && c.Kind == clip.KindVideo {
+						if ok && c.Kind == clip.KindVideo {
 							icon = lucide.Film
+						}
+						if ok && a.fileIcons != nil {
+							if ext := clipFileExtension(c); ext != "" {
+								if src := a.fileIcons.iconSource(ext); !src.Empty() {
+									return core.Image{
+										TestIDFunc: func() string { return fmt.Sprintf("clip-thumb-fileicon-%d", r.Index()) },
+										Source:     src,
+										ResizeMode: core.Contain,
+										Style:      core.Style{Width: core.Pt(20), Height: core.Pt(20), FlexShrink: core.NoShrink},
+									}
+								}
+							}
 						}
 						return core.Icon{
 							SVG:   icon(),
@@ -773,7 +786,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 						return nil
 					}
 					if a.media != nil && a.media.isPathMissing(imgPath) {
-						return detailMissingFileCard(cx, imgClip.Kind)
+						return a.detailMissingFileCard(cx, imgClip)
 					}
 					return detailMediaPreviewButton(
 						mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(imgClip)),
@@ -813,7 +826,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				videoClip := c
 				previewNode = core.Dynamic(func(cx *core.Scope) core.Node {
 					if videoClip.FilePath != "" && a.media != nil && a.media.isPathMissing(videoClip.FilePath) {
-						return detailMissingFileCard(cx, videoClip.Kind)
+						return a.detailMissingFileCard(cx, videoClip)
 					}
 					if videoClip.FilePath != "" && a.media != nil && a.media.videoFrameFailed(videoClip.FilePath) {
 						errCard := core.View{
@@ -830,10 +843,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 								Padding:        core.Symmetric(spaceMD, spaceLG),
 							},
 							Children: []core.Node{
-								core.Icon{
-									SVG:   lucide.Film(),
-									Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), FlexShrink: core.NoShrink, Color: core.ColorTextMuted},
-								},
+								a.fallbackFileIconNode(videoClip, lucide.Film, 32, 18, "detail-video-error-file-icon"),
 								core.Text{
 									ContentFunc: func() string { return locales.PreviewVideoError(cx) },
 									Style:       typeCaption.Merge(core.Style{Color: core.ColorTextMuted, TextAlign: core.TextAlignCenter}),
@@ -894,7 +904,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				audioClip := c
 				previewNode = core.Dynamic(func(cx *core.Scope) core.Node {
 					if audioClip.FilePath != "" && a.media != nil && a.media.isPathMissing(audioClip.FilePath) {
-						return detailMissingFileCard(cx, audioClip.Kind)
+						return a.detailMissingFileCard(cx, audioClip)
 					}
 					return detailMediaPreviewButton(
 						mergeDragProps(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, a.media.dragFilesProps(audioClip)),
@@ -907,7 +917,7 @@ func (a *App) detailPane(cx *core.Scope) core.Node {
 				if fileClip.FilePath != "" && a.media != nil {
 					previewNode = core.Dynamic(func(cx *core.Scope) core.Node {
 						if a.media.isPathMissing(fileClip.FilePath) {
-							return detailMissingFileCard(cx, fileClip.Kind)
+							return a.detailMissingFileCard(cx, fileClip)
 						}
 						return nil
 					})
@@ -1178,13 +1188,13 @@ func detailMediaPreviewButton(drag core.DesktopViewProps, onPress func(), child 
 	}
 }
 
-func detailMissingFileCard(cx *core.Scope, kind clip.Kind) core.Node {
+func (a *App) detailMissingFileCard(cx *core.Scope, c clip.Clip) core.Node {
 	icon := lucide.FileX
-	if kind == clip.KindImage {
+	if c.Kind == clip.KindImage {
 		icon = lucide.ImageOff
-	} else if kind == clip.KindVideo {
+	} else if c.Kind == clip.KindVideo {
 		icon = lucide.Film
-	} else if kind == clip.KindAudio {
+	} else if c.Kind == clip.KindAudio {
 		icon = lucide.AudioLines
 	}
 	return core.View{
@@ -1202,10 +1212,7 @@ func detailMissingFileCard(cx *core.Scope, kind clip.Kind) core.Node {
 			Padding:        core.Symmetric(spaceMD, spaceLG),
 		},
 		Children: []core.Node{
-			core.Icon{
-				SVG:   icon(),
-				Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), FlexShrink: core.NoShrink, Color: core.ColorTextMuted},
-			},
+			a.fallbackFileIconNode(c, icon, 32, 18, "detail-missing-file-icon"),
 			core.Text{
 				ContentFunc:   func() string { return locales.MissingSourceFile(cx) },
 				MaxLines:      1,

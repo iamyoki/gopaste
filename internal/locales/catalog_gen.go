@@ -59,7 +59,6 @@ func For(cx *core.Scope) Messages {
 // its method, for code that calls the messages by name, such as a
 // binding that declares them to another language.
 var Parameters = map[string][]string{
-	"IncognitoExitConfirmDesc":       {"count"},
 	"OcrErrorPrefix":                 {"error_"},
 	"HotkeyHint":                     {"shortcut"},
 	"SettingsHotkeyCurrent":          {"shortcut"},
@@ -86,7 +85,6 @@ var Parameters = map[string][]string{
 // catalog.
 type Translation struct {
 	Texts                          map[string]string
-	IncognitoExitConfirmDesc       func(count string) string
 	OcrErrorPrefix                 func(error_ string) string
 	HotkeyHint                     func(shortcut string) string
 	SettingsHotkeyCurrent          func(shortcut string) string
@@ -125,6 +123,7 @@ const (
 	textIncognitoActive
 	textIncognitoActiveTooltip
 	textIncognitoExitConfirmTitle
+	textIncognitoExitConfirmDesc
 	textIncognitoExitConfirmAction
 	textMenuSettings
 	textMenuQuit
@@ -338,6 +337,7 @@ var keyOfText = [numTexts]string{
 	"incognitoActive",
 	"incognitoActiveTooltip",
 	"incognitoExitConfirmTitle",
+	"incognitoExitConfirmDesc",
 	"incognitoExitConfirmAction",
 	"menuSettings",
 	"menuQuit",
@@ -547,8 +547,9 @@ Sync
 Incognito Mode
 Exit Incognito Mode
 Incognito
-Exit Incognito Mode. Data stays in memory with no disk writes or sync; external apps' System Clipboard history is not controlled.
+Incognito data stays in memory, never syncs, and clears on exit
 Exit Incognito Mode?
+Incognito data stays in memory, never syncs, and clears on exit.
 Exit & Clear
 Settings
 Quit
@@ -622,8 +623,8 @@ Launch at login
 Data
 Storage limit
 Pinned Clips alone exceed the storage limit and will be kept. Raise the limit or delete them manually.
-Delete history
-Delete…
+Delete data
+Actions
 Last 1 hour
 Last 24 hours
 Last 7 days
@@ -635,7 +636,7 @@ Delete
 Data changes are disabled during Incognito Mode
 Clip data
 App icon cache
-Drag-export temporary files
+Temporary files
 Open folder
 Not created yet
 This directory has not been created yet
@@ -758,8 +759,9 @@ GoPaste 剪贴板
 无痕模式
 退出无痕模式
 无痕模式中
-退出无痕模式。数据仅存内存、不落盘不同步；不控制外部应用的系统剪贴板记录。
+无痕模式中的数据不落盘不同步，退出即清空
 退出无痕模式？
+无痕模式中的数据不落盘不同步，退出即清空。
 退出并清空
 设置
 退出
@@ -833,8 +835,8 @@ OCR Text
 数据
 存储上限
 仅 Pinned Clip 已超过存储上限，不会被自动淘汰。可调高上限或手动清理。
-删除 Clip
-删除…
+删除数据
+操作
 1 小时内
 1 天内
 7 天内
@@ -846,7 +848,7 @@ OCR Text
 无痕模式下暂不可修改数据设置
 剪贴板数据
 应用图标缓存
-拖拽导出临时文件
+临时文件
 打开目录
 尚未创建
 该目录尚未创建
@@ -1027,7 +1029,6 @@ func textFor(cx *core.Scope, i int) string {
 // Register the catalog's message schema for runtime partial merges.
 func init() {
 	Catalog.Define(keyOfText[:],
-		i18n.MessageSpec{Key: "incognitoExitConfirmDesc", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "ocrErrorPrefix", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hotkeyHint", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsHotkeyCurrent", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
@@ -1079,9 +1080,6 @@ func Supply(lang string, t Translation) {
 		maps.Copy(next, *old)
 	}
 	s := next[lang]
-	if t.IncognitoExitConfirmDesc != nil {
-		s.IncognitoExitConfirmDesc = t.IncognitoExitConfirmDesc
-	}
 	if t.OcrErrorPrefix != nil {
 		s.OcrErrorPrefix = t.OcrErrorPrefix
 	}
@@ -1220,7 +1218,7 @@ func IncognitoActive(cx *core.Scope) string { return textFor(cx, textIncognitoAc
 // IncognitoActive is the package's IncognitoActive in the language of msgs.
 func (msgs Messages) IncognitoActive() string { return msgs.text(textIncognitoActive) }
 
-// IncognitoActiveTooltip says "Exit Incognito Mode. Data stays in memory with no disk writes or sync; external apps' System Clipboard history is not controlled."
+// IncognitoActiveTooltip says "Incognito data stays in memory, never syncs, and clears on exit"
 // in the language the app shows under cx.
 func IncognitoActiveTooltip(cx *core.Scope) string { return textFor(cx, textIncognitoActiveTooltip) }
 
@@ -1238,49 +1236,15 @@ func (msgs Messages) IncognitoExitConfirmTitle() string {
 	return msgs.text(textIncognitoExitConfirmTitle)
 }
 
-// IncognitoExitConfirmDesc says "Exiting clears all {count} in-memory Clips without writing to disk or syncing. External apps' System Clipboard history is not controlled by GoPaste."
+// IncognitoExitConfirmDesc says "Incognito data stays in memory, never syncs, and clears on exit."
 // in the language the app shows under cx.
-func IncognitoExitConfirmDesc(cx *core.Scope, count string) string {
-	return For(cx).IncognitoExitConfirmDesc(count)
+func IncognitoExitConfirmDesc(cx *core.Scope) string {
+	return textFor(cx, textIncognitoExitConfirmDesc)
 }
 
 // IncognitoExitConfirmDesc is the package's IncognitoExitConfirmDesc in the language of msgs.
-func (msgs Messages) IncognitoExitConfirmDesc(count string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.IncognitoExitConfirmDesc(count))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "incognitoExitConfirmDesc", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].IncognitoExitConfirmDesc; f != nil {
-					return f(count)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "incognitoExitConfirmDesc", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].IncognitoExitConfirmDesc; f != nil {
-					return f(count)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "Exiting clears all " + msgs.arg(count) + " in-memory Clips without writing to disk or syncing. External apps' System Clipboard history is not controlled by GoPaste."
-		case "zh-Hans":
-			return "退出将清空本次会话中的所有内存 Clip（共 " + count + " 条），不会写入磁盘或同步。外部应用的系统剪贴板记录不受 GoPaste 控制。"
-		}
-	}
+func (msgs Messages) IncognitoExitConfirmDesc() string {
+	return msgs.text(textIncognitoExitConfirmDesc)
 }
 
 // IncognitoExitConfirmAction says "Exit & Clear"
@@ -2157,14 +2121,14 @@ func (msgs Messages) SettingsPinnedExceedsCapWarning() string {
 	return msgs.text(textSettingsPinnedExceedsCapWarning)
 }
 
-// SettingsDeleteLabel says "Delete history"
+// SettingsDeleteLabel says "Delete data"
 // in the language the app shows under cx.
 func SettingsDeleteLabel(cx *core.Scope) string { return textFor(cx, textSettingsDeleteLabel) }
 
 // SettingsDeleteLabel is the package's SettingsDeleteLabel in the language of msgs.
 func (msgs Messages) SettingsDeleteLabel() string { return msgs.text(textSettingsDeleteLabel) }
 
-// SettingsDeleteButton says "Delete…"
+// SettingsDeleteButton says "Actions"
 // in the language the app shows under cx.
 func SettingsDeleteButton(cx *core.Scope) string { return textFor(cx, textSettingsDeleteButton) }
 
@@ -2370,7 +2334,7 @@ func SettingsDirAppIcons(cx *core.Scope) string { return textFor(cx, textSetting
 // SettingsDirAppIcons is the package's SettingsDirAppIcons in the language of msgs.
 func (msgs Messages) SettingsDirAppIcons() string { return msgs.text(textSettingsDirAppIcons) }
 
-// SettingsDirDragExport says "Drag-export temporary files"
+// SettingsDirDragExport says "Temporary files"
 // in the language the app shows under cx.
 func SettingsDirDragExport(cx *core.Scope) string { return textFor(cx, textSettingsDirDragExport) }
 

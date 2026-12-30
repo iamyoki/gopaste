@@ -586,17 +586,23 @@ func previewHeaderTitle(cx *core.Scope, kind clip.Kind, fileName, rawURL string)
 	return locales.PreviewTitle(cx)
 }
 
-func previewMissingFileCard(cx *core.Scope, testID string, icon func() *core.SVG) core.Node {
-	return previewStageCard(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, core.All(spaceXL), core.Style{
+func (a *App) previewMissingFileCard(cx *core.Scope, c clip.Clip, testID string, icon func() *core.SVG, fill bool) core.Node {
+	style := core.Style{
 		AlignItems:     core.AlignCenter,
 		JustifyContent: core.JustifyCenter,
 		Gap:            spaceSM,
 		Height:         core.Pt(120),
-	},
-		core.Icon{
-			SVG:   icon(),
-			Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), Color: core.ColorTextMuted},
-		},
+	}
+	if fill {
+		style = ui.FillRest.Merge(core.Style{
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			Gap:            spaceSM,
+			MinHeight:      core.Pt(180),
+		})
+	}
+	return previewStageCard(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, core.All(spaceXL), style,
+		a.fallbackFileIconNode(c, icon, 40, 24, testID+"-icon"),
 		core.Text{
 			TestID:      testID,
 			ContentFunc: func() string { return locales.MissingSourceFile(cx) },
@@ -1213,7 +1219,7 @@ func (a *App) previewImageNode(cx *core.Scope, c clip.Clip) core.Node {
 
 	stageOrMissing := core.Dynamic(func(cx *core.Scope) core.Node {
 		if a.media != nil && a.media.isPathMissing(imgPath) {
-			return previewMissingFileCard(cx, "preview-image-missing", lucide.ImageOff)
+			return a.previewMissingFileCard(cx, c, "preview-image-missing", lucide.ImageOff, false)
 		}
 		return viewport
 	})
@@ -1243,24 +1249,21 @@ func (a *App) previewVideoNode(cx *core.Scope, c clip.Clip) core.Node {
 	videoErr := core.NewSignal(cx, "")
 	path := c.FilePath
 	videoClip := c
-	stage := core.Scroll{
-		Style: ui.FillRest,
+	stage := core.View{
+		Style: ui.FillRest.Merge(core.Style{MinHeight: core.Pt(180)}),
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				if a.media != nil && a.media.isPathMissing(path) {
-					return previewMissingFileCard(cx, "preview-video-missing", lucide.Film)
+					return a.previewMissingFileCard(cx, videoClip, "preview-video-missing", lucide.Film, true)
 				}
 				if videoErr.Get() != "" {
-					return previewStageCard(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, core.All(spaceXL), core.Style{
+					return previewStageCard(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, core.All(spaceXL), ui.FillRest.Merge(core.Style{
 						AlignItems:     core.AlignCenter,
 						JustifyContent: core.JustifyCenter,
 						Gap:            spaceSM,
-						MinHeight:      core.Pt(160),
-					},
-						core.Icon{
-							SVG:   lucide.Film(),
-							Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), Color: core.ColorTextMuted},
-						},
+						MinHeight:      core.Pt(180),
+					}),
+						a.fallbackFileIconNode(videoClip, lucide.Film, 40, 24, "preview-video-error-icon"),
 						core.Text{
 							TestID:      "preview-video-error",
 							ContentFunc: func() string { return locales.PreviewVideoError(cx) },
@@ -1279,7 +1282,7 @@ func (a *App) previewVideoNode(cx *core.Scope, c clip.Clip) core.Node {
 				}
 				// Use WindowDragOff instead of dragFilesProps so pointer drags on
 				// the native video control bar and scrubber are never intercepted.
-				return previewStageCard(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, core.Edges{}, core.Style{FlexShrink: core.NoShrink},
+				return previewStageCard(core.DesktopViewProps{WindowDrag: core.WindowDragOff}, core.Edges{}, ui.FillRest.Merge(core.Style{MinHeight: core.Pt(180)}),
 					core.Video{
 						TestID:     "preview-video",
 						Source:     path,
@@ -1287,8 +1290,9 @@ func (a *App) previewVideoNode(cx *core.Scope, c clip.Clip) core.Node {
 						Controls:   true,
 						ResizeMode: core.Contain,
 						Style: core.Style{
-							Width:  core.Pct(100),
-							Height: core.Pt(320),
+							Width:    core.Pct(100),
+							Height:   core.Pct(100),
+							FlexGrow: 1,
 						},
 						OnError: func(err error) {
 							if a.media != nil {
@@ -1309,7 +1313,7 @@ func (a *App) previewVideoNode(cx *core.Scope, c clip.Clip) core.Node {
 	if openBtn := a.previewOpenActionNode(cx, c); openBtn != nil {
 		rightActions = append(rightActions, openBtn)
 	}
-	return previewScaffold(nil, rightActions, stage, a.uploadSourceFileNode(cx, c))
+	return previewScaffold(nil, rightActions, stage)
 }
 
 func (a *App) previewAudioNode(cx *core.Scope, c clip.Clip) core.Node {
@@ -1376,7 +1380,7 @@ func (a *App) previewAudioNode(cx *core.Scope, c clip.Clip) core.Node {
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				if c.FilePath != "" && a.media != nil && a.media.isPathMissing(c.FilePath) {
-					return previewMissingFileCard(cx, "preview-audio-missing", lucide.AudioLines)
+					return a.previewMissingFileCard(cx, c, "preview-audio-missing", lucide.AudioLines, false)
 				}
 				return playerCard
 			}),
@@ -1386,7 +1390,7 @@ func (a *App) previewAudioNode(cx *core.Scope, c clip.Clip) core.Node {
 	if openBtn := a.previewOpenActionNode(cx, c); openBtn != nil {
 		rightActions = append(rightActions, openBtn)
 	}
-	return previewScaffold(nil, rightActions, stage, a.uploadSourceFileNode(cx, c))
+	return previewScaffold(nil, rightActions, stage)
 }
 
 func (a *App) canQuickLook(cx *core.Scope) bool {
@@ -1433,7 +1437,7 @@ func (a *App) previewFileNode(cx *core.Scope, c clip.Clip) core.Node {
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				if c.FilePath != "" && a.media != nil && a.media.isPathMissing(c.FilePath) {
-					return previewMissingFileCard(cx, "preview-file-missing", lucide.FileX)
+					return a.previewMissingFileCard(cx, c, "preview-file-missing", lucide.FileX, false)
 				}
 				return fileCard
 			}),
@@ -1455,5 +1459,5 @@ func (a *App) previewFileNode(cx *core.Scope, c clip.Clip) core.Node {
 	if openBtn := a.previewOpenActionNode(cx, c); openBtn != nil {
 		rightActions = append(rightActions, openBtn)
 	}
-	return previewScaffold(nil, rightActions, stage, a.uploadSourceFileNode(cx, c))
+	return previewScaffold(nil, rightActions, stage)
 }

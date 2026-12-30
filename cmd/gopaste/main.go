@@ -92,6 +92,7 @@ func appWithOptions(dataDir string, paster clip.Paster, ocr clip.OCR, focus clip
 			ui.WithFileAccess(platform.NewFileAccess()),
 			ui.WithIncognitoStoreFactory(func() clip.Store { return memory.NewStore() }),
 			ui.WithAppIcon(platform.NewAppIcon()),
+			ui.WithFileIcon(platform.NewFileIcon()),
 			ui.WithSourceNameResolver(platform.ResolveAppName),
 			ui.WithReservedShortcutGrabber(platform.NewReservedShortcutGrabber()),
 			ui.WithSettingsStore(store),

@@ -8,9 +8,9 @@ menuSync: Sync
 menuIncognito: Incognito Mode
 menuExitIncognito: Exit Incognito Mode
 incognitoActive: Incognito
-incognitoActiveTooltip: "Exit Incognito Mode. Data stays in memory with no disk writes or sync; external apps' System Clipboard history is not controlled."
+incognitoActiveTooltip: "Incognito data stays in memory, never syncs, and clears on exit"
 incognitoExitConfirmTitle: Exit Incognito Mode?
-incognitoExitConfirmDesc: "Exiting clears all {count} in-memory Clips without writing to disk or syncing. External apps' System Clipboard history is not controlled by GoPaste."
+incognitoExitConfirmDesc: "Incognito data stays in memory, never syncs, and clears on exit."
 incognitoExitConfirmAction: Exit & Clear
 menuSettings: Settings
 menuQuit: Quit
@@ -91,8 +91,8 @@ settingsStorageCapLabel: Storage limit
 settingsStorageUsageWithCap: "Used {used} / {cap}"
 settingsStorageUsageUnlimited: "Used {used}"
 settingsPinnedExceedsCapWarning: "Pinned Clips alone exceed the storage limit and will be kept. Raise the limit or delete them manually."
-settingsDeleteLabel: Delete history
-settingsDeleteButton: Delete…
+settingsDeleteLabel: Delete data
+settingsDeleteButton: Actions
 settingsDeleteRangeLastHour: Last 1 hour
 settingsDeleteRangeLastDay: Last 24 hours
 settingsDeleteRangeLast7Days: Last 7 days
@@ -106,7 +106,7 @@ settingsDeleteConfirmAction: Delete
 settingsIncognitoDataDisabled: Data changes are disabled during Incognito Mode
 settingsDirClipData: Clip data
 settingsDirAppIcons: App icon cache
-settingsDirDragExport: Drag-export temporary files
+settingsDirDragExport: Temporary files
 settingsDirOpen: Open folder
 settingsDirNotCreated: Not created yet
 settingsDirNotCreatedTooltip: This directory has not been created yet

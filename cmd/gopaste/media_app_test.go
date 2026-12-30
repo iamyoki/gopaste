@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/color"
 	"image/png"
@@ -17,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 
 	"gopaste/internal/domain/clip"
+	"gopaste/internal/ui"
 )
 
 func makeTestPNG(t *testing.T, r, g, b uint8) []byte {
@@ -727,5 +729,48 @@ func TestMissingSourceFilePlaceholdersAndDisabledActions(t *testing.T) {
 				return panel.Exists("id:clip-thumb-0") && panel.Exists("id:detail-media") && !panel.Find("id:action-save-file").Props.Disabled && panel.Find("id:action-reveal-file").Props.Disabled
 			})
 		})
+	})
+}
+
+type fakeFileIconExtractor struct {
+	png  []byte
+	exts []string
+}
+
+func (f *fakeFileIconExtractor) ExtractFileIcon(_ context.Context, ext string) ([]byte, error) {
+	f.exts = append(f.exts, ext)
+	return f.png, nil
+}
+
+func TestMissingSourceFileUsesOSFileTypeIcon(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	dataDir := t.TempDir()
+	missingPath := filepath.Join(t.TempDir(), "gone.mp4")
+	now := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
+	iconExtractor := &fakeFileIconExtractor{png: makeTestPNG(t, 12, 130, 240)}
+	seed := clip.Clip{
+		ID:        "vid-missing-icon",
+		Kind:      clip.KindVideo,
+		Hash:      clip.ComputeHash(clip.KindVideo, []byte(missingPath)),
+		FilePath:  missingPath,
+		FileName:  "gone.mp4",
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+
+	app := nsgotest.StartApp(t, appWithSeededStore(t, dataDir, []clip.Clip{seed}, ui.WithFileIcon(iconExtractor)), desktopEnv(core.OSWindows))
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+	waitForSurfaceCondition(t, app, "missing file OS icon rendered in list and detail", func() bool {
+		return panel.Exists("id:clip-thumb-fileicon-0") && panel.Exists("id:detail-missing-file-icon")
+	})
+
+	panel.Key("down")
+	panel.Key("up")
+	panel.Key("space")
+	preview := app.Surface("id:preview-panel")
+	waitForSurfaceCondition(t, app, "missing file OS icon rendered in preview", func() bool {
+		return preview.Exists("id:preview-video-missing") && preview.Exists("id:preview-video-missing-icon")
 	})
 }
