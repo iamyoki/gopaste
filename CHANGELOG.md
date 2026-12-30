@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-30
+
+### Added
+- Consolidated retention into Settings → **Data** (`#32`): single storage-cap selector (`50 MB`, `100 MB`, `200 MB` default, `500 MB`, `1 GB`, `Unlimited`) measured over `gopaste.db` + `media/` with automatic `bbolt` compaction, **Pinned Clip** exemption with an inline over-cap notice, graded **Delete data** options (`Last 1 hour`, `Last 24 hours`, `Last 7 days`, `Older than 30 days`, `All`) with tombstones and pinned protection, and an overview of all three on-disk directories (clip data, app icon cache, temporary files) with Open folder buttons and sizes.
+- Added in-memory, zero-disk **Incognito Mode** (`#34`): toggleable from the **Main Panel** More menu with a `Ghost` icon, darkened sidebar backdrop transition (`220ms EaseInOut`), neutral selected `Incognito` footer button, zero writes to `gopaste.db` / `media/` / `appicons/` / `gopaste-drag-export/`, sync hidden and disabled (including Settings Data mutations), empty vs non-empty exit confirmation with simplified copy, and clean startup in normal mode.
+- Added OS default associated file-type icon fallback (`clip.FileIcon`, `SHGetFileInfoW` on Windows and `NSWorkspace.iconForFileType:` on macOS) cached purely in memory for missing or unplayable images, videos, and files.
+- Enabled `-race` on the `ubuntu-latest` CI test job, switched `internal/domain/clip/deps_test.go` to automatically discover outer adapter packages under `internal/`, and recorded ADR-0008 plus three NSGo v0.8.0 gotchas.
+
+### Changed
+- Removed the redundant bottom **Upload Source File** button from the **Preview Panel** for `Video`, `Audio`, and `File` **Clips** (manual upload remains on the **Main Panel** detail Sync row), and expanded the **Preview Panel** video container to fill remaining vertical space.
+- Updated Settings → **Data** labels (`删除数据` / `操作` / `临时文件`) and simplified **Incognito Mode** tooltip and exit-dialog copy.
+- Updated the manual upload icon tooltip to `点击同步一次，仅文字、图片自动同步` / `Sync once; only text and images sync automatically`.
+- Cached newly captured file-backed `Image` **Clips** up to `10 MiB` into local `media/` storage so temporary folder cleanups no longer break previews.
+- Updated `README.md`, `PRODUCT.md`, `DESIGN.md`, `GLOSSARY.md`, and `AGENTS.md` for storage-cap retention, **Incognito Mode**, and `internal/storage/memory/`.
+
+### Fixed
+- Fixed file-backed `Image` **Clips** coloring **OCR Text** row previews in link blue; only `Link` and file-like (`Video`, `Audio`, `File`) **Clips** now use accent blue (`#33`).
+- Fixed missing source files leaving blank thumbnails and a `280pt` blank detail area by rendering compact missing-file placeholders (with OS file-type icons when available), disabling Open / Save As / Reveal with explanatory tooltips, and surfacing errors instead of silent callbacks (`#33`).
+- Fixed black/unplayable video previews (e.g. non-Media-Foundation codecs) showing no recovery path by wiring `core.Video.OnError` and `videoFrameFailed` fallbacks with an external-player Open action and removing `DragFiles` interception over the native video control bar (`#33`).
+- Fixed `Video`, `Audio`, and `File` **Clips** falsely displaying the global **Sync Snapshot** `lastSyncedAt` timestamp by persisting and syncing per-Clip `UploadedAt` (showing `Not synced yet` until manually uploaded) (`#33`).
+- Fixed `bbolt` compaction vs concurrent read/write locking (`sync.RWMutex`), slack compaction when `removed == 0` over cap, in-flight `appicons/` write race after entering **Incognito Mode**, Settings Data mutation guards during **Incognito Mode**, and synchronous directory walking on the UI thread.
+
 ## [0.7.0] - 2026-12-30
 
 ### Added
@@ -218,7 +240,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/iamyoki/gopaste/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/iamyoki/gopaste/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/iamyoki/gopaste/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/iamyoki/gopaste/compare/v0.5.0...v0.5.1
