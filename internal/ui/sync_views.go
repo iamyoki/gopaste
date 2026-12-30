@@ -577,6 +577,12 @@ func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node 
 				metaValueText(core.Text{
 					TestID: "detail-meta-sync-value",
 					ContentFunc: func() string {
+						if isFileLikeKind(clipCopy.Kind) {
+							if !clipCopy.UploadedAt.IsZero() {
+								return formatRelativeTime(cx, clipCopy.UploadedAt)
+							}
+							return locales.SyncMetaNotYet(cx)
+						}
 						if st.syncing.Get() {
 							return locales.SyncStatusSyncing(cx)
 						}
@@ -592,7 +598,7 @@ func syncMetaRowView(cx *core.Scope, st *syncController, c clip.Clip) core.Node 
 					TestID:    "action-upload-source",
 					Icon:      lucide.CloudUpload,
 					LabelFunc: func() string { return locales.ActionUploadSource(cx) },
-					Tooltip:   func() string { return locales.ActionUploadSource(cx) },
+					Tooltip:   func() string { return locales.ActionUploadSourceTooltip(cx) },
 					Variant:   ui.IconButtonGhost,
 					Size:      16,
 					IconSize:  12,
@@ -664,14 +670,17 @@ func uploadSourceFileView(cx *core.Scope, st *syncController, c clip.Clip) core.
 			return core.View{
 				Style: core.Style{Gap: spaceXS},
 				Children: []core.Node{
-					ui.Button{
-						TestID:   "action-upload-source",
-						TextFunc: func() string { return locales.ActionUploadSource(cx) },
-						Icon:     lucide.CloudUpload,
-						Variant:  ui.ButtonOutline,
-						Size:     ui.SizeSmall,
-						Disabled: st.uploading.Get,
-						OnPress:  func() { st.uploadClipSource(clipCopy) },
+					ui.Tooltip{
+						TextFunc: func() string { return locales.ActionUploadSourceTooltip(cx) },
+						Trigger: ui.Button{
+							TestID:   "action-upload-source",
+							TextFunc: func() string { return locales.ActionUploadSource(cx) },
+							Icon:     lucide.CloudUpload,
+							Variant:  ui.ButtonOutline,
+							Size:     ui.SizeSmall,
+							Disabled: st.uploading.Get,
+							OnPress:  func() { st.uploadClipSource(clipCopy) },
+						},
 					},
 					core.Show{
 						When: func() bool { return st.uploadClipID.Get() == clipCopy.ID && st.uploadError.Get() != "" },

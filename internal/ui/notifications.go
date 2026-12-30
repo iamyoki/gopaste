@@ -20,6 +20,7 @@ const (
 	notifIDSyncConnected        = "sync:connected"
 	notifIDSyncFailed           = "sync:failed"
 	notifIDSyncAuthExpired      = "sync:auth-expired"
+	notifIDFileActionFailed     = "file:action-failed"
 
 	notifActionOpenSettings = "open-settings"
 )

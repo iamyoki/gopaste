@@ -251,7 +251,7 @@ Single-line well; when Main Panel opens, focus rests on the selected Clip row so
 ### Clip Row
 Dense, scannable history row pairing source identity, preview, and hover-revealed pin control.
 - Shape: `8px` padding, `8px` continuous radius, `8px` horizontal gap; displays `16×16px` app icon (`4px` radius), optional `32×32px` thumbnail (`8px` radius) or `16×16px` color swatch (`4px` radius), up to 2 lines of `typeBody` (`13px`) growing to the row's full inner width, and an absolutely positioned `22×22px` pin button (`12px` icon) overlaid at the row's right edge.
-- Colors: Link, file-like, and file-path-backed image previews use `Electric Utility Blue` to distinguish types without trailing kind glyphs; OCR preview text stays `Muted Ink`.
+- Colors: Link and file-like previews use `Electric Utility Blue` to distinguish types without trailing kind glyphs; OCR preview text stays `Muted Ink`.
 - States: Idle transparent (pin hidden at `0%` opacity unless pinned); hover `6%` `Graphite Ink` tint (reveals pin button); selected `10%` `Graphite Ink` tint.
 
 ### Detail Link

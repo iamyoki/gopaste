@@ -121,6 +121,7 @@ func (m *mediaThumbs) videoFrame(path string) *image.RGBA {
 			delete(m.pending, path)
 			if err != nil {
 				m.failed[path] = true
+				m.bump()
 				return
 			}
 			changed := false
@@ -133,6 +134,7 @@ func (m *mediaThumbs) videoFrame(path string) *image.RGBA {
 				changed = true
 			} else if vf.Duration <= 0 {
 				m.failed[path] = true
+				changed = true
 			}
 			if changed {
 				m.bump()
@@ -140,6 +142,14 @@ func (m *mediaThumbs) videoFrame(path string) *image.RGBA {
 		})
 	})
 	return nil
+}
+
+func (m *mediaThumbs) videoFrameFailed(path string) bool {
+	if m == nil || path == "" {
+		return false
+	}
+	_ = m.version.Get()
+	return m.failed[path]
 }
 
 func (m *mediaThumbs) videoDuration(path string) time.Duration {
@@ -231,6 +241,26 @@ func (m *mediaThumbs) imageFormat(path string) string {
 	}
 	m.ensureImageMeta(path)
 	return ""
+}
+
+func (m *mediaThumbs) recheckPath(path string) {
+	if m == nil || path == "" || m.root == nil || m.root.Disposed() {
+		return
+	}
+	delete(m.statPending, path)
+	m.runAsync(func() {
+		info, err := os.Stat(path)
+		m.root.Post(func() {
+			if err != nil || info.IsDir() {
+				m.missing[path] = true
+				delete(m.sizes, path)
+			} else {
+				delete(m.missing, path)
+				m.sizes[path] = info.Size()
+			}
+			m.bump()
+		})
+	})
 }
 
 func (m *mediaThumbs) ensureStat(path string) {
@@ -355,15 +385,80 @@ func (m *mediaThumbs) supportsDragFiles(c clip.Clip) bool {
 	return dragExportSupportedKind(c.Kind)
 }
 
-func saveClipFile(cx *core.Scope, c clip.Clip) {
-	path := clipFilePath(c)
+func (a *App) reportFileActionError(cx *core.Scope, path string, err error) {
+	if path != "" && a.media != nil {
+		a.media.recheckPath(path)
+	}
+	scope := a.root
+	if scope == nil {
+		scope = cx
+	}
+	if scope == nil {
+		return
+	}
+	msg := locales.ActionDisabledFileMissing(scope)
+	if err != nil && strings.TrimSpace(err.Error()) != "" {
+		msg = err.Error()
+	}
+	a.showNotification(core.Notification{
+		ID:    notifIDFileActionFailed,
+		Title: locales.ActionFileErrorTitle(scope),
+		Body:  msg,
+	})
+}
+
+func (a *App) openClipFile(cx *core.Scope, c clip.Clip) {
+	path := c.FilePath
 	if path == "" {
 		return
 	}
-	cx.SaveFile(core.SaveOptions{
+	name := c.FileName
+	scope := a.root
+	if scope == nil {
+		scope = cx
+	}
+	scope.OpenFile(core.SharedFile{Path: path, Name: name}, func(ok bool, err error) {
+		if err != nil || !ok {
+			a.reportFileActionError(scope, path, err)
+		}
+	})
+}
+
+func (a *App) revealClipFile(cx *core.Scope, path string) {
+	if path == "" {
+		return
+	}
+	scope := a.root
+	if scope == nil {
+		scope = cx
+	}
+	desktop.RevealFile(scope, path, func(err error) {
+		if err != nil {
+			a.reportFileActionError(scope, path, err)
+		}
+	})
+}
+
+func (a *App) saveClipFile(cx *core.Scope, c clip.Clip) {
+	path := clipFilePath(c)
+	if a.media != nil {
+		path = a.media.displayPath(c)
+	}
+	if path == "" {
+		return
+	}
+	scope := a.root
+	if scope == nil {
+		scope = cx
+	}
+	scope.SaveFile(core.SaveOptions{
 		Path: path,
 		Name: clipSuggestedName(c),
-	}, func(bool, string, error) {})
+	}, func(_ bool, _ string, err error) {
+		if err != nil {
+			a.reportFileActionError(scope, path, err)
+		}
+	})
 }
 
 func formatFromExt(ext string) string {
@@ -466,44 +561,67 @@ func (m *mediaThumbs) thumbnailNode(c clip.Clip, testID string, width, height co
 	return nil
 }
 
-func previewOpenActionNode(cx *core.Scope, c clip.Clip) core.Node {
+func (a *App) previewOpenActionNode(cx *core.Scope, c clip.Clip) core.Node {
 	if !hasFileBackedPath(c.Kind) || c.FilePath == "" {
 		return nil
 	}
 	path := c.FilePath
-	name := c.FileName
-	return ui.Button{
+	cc := c
+	isMissing := func() bool {
+		return a.media != nil && a.media.isPathMissing(path)
+	}
+	btn := ui.Button{
 		TestID:   "action-open-file",
 		TextFunc: func() string { return locales.ActionOpenFile(cx) },
 		Icon:     lucide.ExternalLink,
 		Variant:  ui.ButtonOutline,
+		Disabled: isMissing,
 		OnPress: func() {
-			cx.OpenFile(core.SharedFile{Path: path, Name: name}, func(bool, error) {})
+			a.openClipFile(cx, cc)
 		},
+	}
+	return ui.Tooltip{
+		TextFunc: func() string {
+			if isMissing() {
+				return locales.ActionDisabledFileMissing(cx)
+			}
+			return locales.ActionOpenFile(cx)
+		},
+		Trigger: btn,
 	}
 }
 
-func mediaActionsNode(cx *core.Scope, c clip.Clip) core.Node {
-	openBtn := previewOpenActionNode(cx, c)
+func (a *App) mediaActionsNode(cx *core.Scope, c clip.Clip) core.Node {
+	openBtn := a.previewOpenActionNode(cx, c)
 	if openBtn == nil {
 		return nil
 	}
 	path := c.FilePath
-	return core.View{
-		Style: core.Style{Direction: core.Row, Gap: spaceSM, AlignItems: core.AlignCenter},
-		Children: []core.Node{
-			openBtn,
-			ui.Button{
-				TestID:   "action-reveal-file",
-				TextFunc: func() string { return locales.ActionRevealFile(cx) },
-				Icon:     lucide.FolderOpen,
-				Variant:  ui.ButtonOutline,
-				Size:     ui.SizeSmall,
-				OnPress: func() {
-					desktop.RevealFile(cx, path, func(error) {})
-				},
+	isMissing := func() bool {
+		return a.media != nil && a.media.isPathMissing(path)
+	}
+	revealBtn := ui.Tooltip{
+		TextFunc: func() string {
+			if isMissing() {
+				return locales.ActionDisabledFileMissing(cx)
+			}
+			return locales.ActionRevealFile(cx)
+		},
+		Trigger: ui.Button{
+			TestID:   "action-reveal-file",
+			TextFunc: func() string { return locales.ActionRevealFile(cx) },
+			Icon:     lucide.FolderOpen,
+			Variant:  ui.ButtonOutline,
+			Size:     ui.SizeSmall,
+			Disabled: isMissing,
+			OnPress: func() {
+				a.revealClipFile(cx, path)
 			},
 		},
+	}
+	return core.View{
+		Style:    core.Style{Direction: core.Row, Gap: spaceSM, AlignItems: core.AlignCenter},
+		Children: []core.Node{openBtn, revealBtn},
 	}
 }
 

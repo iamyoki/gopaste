@@ -19,6 +19,9 @@ filterFile: Files
 actionOpenFile: Open
 actionRevealFile: Reveal in Folder
 actionSaveFile: Save As
+missingSourceFile: Source file moved or deleted
+actionDisabledFileMissing: Source file is missing
+actionFileErrorTitle: File action failed
 emptyHistory: Copy something to see it here.
 noMatches: No matching clips
 previewTitle: Preview
@@ -35,6 +38,7 @@ previewAudioPlay: Play
 previewAudioPause: Pause
 previewAudioUnavailable: Audio playback is unavailable on this platform.
 previewAudioError: Unable to play this audio file.
+previewVideoError: Unable to play this video. Try opening it in your default player.
 previewQuickLook: Quick Look
 previewMetaName: Name
 previewMetaSize: Size
@@ -124,6 +128,7 @@ syncErrorRateLimited: "Rate limit reached. Retrying in {seconds}s."
 syncErrorDecrypt: Could not decrypt. Check your passphrase.
 syncErrorNotConfigured: GitHub Sync is not configured.
 actionUploadSource: Upload Source File
+actionUploadSourceTooltip: Sync once; only text and images sync automatically
 uploadSucceeded: Source file uploaded to repository.
 uploadTooLarge: File exceeds the 10 MiB manual upload limit.
 uploadNotConnected: Connect GitHub in Settings before uploading source files.

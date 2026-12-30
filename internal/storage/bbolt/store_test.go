@@ -504,3 +504,66 @@ func TestStoreSetMatcherReplacesDefaultSearchEngine(t *testing.T) {
 		t.Fatalf("expected restored DefaultMatcher to return [b], got %+v", got)
 	}
 }
+
+func TestStorePersistsUploadedAtAcrossReopen(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	base := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	uploaded := base.Add(15 * time.Minute)
+
+	store, err := Open(dataDir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	c := clip.Clip{
+		ID:         "vid-1",
+		Kind:       clip.KindVideo,
+		Hash:       "h-vid-1",
+		FilePath:   "/tmp/demo.mp4",
+		FileName:   "demo.mp4",
+		CreatedAt:  base,
+		UpdatedAt:  base,
+		UploadedAt: uploaded,
+	}
+	if err := store.Save(ctx, c); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	reopened, err := Open(dataDir)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer func() { _ = reopened.Close() }()
+
+	got, err := reopened.Get(ctx, c.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if !got.UploadedAt.Equal(uploaded) {
+		t.Fatalf("UploadedAt = %v, want %v", got.UploadedAt, uploaded)
+	}
+
+	// Zero UploadedAt stays zero across save/reopen.
+	cZero := clip.Clip{
+		ID:        "vid-zero",
+		Kind:      clip.KindVideo,
+		Hash:      "h-vid-zero",
+		FilePath:  "/tmp/zero.mp4",
+		FileName:  "zero.mp4",
+		CreatedAt: base,
+		UpdatedAt: base,
+	}
+	if err := reopened.Save(ctx, cZero); err != nil {
+		t.Fatalf("Save zero: %v", err)
+	}
+	gotZero, err := reopened.Get(ctx, cZero.ID)
+	if err != nil {
+		t.Fatalf("Get zero: %v", err)
+	}
+	if !gotZero.UploadedAt.IsZero() {
+		t.Fatalf("expected zero UploadedAt, got %v", gotZero.UploadedAt)
+	}
+}
