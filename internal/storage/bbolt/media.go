@@ -157,9 +157,11 @@ func (s *Store) ReadMedia(path string) ([]byte, error) {
 	return data, nil
 }
 
-func collectReferencedMedia(clips *bolt.Bucket) (map[string]struct{}, error) {
+func collectReferencedMediaAndBytes(clips *bolt.Bucket) (map[string]struct{}, int64, error) {
 	refs := make(map[string]struct{})
+	var liveBytes int64
 	err := clips.ForEach(func(_, v []byte) error {
+		liveBytes += int64(len(v))
 		var rec clipRecord
 		if err := json.Unmarshal(v, &rec); err != nil {
 			return fmt.Errorf("bbolt: unmarshal clip: %w", err)
@@ -170,9 +172,9 @@ func collectReferencedMedia(clips *bolt.Bucket) (map[string]struct{}, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return refs, nil
+	return refs, liveBytes, nil
 }
 
 func (s *Store) gcOrphanMedia(referenced map[string]struct{}) error {

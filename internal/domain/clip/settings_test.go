@@ -2,6 +2,7 @@ package clip
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -11,11 +12,11 @@ func TestDefaultSettingsAndRetentionPolicy(t *testing.T) {
 	if s.HotKey != "alt+v" {
 		t.Fatalf("HotKey = %q, want alt+v", s.HotKey)
 	}
-	if s.MaxItems != 200 {
-		t.Fatalf("MaxItems = %d, want 200", s.MaxItems)
+	if s.MaxStorageBytes != DefaultMaxStorageBytes {
+		t.Fatalf("MaxStorageBytes = %d, want %d", s.MaxStorageBytes, DefaultMaxStorageBytes)
 	}
-	if s.MaxDays != 30 {
-		t.Fatalf("MaxDays = %d, want 30", s.MaxDays)
+	if !s.StorageCapConfigured {
+		t.Fatal("expected StorageCapConfigured true by default")
 	}
 	if s.LaunchAtLogin {
 		t.Fatal("expected LaunchAtLogin false by default")
@@ -24,8 +25,41 @@ func TestDefaultSettingsAndRetentionPolicy(t *testing.T) {
 		t.Fatalf("Validate default settings: %v", err)
 	}
 	p := s.RetentionPolicy()
-	if p.MaxItems != 200 || p.MaxAge != 30*24*time.Hour {
-		t.Fatalf("RetentionPolicy = %+v, want {MaxItems:200 MaxAge:720h}", p)
+	if p.MaxBytes != DefaultMaxStorageBytes {
+		t.Fatalf("RetentionPolicy = %+v, want {MaxBytes:%d}", p, DefaultMaxStorageBytes)
+	}
+}
+
+func TestLegacySettingsFallbackToDefaultStorageCap(t *testing.T) {
+	raw := `{"hot_key":"alt+v","max_items":50,"max_days":7,"retention_configured":true}`
+	var s Settings
+	if err := json.Unmarshal([]byte(raw), &s); err != nil {
+		t.Fatalf("unmarshal legacy settings: %v", err)
+	}
+	if err := s.Validate(); err != nil {
+		t.Fatalf("Validate legacy settings failed: %v", err)
+	}
+	if got := s.EffectiveMaxStorageBytes(); got != DefaultMaxStorageBytes {
+		t.Fatalf("EffectiveMaxStorageBytes = %d, want %d", got, DefaultMaxStorageBytes)
+	}
+	if got := s.RetentionPolicy().MaxBytes; got != DefaultMaxStorageBytes {
+		t.Fatalf("RetentionPolicy().MaxBytes = %d, want %d", got, DefaultMaxStorageBytes)
+	}
+
+	// Explicit unlimited (StorageCapConfigured=true, MaxStorageBytes=0) must resolve to 0.
+	rawUnlimited := `{"hot_key":"alt+v","max_storage_bytes":0,"storage_cap_configured":true}`
+	var u Settings
+	if err := json.Unmarshal([]byte(rawUnlimited), &u); err != nil {
+		t.Fatalf("unmarshal unlimited settings: %v", err)
+	}
+	if err := u.Validate(); err != nil {
+		t.Fatalf("Validate unlimited settings failed: %v", err)
+	}
+	if got := u.EffectiveMaxStorageBytes(); got != 0 {
+		t.Fatalf("EffectiveMaxStorageBytes(unlimited) = %d, want 0", got)
+	}
+	if got := u.RetentionPolicy().MaxBytes; got != 0 {
+		t.Fatalf("RetentionPolicy().MaxBytes(unlimited) = %d, want 0", got)
 	}
 }
 
@@ -53,18 +87,18 @@ func TestSettingsValidateAndNormalizeHotKey(t *testing.T) {
 		s       Settings
 		wantErr bool
 	}{
-		{name: "valid alt+v", s: Settings{HotKey: "alt+v", MaxItems: 50, MaxDays: 7}},
-		{name: "valid single-mod normalized", s: Settings{HotKey: "Ctrl+Shift+V", MaxItems: 1, MaxDays: 1}},
-		{name: "valid alias", s: Settings{HotKey: "Option+K", MaxItems: 50, MaxDays: 7}},
-		{name: "bare key rejected", s: Settings{HotKey: "v", MaxItems: 50, MaxDays: 7}, wantErr: true},
-		{name: "two non-modifiers rejected", s: Settings{HotKey: "a+b", MaxItems: 50, MaxDays: 7}, wantErr: true},
-		{name: "empty hotkey", s: Settings{HotKey: "   ", MaxItems: 50, MaxDays: 7}, wantErr: true},
-		{name: "trailing plus", s: Settings{HotKey: "alt+", MaxItems: 50, MaxDays: 7}, wantErr: true},
-		{name: "modifier only", s: Settings{HotKey: "ctrl+alt", MaxItems: 50, MaxDays: 7}, wantErr: true},
-		{name: "zero max items", s: Settings{HotKey: "alt+v", MaxItems: 0, MaxDays: 7}, wantErr: true},
-		{name: "negative max items", s: Settings{HotKey: "alt+v", MaxItems: -5, MaxDays: 7}, wantErr: true},
-		{name: "zero max days", s: Settings{HotKey: "alt+v", MaxItems: 50, MaxDays: 0}, wantErr: true},
-		{name: "negative max days", s: Settings{HotKey: "alt+v", MaxItems: 50, MaxDays: -1}, wantErr: true},
+		{name: "valid alt+v", s: Settings{HotKey: "alt+v", MaxStorageBytes: 50 << 20, StorageCapConfigured: true}},
+		{name: "valid single-mod normalized", s: Settings{HotKey: "Ctrl+Shift+V", MaxStorageBytes: 1 << 30, StorageCapConfigured: true}},
+		{name: "valid alias", s: Settings{HotKey: "Option+K", MaxStorageBytes: 200 << 20, StorageCapConfigured: true}},
+		{name: "valid unlimited", s: Settings{HotKey: "alt+v", MaxStorageBytes: 0, StorageCapConfigured: true}},
+		{name: "legacy zero max items and days tolerated", s: Settings{HotKey: "alt+v", MaxItems: 0, MaxDays: 0}},
+		{name: "legacy negative max items and days ignored", s: Settings{HotKey: "alt+v", MaxItems: -5, MaxDays: -1}},
+		{name: "bare key rejected", s: Settings{HotKey: "v", MaxStorageBytes: 50 << 20, StorageCapConfigured: true}, wantErr: true},
+		{name: "two non-modifiers rejected", s: Settings{HotKey: "a+b", MaxStorageBytes: 50 << 20, StorageCapConfigured: true}, wantErr: true},
+		{name: "empty hotkey", s: Settings{HotKey: "   ", MaxStorageBytes: 50 << 20, StorageCapConfigured: true}, wantErr: true},
+		{name: "trailing plus", s: Settings{HotKey: "alt+", MaxStorageBytes: 50 << 20, StorageCapConfigured: true}, wantErr: true},
+		{name: "modifier only", s: Settings{HotKey: "ctrl+alt", MaxStorageBytes: 50 << 20, StorageCapConfigured: true}, wantErr: true},
+		{name: "negative max storage bytes", s: Settings{HotKey: "alt+v", MaxStorageBytes: -1, StorageCapConfigured: true}, wantErr: true},
 	}
 
 	for _, tc := range cases {
@@ -86,22 +120,21 @@ func TestServiceUpdatePolicyImmediatelyPrunesUnpinned(t *testing.T) {
 		Now:   func() time.Time { return now },
 	})
 
-	pinned, _, _ := svc.Capture(ctx, CaptureInput{Text: "pinned old"})
+	pinned, _, _ := svc.Capture(ctx, CaptureInput{Text: "pinned-old-12345"})
 	_, _ = svc.TogglePin(ctx, pinned.ID)
 
 	now = now.Add(time.Hour)
-	_, _, _ = svc.Capture(ctx, CaptureInput{Text: "old unpinned"})
+	_, _, _ = svc.Capture(ctx, CaptureInput{Text: "oldest-unpinned!"})
 
 	now = now.Add(5 * 24 * time.Hour)
-	_, _, _ = svc.Capture(ctx, CaptureInput{Text: "recent-1"})
+	_, _, _ = svc.Capture(ctx, CaptureInput{Text: "recent-1-padding"})
 	now = now.Add(time.Minute)
-	_, _, _ = svc.Capture(ctx, CaptureInput{Text: "recent-2"})
+	_, _, _ = svc.Capture(ctx, CaptureInput{Text: "recent-2-padding"})
 	now = now.Add(time.Minute)
-	_, _, _ = svc.Capture(ctx, CaptureInput{Text: "recent-3"})
+	_, _, _ = svc.Capture(ctx, CaptureInput{Text: "recent-3-padding"})
 
-	// Update policy to MaxItems=2 and MaxAge=2 days:
-	// "old unpinned" evicted by age, "recent-1" evicted by count, "pinned old" preserved.
-	removed, err := svc.UpdatePolicy(ctx, RetentionPolicy{MaxItems: 2, MaxAge: 2 * 24 * time.Hour})
+	// Cap to 3 * 16 = 48 bytes of text payload: pinned (16) + recent-2 (16) + recent-3 (16).
+	removed, err := svc.UpdatePolicy(ctx, RetentionPolicy{MaxBytes: 48})
 	if err != nil {
 		t.Fatalf("UpdatePolicy error: %v", err)
 	}
@@ -121,15 +154,15 @@ func TestServiceUpdatePolicyImmediatelyPrunesUnpinned(t *testing.T) {
 	for _, it := range items {
 		seen[it.Text] = true
 	}
-	for _, want := range []string{"pinned old", "recent-2", "recent-3"} {
+	for _, want := range []string{"pinned-old-12345", "recent-2-padding", "recent-3-padding"} {
 		if !seen[want] {
 			t.Fatalf("expected %q to remain, got %+v", want, items)
 		}
 	}
 
-	// Subsequent captures must honor the new policy as well.
+	// Subsequent captures must honor the new storage-cap policy as well.
 	now = now.Add(time.Minute)
-	_, _, err = svc.Capture(ctx, CaptureInput{Text: "recent-4"})
+	_, _, err = svc.Capture(ctx, CaptureInput{Text: "recent-4-padding"})
 	if err != nil {
 		t.Fatalf("Capture after UpdatePolicy error: %v", err)
 	}
@@ -139,11 +172,106 @@ func TestServiceUpdatePolicyImmediatelyPrunesUnpinned(t *testing.T) {
 	}
 
 	// Negative policy is rejected; zero means unlimited and must be accepted.
-	if _, err := svc.UpdatePolicy(ctx, RetentionPolicy{MaxItems: -1, MaxAge: 24 * time.Hour}); err == nil {
-		t.Fatal("expected error for negative retention policy")
+	if _, err := svc.UpdatePolicy(ctx, RetentionPolicy{MaxBytes: -1}); err != ErrInvalidRetention {
+		t.Fatalf("expected ErrInvalidRetention for negative MaxBytes, got %v", err)
 	}
-	if _, err := svc.UpdatePolicy(ctx, RetentionPolicy{MaxItems: 0, MaxAge: 0}); err != nil {
-		t.Fatalf("expected unlimited retention policy (0, 0) accepted, got %v", err)
+	if _, err := svc.UpdatePolicy(ctx, RetentionPolicy{MaxBytes: 0}); err != nil {
+		t.Fatalf("expected unlimited retention policy (0) accepted, got %v", err)
+	}
+}
+
+func TestServiceDeleteAndCountByRange(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	store := newFakeStore()
+	svc := NewService(ServiceOptions{
+		Store:     store,
+		Policy:    RetentionPolicy{MaxBytes: 0},
+		PolicySet: true,
+		Now:       func() time.Time { return now },
+	})
+
+	seed := []struct {
+		id     string
+		text   string
+		at     time.Time
+		pinned bool
+	}{
+		{"pinned-1h", "p1", now.Add(-15 * time.Minute), true},
+		{"pinned-40d", "p2", now.Add(-40 * 24 * time.Hour), true},
+		{"u-30m", "u1", now.Add(-30 * time.Minute), false},
+		{"u-12h", "u2", now.Add(-12 * time.Hour), false},
+		{"u-3d", "u3", now.Add(-3 * 24 * time.Hour), false},
+		{"u-15d", "u4", now.Add(-15 * 24 * time.Hour), false},
+		{"u-35d", "u5", now.Add(-35 * 24 * time.Hour), false},
+	}
+	for _, tc := range seed {
+		_ = store.Save(ctx, Clip{
+			ID:        tc.id,
+			Kind:      KindText,
+			Hash:      ComputeHash(KindText, []byte(tc.text)),
+			Text:      tc.text,
+			Pinned:    tc.pinned,
+			CreatedAt: tc.at,
+			UpdatedAt: tc.at,
+		})
+	}
+
+	checks := []struct {
+		r    DeleteRange
+		want int
+	}{
+		{DeleteRangeLastHour, 1},
+		{DeleteRangeLastDay, 2},
+		{DeleteRangeLast7Days, 3},
+		{DeleteRangeOlderThan30Days, 1},
+		{DeleteRangeAll, 7},
+	}
+	for _, ch := range checks {
+		got, err := svc.CountByRange(ctx, ch.r)
+		if err != nil {
+			t.Fatalf("CountByRange(%d) err=%v", ch.r, err)
+		}
+		if got != ch.want {
+			t.Fatalf("CountByRange(%d) = %d, want %d", ch.r, got, ch.want)
+		}
+	}
+
+	// Delete last hour -> removes u-30m only, preserves pinned-1h.
+	removed, err := svc.DeleteByRange(ctx, DeleteRangeLastHour)
+	if err != nil || removed != 1 {
+		t.Fatalf("DeleteByRange(1h) = %d, %v; want 1, nil", removed, err)
+	}
+	if _, err := svc.Get(ctx, "pinned-1h"); err != nil {
+		t.Fatalf("expected pinned-1h preserved: %v", err)
+	}
+
+	// Delete older than 30 days -> removes u-35d only, preserves pinned-40d.
+	removed, err = svc.DeleteByRange(ctx, DeleteRangeOlderThan30Days)
+	if err != nil || removed != 1 {
+		t.Fatalf("DeleteByRange(30d+) = %d, %v; want 1, nil", removed, err)
+	}
+	if _, err := svc.Get(ctx, "pinned-40d"); err != nil {
+		t.Fatalf("expected pinned-40d preserved: %v", err)
+	}
+
+	// StorageUsage reflects pinned & unpinned counts.
+	stats, err := svc.StorageUsage(ctx)
+	if err != nil {
+		t.Fatalf("StorageUsage err=%v", err)
+	}
+	if stats.PinnedCount != 2 || stats.UnpinnedCount != 3 {
+		t.Fatalf("StorageUsage counts = %+v, want pinned=2 unpinned=3", stats)
+	}
+
+	// Delete all -> removes remaining 5 including pinned.
+	removed, err = svc.DeleteByRange(ctx, DeleteRangeAll)
+	if err != nil || removed != 5 {
+		t.Fatalf("DeleteByRange(All) = %d, %v; want 5, nil", removed, err)
+	}
+	left, _ := svc.List(ctx, Filter{})
+	if len(left) != 0 {
+		t.Fatalf("expected 0 clips after DeleteRangeAll, got %d", len(left))
 	}
 }
 

@@ -6,14 +6,9 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 )
 
 const (
-	// DefaultMaxItems is the default rolling Clip History Clip cap.
-	DefaultMaxItems = 200
-	// DefaultMaxDays is the default rolling Clip History age limit in days.
-	DefaultMaxDays = 30
 	// DefaultSyncRepoName is the suggested GitHub repository name offered when
 	// users create a new repository for sync.
 	DefaultSyncRepoName = "gopaste-sync"
@@ -25,7 +20,7 @@ const (
 var (
 	// ErrInvalidHotKey indicates a global shortcut string is empty or malformed.
 	ErrInvalidHotKey = errors.New("clip: invalid global shortcut")
-	// ErrInvalidRetention indicates retention limits are not positive integers.
+	// ErrInvalidRetention indicates retention limits are negative.
 	ErrInvalidRetention = errors.New("clip: retention limits must be non-negative")
 	// ErrInvalidSyncRepoFullName indicates a persisted Sync Repository full name is malformed.
 	ErrInvalidSyncRepoFullName = errors.New("clip: invalid sync repository full name")
@@ -34,11 +29,14 @@ var (
 // Settings stores user-configurable GoPaste preferences.
 // Window geometry (Main Panel and Preview Panel size/position), sidebar width,
 // and sidebar open state are kept in memory only and reset to defaults on every
-// launch. Existing JSON keys are preserved for backwards compatibility.
+// launch. Legacy MaxItems/MaxDays/RetentionConfigured JSON keys are kept only
+// for backwards-compatible deserialization and no longer drive eviction.
 type Settings struct {
 	HotKey                      string `json:"hot_key"`
-	MaxItems                    int    `json:"max_items"`
-	MaxDays                     int    `json:"max_days"`
+	MaxStorageBytes             int64  `json:"max_storage_bytes,omitempty"`
+	StorageCapConfigured        bool   `json:"storage_cap_configured,omitempty"`
+	MaxItems                    int    `json:"max_items,omitempty"`
+	MaxDays                     int    `json:"max_days,omitempty"`
 	RetentionConfigured         bool   `json:"retention_configured,omitempty"`
 	LaunchAtLogin               bool   `json:"launch_at_login"`
 	EncryptionEnabled           *bool  `json:"encryption_enabled,omitempty"`
@@ -108,20 +106,28 @@ func DefaultSettings(defaultHotKey string) Settings {
 	notifOn := true
 	return Settings{
 		HotKey:               NormalizeHotKey(defaultHotKey),
-		MaxItems:             DefaultMaxItems,
-		MaxDays:              DefaultMaxDays,
-		RetentionConfigured:  true,
+		MaxStorageBytes:      DefaultMaxStorageBytes,
+		StorageCapConfigured: true,
 		LaunchAtLogin:        false,
 		EncryptionEnabled:    &encOn,
 		NotificationsEnabled: &notifOn,
 	}
 }
 
-// RetentionPolicy converts MaxItems and MaxDays into a RetentionPolicy.
+// EffectiveMaxStorageBytes resolves the configured storage cap in bytes.
+// Legacy settings without StorageCapConfigured and zero MaxStorageBytes fall
+// back to DefaultMaxStorageBytes; explicitly configured zero means unlimited.
+func (s Settings) EffectiveMaxStorageBytes() int64 {
+	if !s.StorageCapConfigured && s.MaxStorageBytes == 0 {
+		return DefaultMaxStorageBytes
+	}
+	return s.MaxStorageBytes
+}
+
+// RetentionPolicy converts MaxStorageBytes into a RetentionPolicy.
 func (s Settings) RetentionPolicy() RetentionPolicy {
 	return RetentionPolicy{
-		MaxItems: s.MaxItems,
-		MaxAge:   time.Duration(s.MaxDays) * 24 * time.Hour,
+		MaxBytes: s.EffectiveMaxStorageBytes(),
 	}
 }
 
@@ -196,16 +202,13 @@ func NormalizeHotKey(raw string) string {
 }
 
 // Validate checks that HotKey is well-formed (at least one modifier + one
-// non-modifier trigger key) and retention limits are positive.
+// non-modifier trigger key) and MaxStorageBytes is non-negative.
 func (s Settings) Validate() error {
 	hk := NormalizeHotKey(s.HotKey)
 	if !isValidHotKey(hk) {
 		return ErrInvalidHotKey
 	}
-	if s.MaxItems < 0 || s.MaxDays < 0 {
-		return ErrInvalidRetention
-	}
-	if !s.RetentionConfigured && (s.MaxItems == 0 || s.MaxDays == 0) {
+	if s.MaxStorageBytes < 0 {
 		return ErrInvalidRetention
 	}
 	if full := strings.TrimSpace(s.SyncRepoFullName); full != "" {

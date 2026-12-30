@@ -70,22 +70,34 @@ settingsKeepFocusOnApplyDetail: Keeps the panel open and refocused after applyin
 settingsWinVLabel: Take over Win+V
 settingsWinVDetail: Replaces clipboard history; elevated apps stay with Windows
 settingsWinVTaken: "Couldn't take over Win+V. Keeping previous shortcut."
-settingsSectionRetention: Retention
-settingsSectionRetentionFooter: ""
-settingsMaxItemsLabel: Max items
-settingsMaxDaysLabel: Max days
 settingsUnlimited: Unlimited
-settingsDaysOption: "{days} days"
-settingsRetentionSave: Save
 settingsRetentionInvalid: Invalid retention policy.
 settingsSectionSystem: System
 settingsLaunchAtLoginLabel: Launch at login
 settingsLaunchAtLoginDetail: ""
 settingsSectionDanger: Data
-settingsClearAllLabel: Clear history
-settingsClearAllButton: Clear All History
-settingsClearConfirmTitle: Clear all history?
-settingsClearConfirmDesc: Permanently deletes all Clips, including pinned ones. This cannot be undone.
+settingsStorageCapLabel: Storage limit
+settingsStorageUsageWithCap: "Used {used} / {cap}"
+settingsStorageUsageUnlimited: "Used {used}"
+settingsPinnedExceedsCapWarning: "Pinned Clips alone exceed the storage limit and will be kept. Raise the limit or delete them manually."
+settingsDeleteLabel: Delete history
+settingsDeleteButton: Delete…
+settingsDeleteRangeLastHour: Last 1 hour
+settingsDeleteRangeLastDay: Last 24 hours
+settingsDeleteRangeLast7Days: Last 7 days
+settingsDeleteRangeOlderThan30Days: Older than 30 days
+settingsDeleteRangeAll: All
+settingsDeleteConfirmTitle: Delete selected clips?
+settingsDeleteConfirmAllTitle: Delete all history?
+settingsDeleteConfirmRangeDesc: "Permanently deletes {count} Clips ({range}). Pinned Clips will be kept. This cannot be undone."
+settingsDeleteConfirmAllDesc: "Permanently deletes all {count} Clips, including Pinned Clips. This cannot be undone."
+settingsDeleteConfirmAction: Delete
+settingsDirClipData: Clip data
+settingsDirAppIcons: App icon cache
+settingsDirDragExport: Drag-export temporary files
+settingsDirOpen: Open folder
+settingsDirNotCreated: Not created yet
+settingsDirNotCreatedTooltip: This directory has not been created yet
 settingsVersionFooter: "GoPaste {version}"
 syncSectionTitle: GitHub Sync
 syncSectionFooter: ""

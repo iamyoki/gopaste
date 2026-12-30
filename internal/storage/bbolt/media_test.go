@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	bolt "go.etcd.io/bbolt"
 	"gopaste/internal/domain/clip"
 )
 
@@ -86,9 +87,10 @@ func TestOrphanMediaGCOnDeleteClearAndPrune(t *testing.T) {
 	defer func() { _ = store.Close() }()
 
 	svc := clip.NewService(clip.ServiceOptions{
-		Store:  store,
-		Policy: clip.RetentionPolicy{MaxItems: 2, MaxAge: 24 * time.Hour},
-		Now:    func() time.Time { return now },
+		Store:     store,
+		Policy:    clip.RetentionPolicy{MaxBytes: 0},
+		PolicySet: true,
+		Now:       func() time.Time { return now },
 	})
 
 	// 1. Delete removes unreferenced media file, preserves shared reference.
@@ -143,7 +145,7 @@ func TestOrphanMediaGCOnDeleteClearAndPrune(t *testing.T) {
 		t.Fatalf("expected unpinned media removed after ClearUnpinned, err=%v", err)
 	}
 
-	// 3. Prune removes evicted media while keeping retained and pinned media.
+	// 3. Prune by MaxBytes removes evicted media while keeping retained and pinned media.
 	now = now.Add(time.Minute)
 	oldImg, _, err := svc.Capture(ctx, clip.CaptureInput{Kind: clip.KindImage, ImageData: samplePNG2})
 	if err != nil {
@@ -158,6 +160,26 @@ func TestOrphanMediaGCOnDeleteClearAndPrune(t *testing.T) {
 	freshImg, _, err := svc.Capture(ctx, clip.CaptureInput{Kind: clip.KindImage, ImageData: sampleJPEG})
 	if err != nil {
 		t.Fatalf("capture freshImg: %v", err)
+	}
+	// Estimate size of 3 image clips (pinned + mid + fresh) so oldImg must be evicted.
+	var totalBytes int64
+	if err := store.db.View(func(tx *bolt.Tx) error {
+		return tx.Bucket(bucketClips).ForEach(func(_, v []byte) error {
+			totalBytes += int64(len(v))
+			return nil
+		})
+	}); err != nil {
+		t.Fatalf("measure clip json bytes: %v", err)
+	}
+	// Wait: add media file sizes (4 files). Subtract 1 clip's worth so oldImg must be evicted.
+	stats, err := store.StorageUsage(ctx)
+	if err != nil {
+		t.Fatalf("StorageUsage: %v", err)
+	}
+	oneClipEstimate := (totalBytes + stats.MediaBytes) / 4
+	capBytes := totalBytes + stats.MediaBytes - oneClipEstimate + 16
+	if _, err := store.Prune(ctx, clip.RetentionPolicy{MaxBytes: capBytes}, now); err != nil {
+		t.Fatalf("Prune: %v", err)
 	}
 	if _, err := os.Stat(oldImg.MediaPath); !os.IsNotExist(err) {
 		t.Fatalf("expected pruned oldImg media removed, err=%v", err)
@@ -183,8 +205,9 @@ func TestStoreConcurrentSaveMediaAndGC(t *testing.T) {
 	defer func() { _ = store.Close() }()
 
 	svc := clip.NewService(clip.ServiceOptions{
-		Store:  store,
-		Policy: clip.RetentionPolicy{MaxItems: 50, MaxAge: 24 * time.Hour},
+		Store:     store,
+		Policy:    clip.RetentionPolicy{MaxBytes: 1 << 20},
+		PolicySet: true,
 	})
 
 	pinned, _, err := svc.Capture(ctx, clip.CaptureInput{Kind: clip.KindImage, ImageData: samplePNG})
@@ -216,7 +239,7 @@ func TestStoreConcurrentSaveMediaAndGC(t *testing.T) {
 				errCh <- err
 				return
 			}
-			if _, err := store.Prune(ctx, clip.RetentionPolicy{MaxItems: 5, MaxAge: time.Hour}, time.Now()); err != nil {
+			if _, err := store.Prune(ctx, clip.RetentionPolicy{MaxBytes: 4096}, time.Now()); err != nil {
 				errCh <- err
 				return
 			}

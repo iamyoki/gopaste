@@ -59,21 +59,24 @@ func For(cx *core.Scope) Messages {
 // its method, for code that calls the messages by name, such as a
 // binding that declares them to another language.
 var Parameters = map[string][]string{
-	"OcrErrorPrefix":                {"error_"},
-	"HotkeyHint":                    {"shortcut"},
-	"SettingsHotkeyCurrent":         {"shortcut"},
-	"SettingsHotkeyTaken":           {"shortcut"},
-	"SettingsHotkeyUnsupported":     {"shortcut"},
-	"SettingsDaysOption":            {"days"},
-	"SettingsVersionFooter":         {"version"},
-	"SyncErrorPrefix":               {"error_"},
-	"SyncErrorRateLimited":          {"seconds"},
-	"UploadFailed":                  {"error_"},
-	"ClipCount":                     {"count"},
-	"TimeMinutesAgo":                {"minutes"},
-	"TimeHoursAgo":                  {"hours"},
-	"TimeDaysAgo":                   {"days"},
-	"NotificationSyncConnectedBody": {"repo"},
+	"OcrErrorPrefix":                 {"error_"},
+	"HotkeyHint":                     {"shortcut"},
+	"SettingsHotkeyCurrent":          {"shortcut"},
+	"SettingsHotkeyTaken":            {"shortcut"},
+	"SettingsHotkeyUnsupported":      {"shortcut"},
+	"SettingsStorageUsageWithCap":    {"used", "cap_"},
+	"SettingsStorageUsageUnlimited":  {"used"},
+	"SettingsDeleteConfirmRangeDesc": {"count", "range_"},
+	"SettingsDeleteConfirmAllDesc":   {"count"},
+	"SettingsVersionFooter":          {"version"},
+	"SyncErrorPrefix":                {"error_"},
+	"SyncErrorRateLimited":           {"seconds"},
+	"UploadFailed":                   {"error_"},
+	"ClipCount":                      {"count"},
+	"TimeMinutesAgo":                 {"minutes"},
+	"TimeHoursAgo":                   {"hours"},
+	"TimeDaysAgo":                    {"days"},
+	"NotificationSyncConnectedBody":  {"repo"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -81,22 +84,25 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts                         map[string]string
-	OcrErrorPrefix                func(error_ string) string
-	HotkeyHint                    func(shortcut string) string
-	SettingsHotkeyCurrent         func(shortcut string) string
-	SettingsHotkeyTaken           func(shortcut string) string
-	SettingsHotkeyUnsupported     func(shortcut string) string
-	SettingsDaysOption            func(days string) string
-	SettingsVersionFooter         func(version string) string
-	SyncErrorPrefix               func(error_ string) string
-	SyncErrorRateLimited          func(seconds string) string
-	UploadFailed                  func(error_ string) string
-	ClipCount                     func(count string) string
-	TimeMinutesAgo                func(minutes string) string
-	TimeHoursAgo                  func(hours string) string
-	TimeDaysAgo                   func(days string) string
-	NotificationSyncConnectedBody func(repo string) string
+	Texts                          map[string]string
+	OcrErrorPrefix                 func(error_ string) string
+	HotkeyHint                     func(shortcut string) string
+	SettingsHotkeyCurrent          func(shortcut string) string
+	SettingsHotkeyTaken            func(shortcut string) string
+	SettingsHotkeyUnsupported      func(shortcut string) string
+	SettingsStorageUsageWithCap    func(used string, cap_ string) string
+	SettingsStorageUsageUnlimited  func(used string) string
+	SettingsDeleteConfirmRangeDesc func(count string, range_ string) string
+	SettingsDeleteConfirmAllDesc   func(count string) string
+	SettingsVersionFooter          func(version string) string
+	SyncErrorPrefix                func(error_ string) string
+	SyncErrorRateLimited           func(seconds string) string
+	UploadFailed                   func(error_ string) string
+	ClipCount                      func(count string) string
+	TimeMinutesAgo                 func(minutes string) string
+	TimeHoursAgo                   func(hours string) string
+	TimeDaysAgo                    func(days string) string
+	NotificationSyncConnectedBody  func(repo string) string
 }
 
 var supplyMu sync.Mutex
@@ -172,21 +178,30 @@ const (
 	textSettingsWinVLabel
 	textSettingsWinVDetail
 	textSettingsWinVTaken
-	textSettingsSectionRetention
-	textSettingsSectionRetentionFooter
-	textSettingsMaxItemsLabel
-	textSettingsMaxDaysLabel
 	textSettingsUnlimited
-	textSettingsRetentionSave
 	textSettingsRetentionInvalid
 	textSettingsSectionSystem
 	textSettingsLaunchAtLoginLabel
 	textSettingsLaunchAtLoginDetail
 	textSettingsSectionDanger
-	textSettingsClearAllLabel
-	textSettingsClearAllButton
-	textSettingsClearConfirmTitle
-	textSettingsClearConfirmDesc
+	textSettingsStorageCapLabel
+	textSettingsPinnedExceedsCapWarning
+	textSettingsDeleteLabel
+	textSettingsDeleteButton
+	textSettingsDeleteRangeLastHour
+	textSettingsDeleteRangeLastDay
+	textSettingsDeleteRangeLast7Days
+	textSettingsDeleteRangeOlderThan30Days
+	textSettingsDeleteRangeAll
+	textSettingsDeleteConfirmTitle
+	textSettingsDeleteConfirmAllTitle
+	textSettingsDeleteConfirmAction
+	textSettingsDirClipData
+	textSettingsDirAppIcons
+	textSettingsDirDragExport
+	textSettingsDirOpen
+	textSettingsDirNotCreated
+	textSettingsDirNotCreatedTooltip
 	textSyncSectionTitle
 	textSyncSectionFooter
 	textSyncStatusLabel
@@ -364,21 +379,30 @@ var keyOfText = [numTexts]string{
 	"settingsWinVLabel",
 	"settingsWinVDetail",
 	"settingsWinVTaken",
-	"settingsSectionRetention",
-	"settingsSectionRetentionFooter",
-	"settingsMaxItemsLabel",
-	"settingsMaxDaysLabel",
 	"settingsUnlimited",
-	"settingsRetentionSave",
 	"settingsRetentionInvalid",
 	"settingsSectionSystem",
 	"settingsLaunchAtLoginLabel",
 	"settingsLaunchAtLoginDetail",
 	"settingsSectionDanger",
-	"settingsClearAllLabel",
-	"settingsClearAllButton",
-	"settingsClearConfirmTitle",
-	"settingsClearConfirmDesc",
+	"settingsStorageCapLabel",
+	"settingsPinnedExceedsCapWarning",
+	"settingsDeleteLabel",
+	"settingsDeleteButton",
+	"settingsDeleteRangeLastHour",
+	"settingsDeleteRangeLastDay",
+	"settingsDeleteRangeLast7Days",
+	"settingsDeleteRangeOlderThan30Days",
+	"settingsDeleteRangeAll",
+	"settingsDeleteConfirmTitle",
+	"settingsDeleteConfirmAllTitle",
+	"settingsDeleteConfirmAction",
+	"settingsDirClipData",
+	"settingsDirAppIcons",
+	"settingsDirDragExport",
+	"settingsDirOpen",
+	"settingsDirNotCreated",
+	"settingsDirNotCreatedTooltip",
 	"syncSectionTitle",
 	"syncSectionFooter",
 	"syncStatusLabel",
@@ -554,21 +578,30 @@ Keeps the panel open and refocused after applying for consecutive pastes
 Take over Win+V
 Replaces clipboard history; elevated apps stay with Windows
 Couldn't take over Win+V. Keeping previous shortcut.
-Retention
-
-Max items
-Max days
 Unlimited
-Save
 Invalid retention policy.
 System
 Launch at login
 
 Data
-Clear history
-Clear All History
-Clear all history?
-Permanently deletes all Clips, including pinned ones. This cannot be undone.
+Storage limit
+Pinned Clips alone exceed the storage limit and will be kept. Raise the limit or delete them manually.
+Delete history
+Delete…
+Last 1 hour
+Last 24 hours
+Last 7 days
+Older than 30 days
+All
+Delete selected clips?
+Delete all history?
+Delete
+Clip data
+App icon cache
+Drag-export temporary files
+Open folder
+Not created yet
+This directory has not been created yet
 GitHub Sync
 
 Status
@@ -744,21 +777,30 @@ OCR Text
 接管 Win+V
 替代系统剪贴板历史，管理员窗口仍由系统响应
 无法接管 Win+V，已保留原快捷键。
-留存策略
-
-最大条数
-保留天数
 不限
-保存
 留存策略参数无效。
 系统
 开机自启
 
 数据
-清空历史
-清空所有记录
-确认清空所有记录？
-将永久删除全部 Clip（包括已置顶），此操作无法撤销。
+存储上限
+仅已置顶的 Clip 已超过存储上限，不会被自动淘汰。可调高上限或手动清理。
+删除记录
+删除…
+1 小时内
+1 天内
+7 天内
+30 天前
+全部
+确认删除所选记录？
+确认删除全部记录？
+删除
+剪贴板数据
+应用图标缓存
+拖拽导出临时文件
+打开目录
+尚未创建
+该目录尚未创建
 GitHub 同步
 
 状态
@@ -940,7 +982,10 @@ func init() {
 		i18n.MessageSpec{Key: "settingsHotkeyCurrent", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsHotkeyTaken", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsHotkeyUnsupported", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "settingsDaysOption", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsStorageUsageWithCap", Params: []i18n.Param{{Name: "used", Kind: i18n.ParamString}, {Name: "cap", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsStorageUsageUnlimited", Params: []i18n.Param{{Name: "used", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsDeleteConfirmRangeDesc", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}, {Name: "range", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsDeleteConfirmAllDesc", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsVersionFooter", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "syncErrorPrefix", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "syncErrorRateLimited", Params: []i18n.Param{{Name: "seconds", Kind: i18n.ParamString}}},
@@ -998,8 +1043,17 @@ func Supply(lang string, t Translation) {
 	if t.SettingsHotkeyUnsupported != nil {
 		s.SettingsHotkeyUnsupported = t.SettingsHotkeyUnsupported
 	}
-	if t.SettingsDaysOption != nil {
-		s.SettingsDaysOption = t.SettingsDaysOption
+	if t.SettingsStorageUsageWithCap != nil {
+		s.SettingsStorageUsageWithCap = t.SettingsStorageUsageWithCap
+	}
+	if t.SettingsStorageUsageUnlimited != nil {
+		s.SettingsStorageUsageUnlimited = t.SettingsStorageUsageUnlimited
+	}
+	if t.SettingsDeleteConfirmRangeDesc != nil {
+		s.SettingsDeleteConfirmRangeDesc = t.SettingsDeleteConfirmRangeDesc
+	}
+	if t.SettingsDeleteConfirmAllDesc != nil {
+		s.SettingsDeleteConfirmAllDesc = t.SettingsDeleteConfirmAllDesc
 	}
 	if t.SettingsVersionFooter != nil {
 		s.SettingsVersionFooter = t.SettingsVersionFooter
@@ -1760,98 +1814,12 @@ func SettingsWinVTaken(cx *core.Scope) string { return textFor(cx, textSettingsW
 // SettingsWinVTaken is the package's SettingsWinVTaken in the language of msgs.
 func (msgs Messages) SettingsWinVTaken() string { return msgs.text(textSettingsWinVTaken) }
 
-// SettingsSectionRetention says "Retention"
-// in the language the app shows under cx.
-func SettingsSectionRetention(cx *core.Scope) string {
-	return textFor(cx, textSettingsSectionRetention)
-}
-
-// SettingsSectionRetention is the package's SettingsSectionRetention in the language of msgs.
-func (msgs Messages) SettingsSectionRetention() string {
-	return msgs.text(textSettingsSectionRetention)
-}
-
-// SettingsSectionRetentionFooter says ""
-// in the language the app shows under cx.
-func SettingsSectionRetentionFooter(cx *core.Scope) string {
-	return textFor(cx, textSettingsSectionRetentionFooter)
-}
-
-// SettingsSectionRetentionFooter is the package's SettingsSectionRetentionFooter in the language of msgs.
-func (msgs Messages) SettingsSectionRetentionFooter() string {
-	return msgs.text(textSettingsSectionRetentionFooter)
-}
-
-// SettingsMaxItemsLabel says "Max items"
-// in the language the app shows under cx.
-func SettingsMaxItemsLabel(cx *core.Scope) string { return textFor(cx, textSettingsMaxItemsLabel) }
-
-// SettingsMaxItemsLabel is the package's SettingsMaxItemsLabel in the language of msgs.
-func (msgs Messages) SettingsMaxItemsLabel() string { return msgs.text(textSettingsMaxItemsLabel) }
-
-// SettingsMaxDaysLabel says "Max days"
-// in the language the app shows under cx.
-func SettingsMaxDaysLabel(cx *core.Scope) string { return textFor(cx, textSettingsMaxDaysLabel) }
-
-// SettingsMaxDaysLabel is the package's SettingsMaxDaysLabel in the language of msgs.
-func (msgs Messages) SettingsMaxDaysLabel() string { return msgs.text(textSettingsMaxDaysLabel) }
-
 // SettingsUnlimited says "Unlimited"
 // in the language the app shows under cx.
 func SettingsUnlimited(cx *core.Scope) string { return textFor(cx, textSettingsUnlimited) }
 
 // SettingsUnlimited is the package's SettingsUnlimited in the language of msgs.
 func (msgs Messages) SettingsUnlimited() string { return msgs.text(textSettingsUnlimited) }
-
-// SettingsDaysOption says "{days} days"
-// in the language the app shows under cx.
-func SettingsDaysOption(cx *core.Scope, days string) string { return For(cx).SettingsDaysOption(days) }
-
-// SettingsDaysOption is the package's SettingsDaysOption in the language of msgs.
-func (msgs Messages) SettingsDaysOption(days string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsDaysOption(days))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsDaysOption", days); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].SettingsDaysOption; f != nil {
-					return f(days)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsDaysOption", days); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].SettingsDaysOption; f != nil {
-					return f(days)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(days) + " days"
-		case "zh-Hans":
-			return days + " 天"
-		}
-	}
-}
-
-// SettingsRetentionSave says "Save"
-// in the language the app shows under cx.
-func SettingsRetentionSave(cx *core.Scope) string { return textFor(cx, textSettingsRetentionSave) }
-
-// SettingsRetentionSave is the package's SettingsRetentionSave in the language of msgs.
-func (msgs Messages) SettingsRetentionSave() string { return msgs.text(textSettingsRetentionSave) }
 
 // SettingsRetentionInvalid says "Invalid retention policy."
 // in the language the app shows under cx.
@@ -1900,40 +1868,346 @@ func SettingsSectionDanger(cx *core.Scope) string { return textFor(cx, textSetti
 // SettingsSectionDanger is the package's SettingsSectionDanger in the language of msgs.
 func (msgs Messages) SettingsSectionDanger() string { return msgs.text(textSettingsSectionDanger) }
 
-// SettingsClearAllLabel says "Clear history"
+// SettingsStorageCapLabel says "Storage limit"
 // in the language the app shows under cx.
-func SettingsClearAllLabel(cx *core.Scope) string { return textFor(cx, textSettingsClearAllLabel) }
+func SettingsStorageCapLabel(cx *core.Scope) string { return textFor(cx, textSettingsStorageCapLabel) }
 
-// SettingsClearAllLabel is the package's SettingsClearAllLabel in the language of msgs.
-func (msgs Messages) SettingsClearAllLabel() string { return msgs.text(textSettingsClearAllLabel) }
+// SettingsStorageCapLabel is the package's SettingsStorageCapLabel in the language of msgs.
+func (msgs Messages) SettingsStorageCapLabel() string { return msgs.text(textSettingsStorageCapLabel) }
 
-// SettingsClearAllButton says "Clear All History"
+// SettingsStorageUsageWithCap says "Used {used} / {cap}"
 // in the language the app shows under cx.
-func SettingsClearAllButton(cx *core.Scope) string { return textFor(cx, textSettingsClearAllButton) }
-
-// SettingsClearAllButton is the package's SettingsClearAllButton in the language of msgs.
-func (msgs Messages) SettingsClearAllButton() string { return msgs.text(textSettingsClearAllButton) }
-
-// SettingsClearConfirmTitle says "Clear all history?"
-// in the language the app shows under cx.
-func SettingsClearConfirmTitle(cx *core.Scope) string {
-	return textFor(cx, textSettingsClearConfirmTitle)
+func SettingsStorageUsageWithCap(cx *core.Scope, used string, cap_ string) string {
+	return For(cx).SettingsStorageUsageWithCap(used, cap_)
 }
 
-// SettingsClearConfirmTitle is the package's SettingsClearConfirmTitle in the language of msgs.
-func (msgs Messages) SettingsClearConfirmTitle() string {
-	return msgs.text(textSettingsClearConfirmTitle)
+// SettingsStorageUsageWithCap is the package's SettingsStorageUsageWithCap in the language of msgs.
+func (msgs Messages) SettingsStorageUsageWithCap(used string, cap_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsStorageUsageWithCap(used, cap_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsStorageUsageWithCap", used, cap_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsStorageUsageWithCap; f != nil {
+					return f(used, cap_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsStorageUsageWithCap", used, cap_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsStorageUsageWithCap; f != nil {
+					return f(used, cap_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Used " + msgs.arg(used) + " / " + msgs.arg(cap_)
+		case "zh-Hans":
+			return "当前占用 " + used + " / " + cap_
+		}
+	}
 }
 
-// SettingsClearConfirmDesc says "Permanently deletes all Clips, including pinned ones. This cannot be undone."
+// SettingsStorageUsageUnlimited says "Used {used}"
 // in the language the app shows under cx.
-func SettingsClearConfirmDesc(cx *core.Scope) string {
-	return textFor(cx, textSettingsClearConfirmDesc)
+func SettingsStorageUsageUnlimited(cx *core.Scope, used string) string {
+	return For(cx).SettingsStorageUsageUnlimited(used)
 }
 
-// SettingsClearConfirmDesc is the package's SettingsClearConfirmDesc in the language of msgs.
-func (msgs Messages) SettingsClearConfirmDesc() string {
-	return msgs.text(textSettingsClearConfirmDesc)
+// SettingsStorageUsageUnlimited is the package's SettingsStorageUsageUnlimited in the language of msgs.
+func (msgs Messages) SettingsStorageUsageUnlimited(used string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsStorageUsageUnlimited(used))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsStorageUsageUnlimited", used); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsStorageUsageUnlimited; f != nil {
+					return f(used)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsStorageUsageUnlimited", used); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsStorageUsageUnlimited; f != nil {
+					return f(used)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Used " + msgs.arg(used)
+		case "zh-Hans":
+			return "当前占用 " + used
+		}
+	}
+}
+
+// SettingsPinnedExceedsCapWarning says "Pinned Clips alone exceed the storage limit and will be kept. Raise the limit or delete them manually."
+// in the language the app shows under cx.
+func SettingsPinnedExceedsCapWarning(cx *core.Scope) string {
+	return textFor(cx, textSettingsPinnedExceedsCapWarning)
+}
+
+// SettingsPinnedExceedsCapWarning is the package's SettingsPinnedExceedsCapWarning in the language of msgs.
+func (msgs Messages) SettingsPinnedExceedsCapWarning() string {
+	return msgs.text(textSettingsPinnedExceedsCapWarning)
+}
+
+// SettingsDeleteLabel says "Delete history"
+// in the language the app shows under cx.
+func SettingsDeleteLabel(cx *core.Scope) string { return textFor(cx, textSettingsDeleteLabel) }
+
+// SettingsDeleteLabel is the package's SettingsDeleteLabel in the language of msgs.
+func (msgs Messages) SettingsDeleteLabel() string { return msgs.text(textSettingsDeleteLabel) }
+
+// SettingsDeleteButton says "Delete…"
+// in the language the app shows under cx.
+func SettingsDeleteButton(cx *core.Scope) string { return textFor(cx, textSettingsDeleteButton) }
+
+// SettingsDeleteButton is the package's SettingsDeleteButton in the language of msgs.
+func (msgs Messages) SettingsDeleteButton() string { return msgs.text(textSettingsDeleteButton) }
+
+// SettingsDeleteRangeLastHour says "Last 1 hour"
+// in the language the app shows under cx.
+func SettingsDeleteRangeLastHour(cx *core.Scope) string {
+	return textFor(cx, textSettingsDeleteRangeLastHour)
+}
+
+// SettingsDeleteRangeLastHour is the package's SettingsDeleteRangeLastHour in the language of msgs.
+func (msgs Messages) SettingsDeleteRangeLastHour() string {
+	return msgs.text(textSettingsDeleteRangeLastHour)
+}
+
+// SettingsDeleteRangeLastDay says "Last 24 hours"
+// in the language the app shows under cx.
+func SettingsDeleteRangeLastDay(cx *core.Scope) string {
+	return textFor(cx, textSettingsDeleteRangeLastDay)
+}
+
+// SettingsDeleteRangeLastDay is the package's SettingsDeleteRangeLastDay in the language of msgs.
+func (msgs Messages) SettingsDeleteRangeLastDay() string {
+	return msgs.text(textSettingsDeleteRangeLastDay)
+}
+
+// SettingsDeleteRangeLast7Days says "Last 7 days"
+// in the language the app shows under cx.
+func SettingsDeleteRangeLast7Days(cx *core.Scope) string {
+	return textFor(cx, textSettingsDeleteRangeLast7Days)
+}
+
+// SettingsDeleteRangeLast7Days is the package's SettingsDeleteRangeLast7Days in the language of msgs.
+func (msgs Messages) SettingsDeleteRangeLast7Days() string {
+	return msgs.text(textSettingsDeleteRangeLast7Days)
+}
+
+// SettingsDeleteRangeOlderThan30Days says "Older than 30 days"
+// in the language the app shows under cx.
+func SettingsDeleteRangeOlderThan30Days(cx *core.Scope) string {
+	return textFor(cx, textSettingsDeleteRangeOlderThan30Days)
+}
+
+// SettingsDeleteRangeOlderThan30Days is the package's SettingsDeleteRangeOlderThan30Days in the language of msgs.
+func (msgs Messages) SettingsDeleteRangeOlderThan30Days() string {
+	return msgs.text(textSettingsDeleteRangeOlderThan30Days)
+}
+
+// SettingsDeleteRangeAll says "All"
+// in the language the app shows under cx.
+func SettingsDeleteRangeAll(cx *core.Scope) string { return textFor(cx, textSettingsDeleteRangeAll) }
+
+// SettingsDeleteRangeAll is the package's SettingsDeleteRangeAll in the language of msgs.
+func (msgs Messages) SettingsDeleteRangeAll() string { return msgs.text(textSettingsDeleteRangeAll) }
+
+// SettingsDeleteConfirmTitle says "Delete selected clips?"
+// in the language the app shows under cx.
+func SettingsDeleteConfirmTitle(cx *core.Scope) string {
+	return textFor(cx, textSettingsDeleteConfirmTitle)
+}
+
+// SettingsDeleteConfirmTitle is the package's SettingsDeleteConfirmTitle in the language of msgs.
+func (msgs Messages) SettingsDeleteConfirmTitle() string {
+	return msgs.text(textSettingsDeleteConfirmTitle)
+}
+
+// SettingsDeleteConfirmAllTitle says "Delete all history?"
+// in the language the app shows under cx.
+func SettingsDeleteConfirmAllTitle(cx *core.Scope) string {
+	return textFor(cx, textSettingsDeleteConfirmAllTitle)
+}
+
+// SettingsDeleteConfirmAllTitle is the package's SettingsDeleteConfirmAllTitle in the language of msgs.
+func (msgs Messages) SettingsDeleteConfirmAllTitle() string {
+	return msgs.text(textSettingsDeleteConfirmAllTitle)
+}
+
+// SettingsDeleteConfirmRangeDesc says "Permanently deletes {count} Clips ({range}). Pinned Clips will be kept. This cannot be undone."
+// in the language the app shows under cx.
+func SettingsDeleteConfirmRangeDesc(cx *core.Scope, count string, range_ string) string {
+	return For(cx).SettingsDeleteConfirmRangeDesc(count, range_)
+}
+
+// SettingsDeleteConfirmRangeDesc is the package's SettingsDeleteConfirmRangeDesc in the language of msgs.
+func (msgs Messages) SettingsDeleteConfirmRangeDesc(count string, range_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsDeleteConfirmRangeDesc(count, range_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsDeleteConfirmRangeDesc", count, range_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsDeleteConfirmRangeDesc; f != nil {
+					return f(count, range_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsDeleteConfirmRangeDesc", count, range_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsDeleteConfirmRangeDesc; f != nil {
+					return f(count, range_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Permanently deletes " + msgs.arg(count) + " Clips (" + msgs.arg(range_) + "). Pinned Clips will be kept. This cannot be undone."
+		case "zh-Hans":
+			return "将永久删除 " + range_ + " 的 " + count + " 条 Clip，Pinned Clip 会保留。此操作无法撤销。"
+		}
+	}
+}
+
+// SettingsDeleteConfirmAllDesc says "Permanently deletes all {count} Clips, including Pinned Clips. This cannot be undone."
+// in the language the app shows under cx.
+func SettingsDeleteConfirmAllDesc(cx *core.Scope, count string) string {
+	return For(cx).SettingsDeleteConfirmAllDesc(count)
+}
+
+// SettingsDeleteConfirmAllDesc is the package's SettingsDeleteConfirmAllDesc in the language of msgs.
+func (msgs Messages) SettingsDeleteConfirmAllDesc(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsDeleteConfirmAllDesc(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsDeleteConfirmAllDesc", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsDeleteConfirmAllDesc; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsDeleteConfirmAllDesc", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsDeleteConfirmAllDesc; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Permanently deletes all " + msgs.arg(count) + " Clips, including Pinned Clips. This cannot be undone."
+		case "zh-Hans":
+			return "将永久删除全部 " + count + " 条 Clip（包括 Pinned Clip），此操作无法撤销。"
+		}
+	}
+}
+
+// SettingsDeleteConfirmAction says "Delete"
+// in the language the app shows under cx.
+func SettingsDeleteConfirmAction(cx *core.Scope) string {
+	return textFor(cx, textSettingsDeleteConfirmAction)
+}
+
+// SettingsDeleteConfirmAction is the package's SettingsDeleteConfirmAction in the language of msgs.
+func (msgs Messages) SettingsDeleteConfirmAction() string {
+	return msgs.text(textSettingsDeleteConfirmAction)
+}
+
+// SettingsDirClipData says "Clip data"
+// in the language the app shows under cx.
+func SettingsDirClipData(cx *core.Scope) string { return textFor(cx, textSettingsDirClipData) }
+
+// SettingsDirClipData is the package's SettingsDirClipData in the language of msgs.
+func (msgs Messages) SettingsDirClipData() string { return msgs.text(textSettingsDirClipData) }
+
+// SettingsDirAppIcons says "App icon cache"
+// in the language the app shows under cx.
+func SettingsDirAppIcons(cx *core.Scope) string { return textFor(cx, textSettingsDirAppIcons) }
+
+// SettingsDirAppIcons is the package's SettingsDirAppIcons in the language of msgs.
+func (msgs Messages) SettingsDirAppIcons() string { return msgs.text(textSettingsDirAppIcons) }
+
+// SettingsDirDragExport says "Drag-export temporary files"
+// in the language the app shows under cx.
+func SettingsDirDragExport(cx *core.Scope) string { return textFor(cx, textSettingsDirDragExport) }
+
+// SettingsDirDragExport is the package's SettingsDirDragExport in the language of msgs.
+func (msgs Messages) SettingsDirDragExport() string { return msgs.text(textSettingsDirDragExport) }
+
+// SettingsDirOpen says "Open folder"
+// in the language the app shows under cx.
+func SettingsDirOpen(cx *core.Scope) string { return textFor(cx, textSettingsDirOpen) }
+
+// SettingsDirOpen is the package's SettingsDirOpen in the language of msgs.
+func (msgs Messages) SettingsDirOpen() string { return msgs.text(textSettingsDirOpen) }
+
+// SettingsDirNotCreated says "Not created yet"
+// in the language the app shows under cx.
+func SettingsDirNotCreated(cx *core.Scope) string { return textFor(cx, textSettingsDirNotCreated) }
+
+// SettingsDirNotCreated is the package's SettingsDirNotCreated in the language of msgs.
+func (msgs Messages) SettingsDirNotCreated() string { return msgs.text(textSettingsDirNotCreated) }
+
+// SettingsDirNotCreatedTooltip says "This directory has not been created yet"
+// in the language the app shows under cx.
+func SettingsDirNotCreatedTooltip(cx *core.Scope) string {
+	return textFor(cx, textSettingsDirNotCreatedTooltip)
+}
+
+// SettingsDirNotCreatedTooltip is the package's SettingsDirNotCreatedTooltip in the language of msgs.
+func (msgs Messages) SettingsDirNotCreatedTooltip() string {
+	return msgs.text(textSettingsDirNotCreatedTooltip)
 }
 
 // SettingsVersionFooter says "GoPaste {version}"

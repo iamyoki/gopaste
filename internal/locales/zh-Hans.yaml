@@ -70,22 +70,34 @@ settingsKeepFocusOnApplyDetail: 开启后，应用完成不会自动隐藏并回
 settingsWinVLabel: 接管 Win+V
 settingsWinVDetail: 替代系统剪贴板历史，管理员窗口仍由系统响应
 settingsWinVTaken: "无法接管 Win+V，已保留原快捷键。"
-settingsSectionRetention: 留存策略
-settingsSectionRetentionFooter: ""
-settingsMaxItemsLabel: 最大条数
-settingsMaxDaysLabel: 保留天数
 settingsUnlimited: 不限
-settingsDaysOption: "{days} 天"
-settingsRetentionSave: 保存
 settingsRetentionInvalid: 留存策略参数无效。
 settingsSectionSystem: 系统
 settingsLaunchAtLoginLabel: 开机自启
 settingsLaunchAtLoginDetail: ""
 settingsSectionDanger: 数据
-settingsClearAllLabel: 清空历史
-settingsClearAllButton: 清空所有记录
-settingsClearConfirmTitle: 确认清空所有记录？
-settingsClearConfirmDesc: 将永久删除全部 Clip（包括已置顶），此操作无法撤销。
+settingsStorageCapLabel: 存储上限
+settingsStorageUsageWithCap: "当前占用 {used} / {cap}"
+settingsStorageUsageUnlimited: "当前占用 {used}"
+settingsPinnedExceedsCapWarning: "仅已置顶的 Clip 已超过存储上限，不会被自动淘汰。可调高上限或手动清理。"
+settingsDeleteLabel: 删除记录
+settingsDeleteButton: 删除…
+settingsDeleteRangeLastHour: 1 小时内
+settingsDeleteRangeLastDay: 1 天内
+settingsDeleteRangeLast7Days: 7 天内
+settingsDeleteRangeOlderThan30Days: 30 天前
+settingsDeleteRangeAll: 全部
+settingsDeleteConfirmTitle: 确认删除所选记录？
+settingsDeleteConfirmAllTitle: 确认删除全部记录？
+settingsDeleteConfirmRangeDesc: "将永久删除 {range} 的 {count} 条 Clip，Pinned Clip 会保留。此操作无法撤销。"
+settingsDeleteConfirmAllDesc: "将永久删除全部 {count} 条 Clip（包括 Pinned Clip），此操作无法撤销。"
+settingsDeleteConfirmAction: 删除
+settingsDirClipData: 剪贴板数据
+settingsDirAppIcons: 应用图标缓存
+settingsDirDragExport: 拖拽导出临时文件
+settingsDirOpen: 打开目录
+settingsDirNotCreated: 尚未创建
+settingsDirNotCreatedTooltip: 该目录尚未创建
 settingsVersionFooter: "GoPaste {version}"
 syncSectionTitle: GitHub 同步
 syncSectionFooter: ""

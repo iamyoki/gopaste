@@ -62,7 +62,7 @@ func appWithOptions(dataDir string, paster clip.Paster, ocr clip.OCR, focus clip
 		if saved, ok, err := store.LoadSettings(context.Background()); err == nil && ok {
 			if saved.Validate() == nil {
 				initialPolicy = saved.RetentionPolicy()
-				policySet = saved.RetentionConfigured
+				policySet = saved.StorageCapConfigured
 			}
 		}
 
@@ -82,6 +82,7 @@ func appWithOptions(dataDir string, paster clip.Paster, ocr clip.OCR, focus clip
 		})
 
 		opts := append([]ui.AppOption{
+			ui.WithDataDir(dataDir),
 			ui.WithClipboard(cb),
 			ui.WithClipboardReader(clipReader),
 			ui.WithPaster(paster),

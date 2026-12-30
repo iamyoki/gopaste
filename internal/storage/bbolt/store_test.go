@@ -4,9 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	bolt "go.etcd.io/bbolt"
 	"gopaste/internal/domain/clip"
 )
 
@@ -170,30 +172,42 @@ func TestServiceRollingRetentionPreservesPinnedAcrossReopen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	svc := clip.NewService(clip.ServiceOptions{
-		Store:  store,
-		Policy: clip.RetentionPolicy{MaxItems: 2, MaxAge: 24 * time.Hour},
-		Now:    func() time.Time { return now },
+	payload := strings.Repeat("x", 256)
+	// Insert pinned + 3 unpinned items with identical payload length.
+	unlimitedSvc := clip.NewService(clip.ServiceOptions{
+		Store:     store,
+		Policy:    clip.RetentionPolicy{MaxBytes: 0},
+		PolicySet: true,
+		Now:       func() time.Time { return now },
 	})
-
-	pinned, _, err := svc.Capture(ctx, clip.CaptureInput{Text: "keep pinned"})
+	pinned, _, err := unlimitedSvc.Capture(ctx, clip.CaptureInput{Text: "keep-pinned-" + payload})
 	if err != nil {
 		t.Fatalf("capture pinned: %v", err)
 	}
-	if _, err := svc.TogglePin(ctx, pinned.ID); err != nil {
+	if _, err := unlimitedSvc.TogglePin(ctx, pinned.ID); err != nil {
 		t.Fatalf("TogglePin: %v", err)
 	}
+	var pinnedSize int64
+	if err := store.db.View(func(tx *bolt.Tx) error {
+		pinnedSize = int64(len(tx.Bucket(bucketClips).Get([]byte(pinned.ID))))
+		return nil
+	}); err != nil {
+		t.Fatalf("measure pinned: %v", err)
+	}
+	// Cap fits pinned + 1 unpinned record exactly (with small margin for JSON differences).
+	svc := clip.NewService(clip.ServiceOptions{
+		Store:     store,
+		Policy:    clip.RetentionPolicy{MaxBytes: 2*pinnedSize + 16},
+		PolicySet: true,
+		Now:       func() time.Time { return now },
+	})
 
 	now = now.Add(time.Minute)
-	expired, _, _ := svc.Capture(ctx, clip.CaptureInput{Text: "expired item"})
+	expired, _, _ := svc.Capture(ctx, clip.CaptureInput{Text: "expired-001-" + payload})
 	now = now.Add(time.Minute)
-	_, _, _ = svc.Capture(ctx, clip.CaptureInput{Text: "second"})
+	_, _, _ = svc.Capture(ctx, clip.CaptureInput{Text: "second-0002-" + payload})
 	now = now.Add(time.Minute)
-	_, _, _ = svc.Capture(ctx, clip.CaptureInput{Text: "third"})
-
-	// Advance past MaxAge to verify age-based eviction while preserving Pinned.
-	now = now.Add(48 * time.Hour)
-	newest, _, err := svc.Capture(ctx, clip.CaptureInput{Text: "fresh"})
+	newest, _, err := svc.Capture(ctx, clip.CaptureInput{Text: "fresh-00003-" + payload})
 	if err != nil {
 		t.Fatalf("capture fresh: %v", err)
 	}

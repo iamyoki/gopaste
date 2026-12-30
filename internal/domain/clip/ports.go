@@ -91,6 +91,55 @@ func SyncEncryptionFromContext(ctx context.Context) (SyncEncryptionOverride, boo
 	return ov, ok
 }
 
+// DeleteRange selects which Clips a graded deletion targets (matched by UpdatedAt).
+type DeleteRange uint8
+
+const (
+	DeleteRangeLastHour DeleteRange = iota + 1
+	DeleteRangeLastDay
+	DeleteRangeLast7Days
+	DeleteRangeOlderThan30Days
+	DeleteRangeAll
+)
+
+// IsValidDeleteRange reports whether r is a known DeleteRange value.
+func IsValidDeleteRange(r DeleteRange) bool {
+	switch r {
+	case DeleteRangeLastHour, DeleteRangeLastDay, DeleteRangeLast7Days, DeleteRangeOlderThan30Days, DeleteRangeAll:
+		return true
+	default:
+		return false
+	}
+}
+
+// MatchesDeleteRange reports whether a Clip with the given pinned flag and
+// updatedAt timestamp falls inside DeleteRange r relative to now.
+func MatchesDeleteRange(r DeleteRange, pinned bool, updatedAt, now time.Time) bool {
+	switch r {
+	case DeleteRangeLastHour:
+		return !pinned && !updatedAt.Before(now.Add(-time.Hour))
+	case DeleteRangeLastDay:
+		return !pinned && !updatedAt.Before(now.Add(-24*time.Hour))
+	case DeleteRangeLast7Days:
+		return !pinned && !updatedAt.Before(now.Add(-7*24*time.Hour))
+	case DeleteRangeOlderThan30Days:
+		return !pinned && updatedAt.Before(now.Add(-30*24*time.Hour))
+	case DeleteRangeAll:
+		return true
+	default:
+		return false
+	}
+}
+
+// StorageStats reports disk usage and clip counts for local Clip History storage.
+type StorageStats struct {
+	DBBytes       int64
+	MediaBytes    int64
+	TotalBytes    int64
+	UnpinnedCount int
+	PinnedCount   int
+}
+
 // Store persists Clip History locally.
 type Store interface {
 	Save(ctx context.Context, c Clip) error
@@ -99,6 +148,8 @@ type Store interface {
 	List(ctx context.Context, filter Filter) ([]Clip, error)
 	Delete(ctx context.Context, id string) error
 	ClearUnpinned(ctx context.Context) (int, error)
+	DeleteByRange(ctx context.Context, r DeleteRange, now time.Time) (int, error)
+	StorageUsage(ctx context.Context) (StorageStats, error)
 	Prune(ctx context.Context, policy RetentionPolicy, now time.Time) (int, error)
 	Close() error
 }

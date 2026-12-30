@@ -25,11 +25,11 @@ func TestStoreSettingsRoundTripAcrossReopen(t *testing.T) {
 
 	encOff := false
 	want := clip.Settings{
-		HotKey:            "ctrl+shift+k",
-		MaxItems:          50,
-		MaxDays:           14,
-		LaunchAtLogin:     true,
-		EncryptionEnabled: &encOff,
+		HotKey:               "ctrl+shift+k",
+		MaxStorageBytes:      50 << 20,
+		StorageCapConfigured: true,
+		LaunchAtLogin:        true,
+		EncryptionEnabled:    &encOff,
 	}
 	if err := store.SaveSettings(ctx, want); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
@@ -52,15 +52,15 @@ func TestStoreSettingsRoundTripAcrossReopen(t *testing.T) {
 		t.Fatal("expected found=true after SaveSettings and reopen")
 	}
 	if got.HotKey != want.HotKey ||
-		got.MaxItems != want.MaxItems ||
-		got.MaxDays != want.MaxDays ||
+		got.MaxStorageBytes != want.MaxStorageBytes ||
+		got.StorageCapConfigured != want.StorageCapConfigured ||
 		got.LaunchAtLogin != want.LaunchAtLogin ||
 		got.IsEncryptionEnabled() != want.IsEncryptionEnabled() {
 		t.Fatalf("got settings %+v, want %+v", got, want)
 	}
 
 	// Invalid settings should be rejected without overwriting previously saved values.
-	if err := reopened.SaveSettings(ctx, clip.Settings{HotKey: "", MaxItems: 0, MaxDays: 0}); err == nil {
+	if err := reopened.SaveSettings(ctx, clip.Settings{HotKey: "", MaxStorageBytes: -1}); err == nil {
 		t.Fatal("expected error saving invalid settings")
 	}
 	gotAfterErr, found, err := reopened.LoadSettings(ctx)

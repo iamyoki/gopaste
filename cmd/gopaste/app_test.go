@@ -81,6 +81,7 @@ func appWithSeededStore(t *testing.T, dataDir string, seeds []clip.Clip, opts ..
 			Now:       cx.WallTime,
 		})
 		allOpts := append([]ui.AppOption{
+			ui.WithDataDir(dataDir),
 			ui.WithClipboard(cb),
 			ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")),
 		}, opts...)
@@ -564,11 +565,12 @@ func TestPinTogglePersistsAcrossRestartAndClearConfirmKeepsPinned(t *testing.T) 
 		}
 		panel.Press("id:menu-settings")
 		settingsWin := app.Surface("id:settings-window")
-		settingsWin.Press("id:settings-clear-history-btn")
-		if !settingsWin.Exists("id:clear-confirm-btn") {
-			t.Fatal("expected confirm dialog after pressing Clear All History")
+		settingsWin.Press("id:settings-delete-menu-btn")
+		settingsWin.Press("id:delete-range-all")
+		if !settingsWin.Exists("id:delete-confirm-btn") {
+			t.Fatal("expected confirm dialog after pressing Delete -> All")
 		}
-		settingsWin.Press("id:clear-cancel-btn")
+		settingsWin.Press("id:delete-cancel-btn")
 		if got := panel.Find("id:clip-count").Text; got != "2 clips" {
 			t.Fatalf("after canceling clear clip-count = %q, want 2 clips", got)
 		}
@@ -585,12 +587,13 @@ func TestPinTogglePersistsAcrossRestartAndClearConfirmKeepsPinned(t *testing.T) 
 			t.Fatalf("clip-count after restart = %q, want 2 clips", got)
 		}
 
-		// Confirm Clear All History removes ALL clips including pinned.
+		// Confirm Delete -> All removes ALL clips including pinned.
 		panel.Press("id:more-menu-btn")
 		panel.Press("id:menu-settings")
 		settingsWin := app.Surface("id:settings-window")
-		settingsWin.Press("id:settings-clear-history-btn")
-		settingsWin.Press("id:clear-confirm-btn")
+		settingsWin.Press("id:settings-delete-menu-btn")
+		settingsWin.Press("id:delete-range-all")
+		settingsWin.Press("id:delete-confirm-btn")
 		if got := panel.Find("id:clip-count").Text; got != "0 clips" {
 			t.Fatalf("after confirming clear all clip-count = %q, want 0 clips", got)
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -62,12 +63,10 @@ func TestSettingsInputControlsShareOneWidth(t *testing.T) {
 	win := openSettingsFromTray(t, app)
 
 	recorder := win.Find("id:settings-hotkey-recorder")
-	maxItems := win.Find("id:settings-max-items")
-	maxDays := win.Find("id:settings-max-days")
+	maxStorage := win.Find("id:settings-max-storage")
 	for name, v := range map[string]*nsgotest.View{
 		"settings-hotkey-recorder": recorder,
-		"settings-max-items":       maxItems,
-		"settings-max-days":        maxDays,
+		"settings-max-storage":     maxStorage,
 	} {
 		if v == nil {
 			t.Fatalf("%s not found", name)
@@ -77,11 +76,8 @@ func TestSettingsInputControlsShareOneWidth(t *testing.T) {
 		}
 	}
 	recRight := recorder.Bounds().Origin.X + recorder.Bounds().Size.Width
-	if diff := math.Abs(float64(recRight - (maxItems.Bounds().Origin.X + maxItems.Bounds().Size.Width))); diff > 0.5 {
-		t.Fatalf("recorder and max-items right edges differ by %v", diff)
-	}
-	if diff := math.Abs(float64(recRight - (maxDays.Bounds().Origin.X + maxDays.Bounds().Size.Width))); diff > 0.5 {
-		t.Fatalf("recorder and max-days right edges differ by %v", diff)
+	if diff := math.Abs(float64(recRight - (maxStorage.Bounds().Origin.X + maxStorage.Bounds().Size.Width))); diff > 0.5 {
+		t.Fatalf("recorder and max-storage right edges differ by %v", diff)
 	}
 }
 
@@ -232,69 +228,335 @@ func TestSettingsHotKeyRebindConflictAndPersistence(t *testing.T) {
 	})
 }
 
-func TestSettingsRetentionUpdateImmediatelyPrunesAndPersists(t *testing.T) {
+func writeFakeMediaFile(t *testing.T, dataDir, hash string, size int64) string {
+	t.Helper()
+	mediaDir := filepath.Join(dataDir, "media")
+	if err := os.MkdirAll(mediaDir, 0o755); err != nil {
+		t.Fatalf("mkdir media: %v", err)
+	}
+	path := filepath.Join(mediaDir, hash+".png")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatalf("create media file: %v", err)
+	}
+	if err := f.Truncate(size); err != nil {
+		_ = f.Close()
+		t.Fatalf("truncate media file: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("close media file: %v", err)
+	}
+	return path
+}
+
+func TestSettingsStorageCapEvictsPinnedWarningAndPersists(t *testing.T) {
 	skipIfUnsupportedTarget(t)
 
-	dataDir := t.TempDir()
+	now := time.Now().UTC()
+	keepHash := clip.ComputeHash(clip.KindText, []byte("keep-small"))
+	persistDir := t.TempDir()
+	bigHash2 := clip.ComputeHash(clip.KindImage, []byte("big-unpinned-2"))
+	bigPath2 := writeFakeMediaFile(t, persistDir, bigHash2, 52<<20)
+	seedPersist := []clip.Clip{
+		{
+			ID:        "old-big",
+			Kind:      clip.KindImage,
+			Hash:      bigHash2,
+			MediaPath: bigPath2,
+			CreatedAt: now.Add(-time.Hour),
+			UpdatedAt: now.Add(-time.Hour),
+		},
+		{
+			ID:        "keep-small",
+			Kind:      clip.KindText,
+			Hash:      keepHash,
+			Text:      "keep-small",
+			CreatedAt: now,
+			UpdatedAt: now,
+		},
+	}
+	makePersistApp := func(cx *core.Scope) {
+		store, err := bbolt.Open(persistDir)
+		if err != nil {
+			panic(err)
+		}
+		cx.Cleanup(func() { _ = store.Close() })
+		cb := ui.NewClipboard(cx)
+		svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Now: cx.WallTime})
+		ui.NewApp(svc,
+			ui.WithDataDir(persistDir),
+			ui.WithClipboard(cb),
+			ui.WithDragExportDir(filepath.Join(persistDir, "drag-export")),
+			ui.WithSettingsStore(store),
+		).Mount(cx)
+	}
 
-	t.Run("select options prune immediately and support unlimited", func(t *testing.T) {
-		app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
+	t.Run("select 50 MB evicts oldest unpinned and updates usage", func(t *testing.T) {
+		// Seed records first.
+		st, err := bbolt.Open(persistDir)
+		if err != nil {
+			t.Fatalf("bbolt.Open: %v", err)
+		}
+		for _, c := range seedPersist {
+			if err := st.Save(context.Background(), c); err != nil {
+				t.Fatalf("Save(%s): %v", c.ID, err)
+			}
+		}
+		_ = st.Close()
 
-		for i := 1; i <= 55; i++ {
-			simulateCopy(app, "clip-"+string(rune('A'+(i%26)))+"-"+time.Duration(i).String())
-			app.Advance(time.Millisecond)
+		app := nsgotest.StartApp(t, makePersistApp, desktopEnv(core.OSWindows))
+		win := openSettingsFromTray(t, app)
+		if !win.Exists("id:settings-max-storage >> text:200 MB") {
+			t.Fatal("expected default settings-max-storage showing 200 MB")
+		}
+		if !win.Exists("id:settings-storage-cap-row >> text:200.0 MB") {
+			t.Fatal("expected usage detail showing / 200.0 MB")
+		}
+		if win.Exists("id:settings-pinned-exceeds-cap") {
+			t.Fatal("expected no pinned-exceeds-cap warning initially")
 		}
 
-		win := openSettingsFromTray(t, app)
-
-		// Choose Max items = 50 -> immediately prunes to 50.
-		win.Press("id:settings-max-items")
-		win.Press("id:max-items-50")
-		app.Settle()
-
-		// Choose Max days = 7 -> saves immediately.
-		win.Press("id:settings-max-days")
-		win.Press("id:max-days-7")
+		win.Press("id:settings-max-storage")
+		win.Press("id:max-storage-50mb")
 		app.Settle()
 
 		if win.Exists("id:settings-retention-error") {
 			t.Fatalf("unexpected retention error: %q", win.Find("id:settings-retention-error").Text)
 		}
-		if win.Exists("id:settings-retention-status") {
-			t.Fatalf("expected no transient retention status line, got %q", win.Find("id:settings-retention-status").Text)
-		}
-		if win.Exists("text:Saved.") {
-			t.Fatal("expected no 'Saved.' success message after retention update")
+		if _, err := os.Stat(bigPath2); !os.IsNotExist(err) {
+			t.Fatalf("expected evicted big media file removed, err=%v", err)
 		}
 		app.HotKey("alt+v")
 		panel := app.Surface("id:main-panel")
-		if got := panel.Find("id:clip-count").Text; got != "50 clips" {
-			t.Fatalf("expected 50 clips after selecting max-items-50, got %q", got)
+		if got := panel.Find("id:clip-count").Text; got != "1 clip" {
+			t.Fatalf("expected 1 clip remaining after 50 MB cap eviction, got %q", got)
+		}
+		if !win.Exists("id:settings-storage-cap-row >> text:50.0 MB") {
+			t.Fatal("expected usage detail showing / 50.0 MB")
 		}
 	})
 
-	t.Run("retention limit persists across restart and unlimited keeps all", func(t *testing.T) {
-		app := nsgotest.StartApp(t, appWithDataDir(dataDir), desktopEnv(core.OSWindows))
-
+	t.Run("cap persists across restart and unlimited omits cap denominator", func(t *testing.T) {
+		app := nsgotest.StartApp(t, makePersistApp, desktopEnv(core.OSWindows))
 		win := openSettingsFromTray(t, app)
-		if !win.Exists("id:settings-max-items >> text:50") {
-			t.Fatal("expected restored settings-max-items showing 50")
-		}
-		if !win.Exists("id:settings-max-days >> text:7 days") {
-			t.Fatal("expected restored settings-max-days showing 7 days")
+		if !win.Exists("id:settings-max-storage >> text:50 MB") {
+			t.Fatal("expected restored settings-max-storage showing 50 MB")
 		}
 
-		// Choose Unlimited (0) -> must not error or prune.
-		win.Press("id:settings-max-items")
-		win.Press("id:max-items-0")
+		win.Press("id:settings-max-storage")
+		win.Press("id:max-storage-0")
 		app.Settle()
 		if win.Exists("id:settings-retention-error") {
-			t.Fatalf("expected no error for Unlimited retention, got %q", win.Find("id:settings-retention-error").Text)
+			t.Fatalf("expected no error for Unlimited storage cap, got %q", win.Find("id:settings-retention-error").Text)
 		}
-		if win.Exists("id:settings-retention-status") {
-			t.Fatalf("expected no transient retention status line for Unlimited, got %q", win.Find("id:settings-retention-status").Text)
+		if !win.Exists("id:settings-max-storage >> text:Unlimited") {
+			t.Fatal("expected settings-max-storage showing Unlimited")
+		}
+		if win.Exists("id:settings-storage-cap-row >> text:/") {
+			t.Fatal("expected Unlimited usage detail to omit '/ cap' denominator")
 		}
 	})
+
+	t.Run("pinned clips alone exceeding cap are kept with inline notice", func(t *testing.T) {
+		pinDir := t.TempDir()
+		pinHash := clip.ComputeHash(clip.KindImage, []byte("pinned-huge"))
+		pinPath := writeFakeMediaFile(t, pinDir, pinHash, 52<<20)
+		st, err := bbolt.Open(pinDir)
+		if err != nil {
+			t.Fatalf("bbolt.Open: %v", err)
+		}
+		if err := st.Save(context.Background(), clip.Clip{
+			ID:        "pinned-huge",
+			Kind:      clip.KindImage,
+			Hash:      pinHash,
+			MediaPath: pinPath,
+			Pinned:    true,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}); err != nil {
+			t.Fatalf("Save pinned-huge: %v", err)
+		}
+		_ = st.Close()
+
+		app := nsgotest.StartApp(t, func(cx *core.Scope) {
+			store, err := bbolt.Open(pinDir)
+			if err != nil {
+				panic(err)
+			}
+			cx.Cleanup(func() { _ = store.Close() })
+			cb := ui.NewClipboard(cx)
+			svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Now: cx.WallTime})
+			ui.NewApp(svc,
+				ui.WithDataDir(pinDir),
+				ui.WithClipboard(cb),
+				ui.WithDragExportDir(filepath.Join(pinDir, "drag-export")),
+				ui.WithSettingsStore(store),
+			).Mount(cx)
+		}, desktopEnv(core.OSWindows))
+
+		win := openSettingsFromTray(t, app)
+		win.Press("id:settings-max-storage")
+		win.Press("id:max-storage-50mb")
+		app.Settle()
+
+		if _, err := os.Stat(pinPath); err != nil {
+			t.Fatalf("expected pinned media kept when exceeding cap: %v", err)
+		}
+		if !win.Exists("id:settings-pinned-exceeds-cap") {
+			t.Fatal("expected inline notice settings-pinned-exceeds-cap when pinned clips alone exceed cap")
+		}
+		// Raising to Unlimited clears the notice.
+		win.Press("id:settings-max-storage")
+		win.Press("id:max-storage-0")
+		app.Settle()
+		if win.Exists("id:settings-pinned-exceeds-cap") {
+			t.Fatal("expected settings-pinned-exceeds-cap hidden when Unlimited selected")
+		}
+	})
+}
+
+func TestSettingsGradedDeleteAndPinnedWarning(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	dataDir := t.TempDir()
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	seeds := []clip.Clip{
+		{ID: "pin-1h", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("pin-1h")), Text: "pin-1h", Pinned: true, CreatedAt: now.Add(-15 * time.Minute), UpdatedAt: now.Add(-15 * time.Minute)},
+		{ID: "pin-40d", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("pin-40d")), Text: "pin-40d", Pinned: true, CreatedAt: now.Add(-40 * 24 * time.Hour), UpdatedAt: now.Add(-40 * 24 * time.Hour)},
+		{ID: "u-30m", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("u-30m")), Text: "u-30m", CreatedAt: now.Add(-30 * time.Minute), UpdatedAt: now.Add(-30 * time.Minute)},
+		{ID: "u-12h", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("u-12h")), Text: "u-12h", CreatedAt: now.Add(-12 * time.Hour), UpdatedAt: now.Add(-12 * time.Hour)},
+		{ID: "u-3d", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("u-3d")), Text: "u-3d", CreatedAt: now.Add(-3 * 24 * time.Hour), UpdatedAt: now.Add(-3 * 24 * time.Hour)},
+		{ID: "u-15d", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("u-15d")), Text: "u-15d", CreatedAt: now.Add(-15 * 24 * time.Hour), UpdatedAt: now.Add(-15 * 24 * time.Hour)},
+		{ID: "u-35d", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("u-35d")), Text: "u-35d", CreatedAt: now.Add(-35 * 24 * time.Hour), UpdatedAt: now.Add(-35 * 24 * time.Hour)},
+	}
+
+	app := nsgotest.StartApp(t, appWithSeededStore(t, dataDir, seeds), desktopEnv(core.OSWindows), nsgotest.WallTime(now))
+	win := openSettingsFromTray(t, app)
+	app.HotKey("alt+v")
+	panel := app.Surface("id:main-panel")
+
+	// Last 1 hour -> count 1, keeps pinned.
+	win.Press("id:settings-delete-menu-btn")
+	win.Press("id:delete-range-1h")
+	app.Settle()
+	if !win.Exists("id:settings-delete-confirm-dialog >> text:1 Clips") || !win.Exists("id:settings-delete-confirm-dialog >> text:kept") {
+		t.Fatal("expected Last 1 hour dialog to show count 1 and state Pinned Clips are kept")
+	}
+	win.Press("id:delete-confirm-btn")
+	app.Settle()
+	if got := panel.Find("id:clip-count").Text; got != "6 clips" {
+		t.Fatalf("after Last 1 hour delete clip-count = %q, want 6 clips", got)
+	}
+
+	// Last 24 hours -> count 1 (u-12h).
+	win.Press("id:settings-delete-menu-btn")
+	win.Press("id:delete-range-1d")
+	win.Press("id:delete-confirm-btn")
+	app.Settle()
+	if got := panel.Find("id:clip-count").Text; got != "5 clips" {
+		t.Fatalf("after Last 24 hours delete clip-count = %q, want 5 clips", got)
+	}
+
+	// Last 7 days -> count 1 (u-3d).
+	win.Press("id:settings-delete-menu-btn")
+	win.Press("id:delete-range-7d")
+	win.Press("id:delete-confirm-btn")
+	app.Settle()
+	if got := panel.Find("id:clip-count").Text; got != "4 clips" {
+		t.Fatalf("after Last 7 days delete clip-count = %q, want 4 clips", got)
+	}
+
+	// Older than 30 days -> count 1 (u-35d), keeps pin-40d.
+	win.Press("id:settings-delete-menu-btn")
+	win.Press("id:delete-range-30d")
+	win.Press("id:delete-confirm-btn")
+	app.Settle()
+	if got := panel.Find("id:clip-count").Text; got != "3 clips" {
+		t.Fatalf("after Older than 30 days delete clip-count = %q, want 3 clips", got)
+	}
+
+	// All -> count 3, warns Pinned Clips are included, deletes everything.
+	win.Press("id:settings-delete-menu-btn")
+	win.Press("id:delete-range-all")
+	app.Settle()
+	if !win.Exists("id:settings-delete-confirm-dialog >> text:all 3 Clips") || !win.Exists("id:settings-delete-confirm-dialog >> text:including Pinned") {
+		t.Fatal("expected All dialog to show count 3 and warn Pinned Clips are included")
+	}
+	win.Press("id:delete-confirm-btn")
+	app.Settle()
+	if got := panel.Find("id:clip-count").Text; got != "0 clips" {
+		t.Fatalf("after All delete clip-count = %q, want 0 clips", got)
+	}
+}
+
+func TestSettingsDirectoryRowsAndOpenAction(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	dataDir := t.TempDir()
+	missingDragDir := filepath.Join(t.TempDir(), "not-yet-created-drag")
+	var opened []string
+
+	app := nsgotest.StartApp(t, func(cx *core.Scope) {
+		store, err := bbolt.Open(dataDir)
+		if err != nil {
+			panic(err)
+		}
+		cx.Cleanup(func() { _ = store.Close() })
+		cb := ui.NewClipboard(cx)
+		svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Now: cx.WallTime})
+		ui.NewApp(svc,
+			ui.WithDataDir(dataDir),
+			ui.WithClipboard(cb),
+			ui.WithDragExportDir(missingDragDir),
+			ui.WithSettingsStore(store),
+			ui.WithOpenDirFunc(func(_ *core.Scope, path string) {
+				opened = append(opened, path)
+			}),
+		).Mount(cx)
+	}, desktopEnv(core.OSWindows))
+
+	win := openSettingsFromTray(t, app)
+	for _, id := range []string{
+		"data-dir-clip-path",
+		"data-dir-appicons-path",
+		"data-dir-dragexport-path",
+		"data-dir-clip-open",
+		"data-dir-appicons-open",
+		"data-dir-dragexport-open",
+	} {
+		if !win.Exists("id:" + id) {
+			t.Fatalf("expected %s to exist in Data section", id)
+		}
+	}
+
+	if got := win.Find("id:data-dir-clip-path").Text; got != dataDir {
+		t.Fatalf("data-dir-clip-path = %q, want %q", got, dataDir)
+	}
+	if got := win.Find("id:data-dir-dragexport-path").Text; got != missingDragDir {
+		t.Fatalf("data-dir-dragexport-path = %q, want %q", got, missingDragDir)
+	}
+
+	// Clip data dir exists -> Open enabled and calls openDirFn with exact path.
+	if win.Find("id:data-dir-clip-open").Props.Disabled {
+		t.Fatal("expected data-dir-clip-open enabled for existing dataDir")
+	}
+	win.Press("id:data-dir-clip-open")
+	app.Settle()
+	if len(opened) != 1 || opened[0] != dataDir {
+		t.Fatalf("opened dirs = %v, want [%q]", opened, dataDir)
+	}
+
+	// Missing drag-export dir -> shows Not created yet and disables Open button.
+	if !win.Find("id:data-dir-dragexport-open").Props.Disabled {
+		t.Fatal("expected data-dir-dragexport-open disabled when directory does not exist")
+	}
+	if !win.Exists("id:data-dir-dragexport-row >> text:Not created yet") {
+		t.Fatal("expected data-dir-dragexport-row to show 'Not created yet'")
+	}
+	// Missing appicons cache dir -> disables Open button.
+	if !win.Find("id:data-dir-appicons-open").Props.Disabled {
+		t.Fatal("expected data-dir-appicons-open disabled when directory does not exist")
+	}
 }
 
 func TestSettingsLaunchAtLoginSwitchPersistsAndInvokesPlatform(t *testing.T) {
@@ -312,6 +574,7 @@ func TestSettingsLaunchAtLoginSwitchPersistsAndInvokesPlatform(t *testing.T) {
 		cb := ui.NewClipboard(cx)
 		svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Now: cx.WallTime})
 		ui.NewApp(svc,
+			ui.WithDataDir(dataDir),
 			ui.WithClipboard(cb),
 			ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")),
 			ui.WithSettingsStore(store),
@@ -400,6 +663,7 @@ func TestSettingsFooterDisplaysAppVersion(t *testing.T) {
 				cb := ui.NewClipboard(cx)
 				svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Now: cx.WallTime})
 				ui.NewApp(svc,
+					ui.WithDataDir(dataDir),
 					ui.WithClipboard(cb),
 					ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")),
 					ui.WithSettingsStore(store),
@@ -430,9 +694,17 @@ func TestSettingsAlignmentResetButtonFeedbackAndSpacing(t *testing.T) {
 		win := openSettingsFromTray(t, app)
 		app.Settle()
 
-		heading := win.Find("text:Settings")
-		shortcutTitle := win.Find("text:Global Shortcut")
-		rowLabel := win.Find("text:Toggle shortcut")
+		findExactText := func(want string) *nsgotest.View {
+			for _, v := range win.Query("text:" + want) {
+				if v.Text == want {
+					return v
+				}
+			}
+			return nil
+		}
+		heading := findExactText("Settings")
+		shortcutTitle := findExactText("Global Shortcut")
+		rowLabel := findExactText("Toggle shortcut")
 		if heading == nil || shortcutTitle == nil || rowLabel == nil {
 			t.Fatal("expected Settings heading, Global Shortcut title, and Toggle shortcut row label")
 		}
@@ -444,11 +716,21 @@ func TestSettingsAlignmentResetButtonFeedbackAndSpacing(t *testing.T) {
 			t.Fatalf("unexpected FormSection title frame X (%v) >= row label X (%v)", shortcutTitle.Bounds().Origin.X, rowLabel.Bounds().Origin.X)
 		}
 
+		// Standalone Retention section must be gone (consolidated into Data).
+		if win.Exists("text:Retention") {
+			t.Fatal("expected standalone Retention section removed")
+		}
+
 		// Verify vertical spacing (20pt) between consecutive FormSections including GitHub Sync.
-		sectionTitles := []string{"Global Shortcut", "Interaction", "Retention", "System", "GitHub Sync", "Data"}
+		sectionTitles := []string{"Global Shortcut", "Interaction", "System", "GitHub Sync", "Data"}
 		for i := 0; i < len(sectionTitles)-1; i++ {
-			cur := win.Find("text:" + sectionTitles[i]).Parent
-			next := win.Find("text:" + sectionTitles[i+1]).Parent
+			curView := findExactText(sectionTitles[i])
+			nextView := findExactText(sectionTitles[i+1])
+			if curView == nil || nextView == nil {
+				t.Fatalf("expected section title views for %q and %q", sectionTitles[i], sectionTitles[i+1])
+			}
+			cur := curView.Parent
+			next := nextView.Parent
 			if cur == nil || next == nil {
 				t.Fatalf("expected section parent views for %q and %q", sectionTitles[i], sectionTitles[i+1])
 			}
@@ -532,22 +814,22 @@ func TestSettingsAlignmentResetButtonFeedbackAndSpacing(t *testing.T) {
 			wrapped = &failingSettingsStore{Store: store, failSave: true}
 			cb := ui.NewClipboard(cx)
 			svc := clip.NewService(clip.ServiceOptions{Store: store, Clipboard: cb, Now: cx.WallTime})
-			ui.NewApp(svc, ui.WithClipboard(cb), ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")), ui.WithSettingsStore(wrapped)).Mount(cx)
+			ui.NewApp(svc, ui.WithDataDir(dataDir), ui.WithClipboard(cb), ui.WithDragExportDir(filepath.Join(dataDir, "drag-export")), ui.WithSettingsStore(wrapped)).Mount(cx)
 		}
 
 		app := nsgotest.StartApp(t, makeApp, desktopEnv(core.OSWindows))
 		win := openSettingsFromTray(t, app)
-		win.Press("id:settings-max-items")
-		win.Press("id:max-items-50")
+		win.Press("id:settings-max-storage")
+		win.Press("id:max-storage-50mb")
 		app.Settle()
 
 		retErr := win.Find("id:settings-retention-error")
 		if retErr == nil {
 			t.Fatal("expected settings-retention-error when saving fails")
 		}
-		rowLabel := win.Find("text:Max items")
+		rowLabel := win.Find("text:Storage limit")
 		if rowLabel == nil {
-			t.Fatal("expected Max items row label")
+			t.Fatal("expected Storage limit row label")
 		}
 		if !approxEqual(float64(retErr.Bounds().Origin.X), float64(rowLabel.Bounds().Origin.X), 0.5) {
 			t.Fatalf("expected retention error X (%v) aligned with row label X (%v)", retErr.Bounds().Origin.X, rowLabel.Bounds().Origin.X)

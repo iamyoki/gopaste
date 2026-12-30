@@ -86,6 +86,20 @@ func WithDragExportDir(dir string) AppOption {
 	}
 }
 
+// WithDataDir sets the clip data directory displayed in the Settings Data section.
+func WithDataDir(dir string) AppOption {
+	return func(a *App) {
+		a.dataDir = dir
+	}
+}
+
+// WithOpenDirFunc overrides opening a directory from Settings (used by headless tests).
+func WithOpenDirFunc(fn func(cx *core.Scope, path string)) AppOption {
+	return func(a *App) {
+		a.openDirFn = fn
+	}
+}
+
 // App holds GoPaste's UI state and desktop surfaces.
 type App struct {
 	svc              *clip.Service
@@ -108,7 +122,9 @@ type App struct {
 	syncSched        syncSchedule
 	sync             *syncController
 	media            *mediaThumbs
+	dataDir          string
 	dragExportDir    string
+	openDirFn        func(cx *core.Scope, path string)
 	appIcons         *appIcons
 	ocr              *ocrState
 	preview          *previewState

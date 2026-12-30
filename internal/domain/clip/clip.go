@@ -72,17 +72,19 @@ type Filter struct {
 	Query string
 }
 
-// RetentionPolicy bounds Clip History size and age for non-pinned Clips.
+// DefaultMaxStorageBytes is the default rolling Clip History storage cap (200 MiB).
+const DefaultMaxStorageBytes int64 = 200 << 20
+
+// RetentionPolicy bounds Clip History disk usage for non-pinned Clips.
+// Zero MaxBytes means unlimited.
 type RetentionPolicy struct {
-	MaxItems int
-	MaxAge   time.Duration
+	MaxBytes int64
 }
 
 // DefaultRetentionPolicy returns GoPaste's default rolling retention limits.
 func DefaultRetentionPolicy() RetentionPolicy {
 	return RetentionPolicy{
-		MaxItems: 200,
-		MaxAge:   30 * 24 * time.Hour,
+		MaxBytes: DefaultMaxStorageBytes,
 	}
 }
 

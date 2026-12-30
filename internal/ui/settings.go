@@ -2,6 +2,10 @@ package ui
 
 import (
 	"context"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -141,19 +145,28 @@ type hotKeyRegistration struct {
 }
 
 type settingsState struct {
-	prefs            *core.Signal[clip.Settings]
-	activeHotKey     *core.Signal[string]
-	hotkeyDraft      *core.Signal[string]
-	hotkeyRecording  *core.Signal[bool]
-	hotkeyError      *core.Signal[string]
-	maxItemsDraft    *core.Signal[int]
-	maxDaysDraft     *core.Signal[int]
-	clearConfirmOpen *core.Signal[bool]
-	retError         *core.Signal[string]
-	winVError        *core.Signal[string]
-	hotKeyReg        *core.Signal[*hotKeyRegistration]
-	window           *desktop.Window
-	hotKeyScope      *core.Scope
+	prefs               *core.Signal[clip.Settings]
+	activeHotKey        *core.Signal[string]
+	hotkeyDraft         *core.Signal[string]
+	hotkeyRecording     *core.Signal[bool]
+	hotkeyError         *core.Signal[string]
+	maxStorageDraft     *core.Signal[int64]
+	storageStats        *core.Signal[clip.StorageStats]
+	dataDirSize         *core.Signal[int64]
+	dataDirExists       *core.Signal[bool]
+	appIconDirSize      *core.Signal[int64]
+	appIconDirExists    *core.Signal[bool]
+	dragExportDirSize   *core.Signal[int64]
+	dragExportDirExists *core.Signal[bool]
+	deleteMenuOpen      *core.Signal[bool]
+	deleteConfirmOpen   *core.Signal[bool]
+	deletePendingRange  *core.Signal[clip.DeleteRange]
+	deletePendingCount  *core.Signal[int]
+	retError            *core.Signal[string]
+	winVError           *core.Signal[string]
+	hotKeyReg           *core.Signal[*hotKeyRegistration]
+	window              *desktop.Window
+	hotKeyScope         *core.Scope
 }
 
 func (a *App) loadInitialSettings(cx *core.Scope) (clip.Settings, bool) {
@@ -175,17 +188,26 @@ func (a *App) loadInitialSettings(cx *core.Scope) (clip.Settings, bool) {
 
 func (a *App) initSettingsWithPrefs(cx *core.Scope, prefs clip.Settings, found bool) {
 	st := &settingsState{
-		prefs:            core.NewSignal(cx, prefs),
-		activeHotKey:     core.NewSignal(cx, prefs.HotKey),
-		hotkeyDraft:      core.NewSignal(cx, prefs.HotKey),
-		hotkeyRecording:  core.NewSignal(cx, false),
-		hotkeyError:      core.NewSignal(cx, ""),
-		maxItemsDraft:    core.NewSignal(cx, prefs.MaxItems),
-		maxDaysDraft:     core.NewSignal(cx, prefs.MaxDays),
-		clearConfirmOpen: core.NewSignal(cx, false),
-		retError:         core.NewSignal(cx, ""),
-		winVError:        core.NewSignal(cx, ""),
-		hotKeyReg:        core.NewSignalFunc[*hotKeyRegistration](cx, nil, nil),
+		prefs:               core.NewSignal(cx, prefs),
+		activeHotKey:        core.NewSignal(cx, prefs.HotKey),
+		hotkeyDraft:         core.NewSignal(cx, prefs.HotKey),
+		hotkeyRecording:     core.NewSignal(cx, false),
+		hotkeyError:         core.NewSignal(cx, ""),
+		maxStorageDraft:     core.NewSignal(cx, prefs.EffectiveMaxStorageBytes()),
+		storageStats:        core.NewSignal(cx, clip.StorageStats{}),
+		dataDirSize:         core.NewSignal(cx, int64(0)),
+		dataDirExists:       core.NewSignal(cx, false),
+		appIconDirSize:      core.NewSignal(cx, int64(0)),
+		appIconDirExists:    core.NewSignal(cx, false),
+		dragExportDirSize:   core.NewSignal(cx, int64(0)),
+		dragExportDirExists: core.NewSignal(cx, false),
+		deleteMenuOpen:      core.NewSignal(cx, false),
+		deleteConfirmOpen:   core.NewSignal(cx, false),
+		deletePendingRange:  core.NewSignal(cx, clip.DeleteRange(0)),
+		deletePendingCount:  core.NewSignal(cx, 0),
+		retError:            core.NewSignal(cx, ""),
+		winVError:           core.NewSignal(cx, ""),
+		hotKeyReg:           core.NewSignalFunc[*hotKeyRegistration](cx, nil, nil),
 	}
 	a.settings = st
 
@@ -391,6 +413,7 @@ func (a *App) OpenSettings() {
 	if st.window != nil && !st.window.Closed() {
 		a.refreshNotificationPermission(a.root)
 		a.refreshAccessibilityPermission(a.root)
+		a.refreshStorageInfo(a.root)
 		st.window.Show()
 		st.window.Focus()
 		return
@@ -399,9 +422,10 @@ func (a *App) OpenSettings() {
 	cur := st.prefs.GetUntracked()
 	st.hotkeyDraft.Set(st.activeHotKey.GetUntracked())
 	st.hotkeyRecording.Set(false)
-	st.maxItemsDraft.Set(cur.MaxItems)
-	st.maxDaysDraft.Set(cur.MaxDays)
-	st.clearConfirmOpen.Set(false)
+	st.maxStorageDraft.Set(cur.EffectiveMaxStorageBytes())
+	st.deleteMenuOpen.Set(false)
+	st.deleteConfirmOpen.Set(false)
+	a.refreshStorageInfo(a.root)
 
 	win := desktop.OpenWindow(a.root, desktop.WindowOptions{
 		Title:  locales.SettingsTitle(a.root),
@@ -451,20 +475,85 @@ func (a *App) resetHotKey(cx *core.Scope) {
 	a.applyHotKey(cx, defaultKey)
 }
 
-func (a *App) applyRetentionValues(cx *core.Scope, maxItems, maxDays int) {
+func (a *App) appIconCacheDir(cx *core.Scope) string {
+	if a.appIcons != nil && strings.TrimSpace(a.appIcons.cacheDir) != "" {
+		return a.appIcons.cacheDir
+	}
+	if cx != nil {
+		if baseDir := strings.TrimSpace(cx.CacheDir()); baseDir != "" {
+			return filepath.Join(baseDir, "appicons")
+		}
+	}
+	return ""
+}
+
+func (a *App) dragExportCacheDir() string {
+	if a.media != nil {
+		return a.media.exportDir()
+	}
+	if strings.TrimSpace(a.dragExportDir) != "" {
+		return a.dragExportDir
+	}
+	return filepath.Join(os.TempDir(), dragExportDirName)
+}
+
+func dirSizeAndExists(path string) (int64, bool) {
+	if strings.TrimSpace(path) == "" {
+		return 0, false
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		return 0, false
+	}
+	var total int64
+	_ = filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if fi, fiErr := d.Info(); fiErr == nil && fi.Mode().IsRegular() {
+			total += fi.Size()
+		}
+		return nil
+	})
+	return total, true
+}
+
+func (a *App) refreshStorageInfo(cx *core.Scope) {
 	if a.settings == nil {
 		return
 	}
 	st := a.settings
-	if maxItems < 0 || maxDays < 0 {
+	if a.svc != nil {
+		if stats, err := a.svc.StorageUsage(context.Background()); err == nil {
+			st.storageStats.Set(stats)
+		}
+	}
+	dataSize, dataExists := dirSizeAndExists(a.dataDir)
+	st.dataDirSize.Set(dataSize)
+	st.dataDirExists.Set(dataExists)
+
+	iconSize, iconExists := dirSizeAndExists(a.appIconCacheDir(cx))
+	st.appIconDirSize.Set(iconSize)
+	st.appIconDirExists.Set(iconExists)
+
+	dragSize, dragExists := dirSizeAndExists(a.dragExportCacheDir())
+	st.dragExportDirSize.Set(dragSize)
+	st.dragExportDirExists.Set(dragExists)
+}
+
+func (a *App) applyStorageCap(cx *core.Scope, maxBytes int64) {
+	if a.settings == nil {
+		return
+	}
+	st := a.settings
+	if maxBytes < 0 {
 		st.retError.Set(locales.SettingsRetentionInvalid(cx))
 		return
 	}
 
 	cur := st.prefs.GetUntracked()
-	cur.MaxItems = maxItems
-	cur.MaxDays = maxDays
-	cur.RetentionConfigured = true
+	cur.MaxStorageBytes = maxBytes
+	cur.StorageCapConfigured = true
 	if err := cur.Validate(); err != nil {
 		st.retError.Set(locales.SettingsRetentionInvalid(cx))
 		return
@@ -477,15 +566,137 @@ func (a *App) applyRetentionValues(cx *core.Scope, maxItems, maxDays int) {
 		}
 		a.refresh(false)
 		a.scheduleSync()
+		a.refreshStorageInfo(cx)
 	}
 	if err := a.persistSettings(cur); err != nil {
 		st.retError.Set(err.Error())
 		return
 	}
 	st.prefs.Set(cur)
-	st.maxItemsDraft.Set(maxItems)
-	st.maxDaysDraft.Set(maxDays)
+	st.maxStorageDraft.Set(maxBytes)
 	st.retError.Set("")
+}
+
+func deleteRangeLabel(cx *core.Scope, r clip.DeleteRange) string {
+	switch r {
+	case clip.DeleteRangeLastHour:
+		return locales.SettingsDeleteRangeLastHour(cx)
+	case clip.DeleteRangeLastDay:
+		return locales.SettingsDeleteRangeLastDay(cx)
+	case clip.DeleteRangeLast7Days:
+		return locales.SettingsDeleteRangeLast7Days(cx)
+	case clip.DeleteRangeOlderThan30Days:
+		return locales.SettingsDeleteRangeOlderThan30Days(cx)
+	case clip.DeleteRangeAll:
+		return locales.SettingsDeleteRangeAll(cx)
+	default:
+		return ""
+	}
+}
+
+func (a *App) openDeleteConfirm(cx *core.Scope, r clip.DeleteRange) {
+	if a.settings == nil || a.svc == nil {
+		return
+	}
+	st := a.settings
+	count, err := a.svc.CountByRange(context.Background(), r)
+	if err != nil {
+		st.retError.Set(err.Error())
+		return
+	}
+	st.retError.Set("")
+	st.deletePendingRange.Set(r)
+	st.deletePendingCount.Set(count)
+	st.deleteConfirmOpen.Set(true)
+}
+
+func (a *App) confirmDeleteRange(cx *core.Scope) {
+	if a.settings == nil || a.svc == nil {
+		return
+	}
+	st := a.settings
+	r := st.deletePendingRange.GetUntracked()
+	if !clip.IsValidDeleteRange(r) {
+		return
+	}
+	if _, err := a.svc.DeleteByRange(context.Background(), r); err != nil {
+		st.retError.Set(err.Error())
+		return
+	}
+	if r == clip.DeleteRangeAll {
+		a.media.clearDragExports()
+	}
+	st.retError.Set("")
+	a.refresh(false)
+	a.scheduleSync()
+	a.refreshStorageInfo(cx)
+}
+
+func (a *App) openDirectory(cx *core.Scope, path string) {
+	if strings.TrimSpace(path) == "" {
+		return
+	}
+	if a.openDirFn != nil {
+		a.openDirFn(cx, path)
+		return
+	}
+	cx.OpenFile(core.SharedFile{Path: path}, func(bool, error) {})
+}
+
+func (a *App) directoryRow(
+	cx *core.Scope,
+	idPrefix string,
+	titleFn func() string,
+	path string,
+	sizeFn func() int64,
+	existsFn func() bool,
+) core.Node {
+	return ui.FormRow{
+		TestID:    idPrefix + "-row",
+		TitleFunc: titleFn,
+		Below: ui.Tooltip{
+			Text: path,
+			Trigger: core.Text{
+				TestID:        idPrefix + "-path",
+				Content:       path,
+				MaxLines:      1,
+				EllipsizeMode: core.EllipsizeTail,
+				Style:         typeCode.Merge(core.Style{Color: core.ColorTextMuted}),
+			},
+		},
+		Value: func() string {
+			if !existsFn() {
+				return locales.SettingsDirNotCreated(cx)
+			}
+			return formatStorageBytes(sizeFn())
+		},
+		Control: ui.IconButton{
+			TestID:   idPrefix + "-open",
+			Icon:     lucide.FolderOpen,
+			Size:     28,
+			IconSize: 15,
+			Variant:  ui.IconButtonGhost,
+			Disabled: func() bool { return !existsFn() },
+			LabelFunc: func() string {
+				if !existsFn() {
+					return locales.SettingsDirNotCreatedTooltip(cx)
+				}
+				return locales.SettingsDirOpen(cx)
+			},
+			Tooltip: func() string {
+				if !existsFn() {
+					return locales.SettingsDirNotCreatedTooltip(cx)
+				}
+				return locales.SettingsDirOpen(cx)
+			},
+			OnPress: func() {
+				if !existsFn() {
+					return
+				}
+				a.openDirectory(cx, path)
+			},
+		},
+	}
 }
 
 func isModifierOnlyKey(key string) bool {
@@ -708,19 +919,13 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 		},
 	}
 
-	maxItemOptions := []ui.Option[int]{
-		{Value: 0, LabelFunc: func() string { return locales.SettingsUnlimited(cx) }, TestID: "max-items-0"},
-		{Value: 50, Label: "50", TestID: "max-items-50"},
-		{Value: 200, Label: "200", TestID: "max-items-200"},
-		{Value: 500, Label: "500", TestID: "max-items-500"},
-		{Value: 1000, Label: "1000", TestID: "max-items-1000"},
-	}
-	maxDayOptions := []ui.Option[int]{
-		{Value: 0, LabelFunc: func() string { return locales.SettingsUnlimited(cx) }, TestID: "max-days-0"},
-		{Value: 1, LabelFunc: func() string { return locales.SettingsDaysOption(cx, "1") }, TestID: "max-days-1"},
-		{Value: 7, LabelFunc: func() string { return locales.SettingsDaysOption(cx, "7") }, TestID: "max-days-7"},
-		{Value: 30, LabelFunc: func() string { return locales.SettingsDaysOption(cx, "30") }, TestID: "max-days-30"},
-		{Value: 60, LabelFunc: func() string { return locales.SettingsDaysOption(cx, "60") }, TestID: "max-days-60"},
+	maxStorageOptions := []ui.Option[int64]{
+		{Value: 50 << 20, Label: "50 MB", TestID: "max-storage-50mb"},
+		{Value: 100 << 20, Label: "100 MB", TestID: "max-storage-100mb"},
+		{Value: 200 << 20, Label: "200 MB", TestID: "max-storage-200mb"},
+		{Value: 500 << 20, Label: "500 MB", TestID: "max-storage-500mb"},
+		{Value: 1 << 30, Label: "1 GB", TestID: "max-storage-1gb"},
+		{Value: 0, LabelFunc: func() string { return locales.SettingsUnlimited(cx) }, TestID: "max-storage-0"},
 	}
 
 	children := []core.Node{
@@ -827,36 +1032,6 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 			},
 		},
 		ui.FormSection{
-			TitleFunc: func() string { return locales.SettingsSectionRetention(cx) },
-			Children: []core.Node{
-				ui.FormRow{
-					TitleFunc: func() string { return locales.SettingsMaxItemsLabel(cx) },
-					Control: ui.Select[int]{
-						TestID:  "settings-max-items",
-						Options: maxItemOptions,
-						Value:   st.maxItemsDraft.Get,
-						Style:   core.Style{Width: core.Pt(settingsControlWidth)},
-						OnChange: func(v int) {
-							a.applyRetentionValues(cx, v, st.maxDaysDraft.GetUntracked())
-						},
-					},
-				},
-				ui.FormRow{
-					TitleFunc: func() string { return locales.SettingsMaxDaysLabel(cx) },
-					Control: ui.Select[int]{
-						TestID:  "settings-max-days",
-						Options: maxDayOptions,
-						Value:   st.maxDaysDraft.Get,
-						Style:   core.Style{Width: core.Pt(settingsControlWidth)},
-						OnChange: func(v int) {
-							a.applyRetentionValues(cx, st.maxItemsDraft.GetUntracked(), v)
-						},
-					},
-				},
-			},
-		},
-		settingsAlignedError("settings-retention-error", st.retError.Get),
-		ui.FormSection{
 			TitleFunc: func() string { return locales.SettingsSectionSystem(cx) },
 			Children: []core.Node{
 				ui.FormRow{
@@ -939,33 +1114,140 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 		}
 	}
 
+	appIconDir := a.appIconCacheDir(cx)
+	dragExportDir := a.dragExportCacheDir()
+
 	children = append(children, ui.FormSection{
 		TitleFunc: func() string { return locales.SettingsSectionDanger(cx) },
 		Children: []core.Node{
 			ui.FormRow{
-				TitleFunc: func() string { return locales.SettingsClearAllLabel(cx) },
-				Control: ui.Button{
-					TestID:   "settings-clear-history-btn",
-					TextFunc: func() string { return locales.SettingsClearAllButton(cx) },
-					Icon:     lucide.Eraser,
-					Variant:  ui.ButtonDanger,
-					OnPress:  func() { st.clearConfirmOpen.Set(true) },
+				TestID:    "settings-storage-cap-row",
+				TitleFunc: func() string { return locales.SettingsStorageCapLabel(cx) },
+				DetailFunc: func() string {
+					stats := st.storageStats.Get()
+					capBytes := st.maxStorageDraft.Get()
+					used := formatStorageBytes(stats.TotalBytes)
+					if capBytes > 0 {
+						return locales.SettingsStorageUsageWithCap(cx, used, formatStorageBytes(capBytes))
+					}
+					return locales.SettingsStorageUsageUnlimited(cx, used)
+				},
+				Control: ui.Select[int64]{
+					TestID:  "settings-max-storage",
+					Options: maxStorageOptions,
+					Value:   st.maxStorageDraft.Get,
+					Style:   core.Style{Width: core.Pt(settingsControlWidth)},
+					OnChange: func(v int64) {
+						a.applyStorageCap(cx, v)
+					},
 				},
 			},
-		},
-	}, core.View{
-		Style: core.Style{
-			AlignItems: core.AlignCenter,
-			Margin:     core.Edges{Top: spaceXS, Bottom: spaceXS},
-		},
-		Children: []core.Node{
-			core.Text{
-				TestID:      "settings-app-version",
-				ContentFunc: func() string { return locales.SettingsVersionFooter(cx, formatAppVersion(a.appInfo)) },
-				Style:       typeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
+			core.Show{
+				When: func() bool {
+					capBytes := st.maxStorageDraft.Get()
+					stats := st.storageStats.Get()
+					return capBytes > 0 && stats.TotalBytes > capBytes && stats.UnpinnedCount == 0
+				},
+				Then: func(*core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{
+							Padding: core.Edges{Top: spaceXS, Bottom: spaceSM, Left: spaceMD, Right: spaceMD},
+						},
+						Children: []core.Node{
+							core.Text{
+								TestID:      "settings-pinned-exceeds-cap",
+								ContentFunc: func() string { return locales.SettingsPinnedExceedsCapWarning(cx) },
+								Style:       typeCaption.Merge(core.Style{Color: core.ColorWarning}),
+							},
+						},
+					}
+				},
 			},
+			ui.FormRow{
+				TestID:    "settings-delete-row",
+				TitleFunc: func() string { return locales.SettingsDeleteLabel(cx) },
+				Control: ui.Menu{
+					TestID:       "settings-delete-menu-btn",
+					Open:         st.deleteMenuOpen.Get,
+					OnOpenChange: func(open bool, _ base.Reason) { st.deleteMenuOpen.Set(open) },
+					Placement:    core.PlaceTop,
+					Align:        core.AlignEnd,
+					Trigger: ui.Button{
+						TextFunc: func() string { return locales.SettingsDeleteButton(cx) },
+						Icon:     lucide.Trash,
+						Variant:  ui.ButtonDanger,
+					},
+					Children: []core.Node{
+						ui.MenuItem{
+							TestID:   "delete-range-1h",
+							TextFunc: func() string { return locales.SettingsDeleteRangeLastHour(cx) },
+							OnSelect: func() { a.openDeleteConfirm(cx, clip.DeleteRangeLastHour) },
+						},
+						ui.MenuItem{
+							TestID:   "delete-range-1d",
+							TextFunc: func() string { return locales.SettingsDeleteRangeLastDay(cx) },
+							OnSelect: func() { a.openDeleteConfirm(cx, clip.DeleteRangeLastDay) },
+						},
+						ui.MenuItem{
+							TestID:   "delete-range-7d",
+							TextFunc: func() string { return locales.SettingsDeleteRangeLast7Days(cx) },
+							OnSelect: func() { a.openDeleteConfirm(cx, clip.DeleteRangeLast7Days) },
+						},
+						ui.MenuItem{
+							TestID:   "delete-range-30d",
+							TextFunc: func() string { return locales.SettingsDeleteRangeOlderThan30Days(cx) },
+							OnSelect: func() { a.openDeleteConfirm(cx, clip.DeleteRangeOlderThan30Days) },
+						},
+						ui.MenuSeparator{},
+						ui.MenuItem{
+							TestID:   "delete-range-all",
+							TextFunc: func() string { return locales.SettingsDeleteRangeAll(cx) },
+							Variant:  ui.MenuItemDanger,
+							OnSelect: func() { a.openDeleteConfirm(cx, clip.DeleteRangeAll) },
+						},
+					},
+				},
+			},
+			a.directoryRow(
+				cx,
+				"data-dir-clip",
+				func() string { return locales.SettingsDirClipData(cx) },
+				a.dataDir,
+				st.dataDirSize.Get,
+				st.dataDirExists.Get,
+			),
+			a.directoryRow(
+				cx,
+				"data-dir-appicons",
+				func() string { return locales.SettingsDirAppIcons(cx) },
+				appIconDir,
+				st.appIconDirSize.Get,
+				st.appIconDirExists.Get,
+			),
+			a.directoryRow(
+				cx,
+				"data-dir-dragexport",
+				func() string { return locales.SettingsDirDragExport(cx) },
+				dragExportDir,
+				st.dragExportDirSize.Get,
+				st.dragExportDirExists.Get,
+			),
 		},
-	})
+	},
+		settingsAlignedError("settings-retention-error", st.retError.Get),
+		core.View{
+			Style: core.Style{
+				AlignItems: core.AlignCenter,
+				Margin:     core.Edges{Top: spaceXS, Bottom: spaceXS},
+			},
+			Children: []core.Node{
+				core.Text{
+					TestID:      "settings-app-version",
+					ContentFunc: func() string { return locales.SettingsVersionFooter(cx, formatAppVersion(a.appInfo)) },
+					Style:       typeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
+				},
+			},
+		})
 
 	return core.View{
 		TestID: "settings-window",
@@ -985,24 +1267,36 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 				},
 			},
 			ui.AlertDialog{
-				TestID:          "settings-clear-confirm-dialog",
-				Open:            st.clearConfirmOpen.Get,
-				OnOpenChange:    func(open bool, _ base.Reason) { st.clearConfirmOpen.Set(open) },
-				TitleFunc:       func() string { return locales.SettingsClearConfirmTitle(cx) },
-				DescriptionFunc: func() string { return locales.SettingsClearConfirmDesc(cx) },
+				TestID:       "settings-delete-confirm-dialog",
+				Open:         st.deleteConfirmOpen.Get,
+				OnOpenChange: func(open bool, _ base.Reason) { st.deleteConfirmOpen.Set(open) },
+				TitleFunc: func() string {
+					if st.deletePendingRange.Get() == clip.DeleteRangeAll {
+						return locales.SettingsDeleteConfirmAllTitle(cx)
+					}
+					return locales.SettingsDeleteConfirmTitle(cx)
+				},
+				DescriptionFunc: func() string {
+					r := st.deletePendingRange.Get()
+					count := strconv.Itoa(st.deletePendingCount.Get())
+					if r == clip.DeleteRangeAll {
+						return locales.SettingsDeleteConfirmAllDesc(cx, count)
+					}
+					return locales.SettingsDeleteConfirmRangeDesc(cx, count, deleteRangeLabel(cx, r))
+				},
 				Actions: []ui.AlertAction{
 					{
-						TestID:   "clear-cancel-btn",
+						TestID:   "delete-cancel-btn",
 						TextFunc: func() string { return locales.Cancel(cx) },
 						Variant:  ui.ButtonOutline,
 						Role:     core.AlertCancel,
 					},
 					{
-						TestID:   "clear-confirm-btn",
-						TextFunc: func() string { return locales.ConfirmClear(cx) },
+						TestID:   "delete-confirm-btn",
+						TextFunc: func() string { return locales.SettingsDeleteConfirmAction(cx) },
 						Variant:  ui.ButtonDanger,
 						Role:     core.AlertDestructive,
-						OnPress:  a.clearAllClips,
+						OnPress:  func() { a.confirmDeleteRange(cx) },
 					},
 				},
 			},
