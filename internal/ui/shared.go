@@ -136,15 +136,28 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 				var saveBtn core.Node
 				if filePath != "" {
 					cc := c
+					displayPath := filePath
+					if a.media != nil {
+						displayPath = a.media.displayPath(c)
+					}
+					saveMissing := func() bool {
+						return a.media != nil && a.media.isPathMissing(displayPath)
+					}
 					saveBtn = ui.IconButton{
 						TestID:    "action-save-file",
 						Icon:      lucide.Download,
 						LabelFunc: func() string { return locales.ActionSaveFile(cx) },
-						Tooltip:   func() string { return locales.ActionSaveFile(cx) },
-						Variant:   ui.IconButtonGhost,
-						Size:      16,
-						IconSize:  12,
-						OnPress:   func() { saveClipFile(actionScope, cc) },
+						Tooltip: func() string {
+							if saveMissing() {
+								return locales.ActionDisabledFileMissing(cx)
+							}
+							return locales.ActionSaveFile(cx)
+						},
+						Variant:  ui.IconButtonGhost,
+						Size:     16,
+						IconSize: 12,
+						Disabled: saveMissing,
+						OnPress:  func() { a.saveClipFile(actionScope, cc) },
 					}
 				}
 				addRow(locales.PreviewMetaSize, sizeLabel, "preview-file-size", false, saveBtn)
@@ -183,15 +196,24 @@ func (a *App) previewMetaCard(cx *core.Scope, c clip.Clip) core.Node {
 				var revealBtn core.Node
 				if filePath != "" {
 					revealPath := filePath
+					revealMissing := func() bool {
+						return a.media != nil && a.media.isPathMissing(revealPath)
+					}
 					revealBtn = ui.IconButton{
 						TestID:    "action-reveal-file",
 						Icon:      lucide.FolderOpen,
 						LabelFunc: func() string { return locales.ActionRevealFile(cx) },
-						Tooltip:   func() string { return locales.ActionRevealFile(cx) },
-						Variant:   ui.IconButtonGhost,
-						Size:      16,
-						IconSize:  12,
-						OnPress:   func() { desktop.RevealFile(actionScope, revealPath, func(error) {}) },
+						Tooltip: func() string {
+							if revealMissing() {
+								return locales.ActionDisabledFileMissing(cx)
+							}
+							return locales.ActionRevealFile(cx)
+						},
+						Variant:  ui.IconButtonGhost,
+						Size:     16,
+						IconSize: 12,
+						Disabled: revealMissing,
+						OnPress:  func() { a.revealClipFile(actionScope, revealPath) },
 					}
 				}
 				addRow(locales.PreviewMetaPath, filePath, "preview-file-path", true, revealBtn)

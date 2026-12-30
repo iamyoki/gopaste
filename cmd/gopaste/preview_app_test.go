@@ -961,9 +961,13 @@ func TestPreviewEnrichedMetadataSaveFileRevealAndDragFiles(t *testing.T) {
 		if got := panel.Find("id:preview-file-format").Text; got != "MP4" {
 			t.Fatalf("video format = %q, want MP4", got)
 		}
-		draggedVid := preview.DragFilesOut("id:preview-video", core.DragCopied)
+		draggedVid := panel.DragFilesOut("id:detail-media-open-preview", core.DragCopied)
 		if len(draggedVid) != 1 || draggedVid[0] != videoPath {
-			t.Fatalf("DragFilesOut(preview-video) = %v, want [%q]", draggedVid, videoPath)
+			t.Fatalf("DragFilesOut(detail-media-open-preview) = %v, want [%q]", draggedVid, videoPath)
+		}
+		// Video preview stage keeps DragFiles off so pointer events reach native controls.
+		if len(preview.Find("id:preview-video").Props.DragFileList()) != 0 {
+			t.Fatalf("expected preview-video not to carry DragFiles over native controls")
 		}
 
 		// Close, copy file, open preview.
@@ -1372,5 +1376,69 @@ func TestDetailMetadataTruncationTooltipAndSelection(t *testing.T) {
 			t.Fatalf("detail-meta-sync-value Selectable = %v, want SelectableOn", syncVal.Props.Selectable)
 		}
 		assertAncestorWindowDragOff(t, syncVal, "detail-meta-sync-value")
+	})
+}
+
+func TestPreviewVideoMissingAndErrorFallback(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+
+	t.Run("missing video shows compact placeholder instead of video view", func(t *testing.T) {
+		dataDir := t.TempDir()
+		srcDir := t.TempDir()
+		missingPath := filepath.Join(srcDir, "deleted.mp4")
+		now := time.Now().UTC()
+		seed := clip.Clip{
+			ID:        "vid-missing",
+			Kind:      clip.KindVideo,
+			Hash:      clip.ComputeHash(clip.KindVideo, []byte(missingPath)),
+			FilePath:  missingPath,
+			FileName:  "deleted.mp4",
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		app := nsgotest.StartApp(t, appWithSeededStore(t, dataDir, []clip.Clip{seed}), desktopEnv(core.OSWindows))
+		app.HotKey("alt+v")
+		panel := app.Surface("id:main-panel")
+		waitForSurfaceCondition(t, app, "missing video placeholders in main panel", func() bool {
+			return panel.Exists("id:clip-thumb-missing-0") && panel.Exists("id:detail-media-missing")
+		})
+		panel.Key("down")
+		panel.Key("up")
+		panel.Key("space")
+		preview := app.Surface("id:preview-panel")
+		waitForSurfaceCondition(t, app, "missing video placeholder in preview", func() bool {
+			return preview.Exists("id:preview-video-missing")
+		})
+		if preview.Exists("id:preview-video") {
+			t.Fatal("expected core.Video not mounted when video file is missing")
+		}
+	})
+
+	t.Run("video playback error shows fallback message and external open button", func(t *testing.T) {
+		srcDir := t.TempDir()
+		videoPath := filepath.Join(srcDir, "broken.mp4")
+		if err := os.WriteFile(videoPath, []byte("not-a-valid-mp4"), 0o600); err != nil {
+			t.Fatalf("write broken.mp4: %v", err)
+		}
+		app := nsgotest.StartApp(t, appWithDataDir(t.TempDir()), desktopEnv(core.OSWindows))
+		simulateFilesCopy(app, []string{videoPath})
+
+		_, preview := openPreviewForLatestClip(t, app)
+		if !preview.Exists("id:preview-video") {
+			t.Fatal("expected preview-video mounted before playback error")
+		}
+		preview.VideoError("id:preview-video", "The video cannot be decoded. (0xC00D36C4)", core.MediaErrorOther)
+		app.Settle()
+
+		if !preview.Exists("id:preview-video-error") {
+			t.Fatal("expected preview-video-error fallback message after OnError")
+		}
+		if !preview.Exists("id:preview-video-open-external") {
+			t.Fatal("expected preview-video-open-external button after OnError")
+		}
+		preview.Press("id:preview-video-open-external")
+		if len(app.OpenedFiles) != 1 || app.OpenedFiles[0].Path != videoPath {
+			t.Fatalf("OpenedFiles = %+v, want [%s]", app.OpenedFiles, videoPath)
+		}
 	})
 }

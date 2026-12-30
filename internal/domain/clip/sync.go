@@ -91,6 +91,10 @@ func MergeSnapshot(
 		if !loser.CreatedAt.IsZero() && (winner.CreatedAt.IsZero() || loser.CreatedAt.Before(winner.CreatedAt)) {
 			winner.CreatedAt = loser.CreatedAt
 		}
+		// Keep newest non-zero UploadedAt across local/remote merge.
+		if !loser.UploadedAt.IsZero() && (winner.UploadedAt.IsZero() || loser.UploadedAt.After(winner.UploadedAt)) {
+			winner.UploadedAt = loser.UploadedAt
+		}
 		byHash[rc.Hash] = winner
 	}
 

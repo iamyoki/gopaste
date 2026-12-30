@@ -35,22 +35,23 @@ const (
 
 // Clip is a single record captured from the System Clipboard into Clip History.
 type Clip struct {
-	ID        string
-	Kind      Kind
-	Hash      string
-	Text      string
-	URL       string
-	FilePath  string
-	FileName  string
-	FileSize  int64
-	MediaPath string
-	Source    string
-	SourceID  string
-	OCRText   string
-	OCRBlocks []OCRBlock
-	Pinned    bool
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID         string
+	Kind       Kind
+	Hash       string
+	Text       string
+	URL        string
+	FilePath   string
+	FileName   string
+	FileSize   int64
+	MediaPath  string
+	Source     string
+	SourceID   string
+	OCRText    string
+	OCRBlocks  []OCRBlock
+	Pinned     bool
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	UploadedAt time.Time
 }
 
 // CaptureInput represents raw content read from the System Clipboard.

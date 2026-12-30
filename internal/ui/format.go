@@ -132,12 +132,9 @@ func kindBadgeLabel(cx *core.Scope, k clip.Kind) string {
 }
 
 // rowPreviewAccent reports whether a Clip's row preview text uses the link
-// blue: links and file-like clips, plus file-path-backed image clips.
+// blue: links and file-like clips only.
 func rowPreviewAccent(c clip.Clip) bool {
-	if c.Kind == clip.KindLink || isFileLikeKind(c.Kind) {
-		return true
-	}
-	return c.Kind == clip.KindImage && c.FilePath != ""
+	return c.Kind == clip.KindLink || isFileLikeKind(c.Kind)
 }
 
 // clipRowLabel builds the accessible name for a Clip row: source app,

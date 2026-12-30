@@ -1136,7 +1136,11 @@ func (c *syncController) uploadClipSource(it clip.Clip) {
 				}
 				return
 			}
+			if c.svc != nil {
+				_, _ = c.svc.MarkUploaded(bgCtx, it.ID, c.now().UTC())
+			}
 			c.uploadStatus.Set(locales.UploadSucceeded(root))
+			c.notifySynced()
 		})
 	}()
 }
