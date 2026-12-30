@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-30
+
+### Fixed
+- Fixed a race where an in-flight sync goroutine or queued async settings write could still touch `gopaste.db` after entering **Incognito Mode** by canceling in-flight sync (`pauseForIncognito`) and flushing pending settings writes before switching to the in-memory store (`f837513`).
+- Fixed Windows CI (`pwsh`) failing on the `Test` workflow's Linux `-race` shell conditional by splitting into separate OS-gated steps (`ea3f21f`).
+
 ## [0.8.0] - 2026-12-30
 
 ### Added
@@ -240,7 +246,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/iamyoki/gopaste/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/iamyoki/gopaste/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/iamyoki/gopaste/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/iamyoki/gopaste/compare/v0.5.1...v0.6.0
