@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -373,13 +374,7 @@ func (f *fakeGitHub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			paths = append(paths, p)
 		}
 		// Deterministic tree order so SHAs are stable.
-		for i := 0; i < len(paths); i++ {
-			for j := i + 1; j < len(paths); j++ {
-				if paths[j] < paths[i] {
-					paths[i], paths[j] = paths[j], paths[i]
-				}
-			}
-		}
+		sort.Strings(paths)
 		result := make([]fakeTreeEntry, 0, len(paths))
 		for _, p := range paths {
 			result = append(result, merged[p])
@@ -2608,10 +2603,8 @@ func TestNonFastForwardRejectionInvalidatesCacheAndMergesSafely(t *testing.T) {
 	headB := fg.refs["main"]
 	fg.mu.Unlock()
 
-	// Device A pushes without pulling first. Because remote HEAD moved, A's push
-	// uses the HEAD it read — wait: to simulate the true TOCTOU race between
-	// A's GET /refs and A's PATCH /refs, inject B's ref advance right after A
-	// creates its commit (just before A's PATCH /refs).
+	// To simulate the TOCTOU race between A's GET /refs and A's PATCH /refs,
+	// inject B's ref advance right after A creates its commit (just before A's PATCH /refs).
 	var injected bool
 	raceSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !injected && r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/git/refs/heads/") {
@@ -2719,5 +2712,407 @@ func TestLegacySnapshotWithoutCountersTransitionsIncrementally(t *testing.T) {
 	snap := readFakeSnapshot(t, fg, snapshotPlainPath)
 	if snap.CommitsSinceCompact != 1 || snap.DeletedMediaSinceCompact != 0 {
 		t.Fatalf("after legacy transition counters = (%d, %d), want (1, 0)", snap.CommitsSinceCompact, snap.DeletedMediaSinceCompact)
+	}
+}
+
+func TestPushThroughCacheHealsMissingLocalImageWithEmptyMediaPath(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "gho_heal_empty")
+	media := newMemMedia(t)
+	s := NewSyncerWithConfig(sec, media, Config{
+		APIBaseURL:   fg.server.URL,
+		RepoFullName: fg.owner + "/" + fg.repoName,
+	})
+
+	img := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte("heal-me")...)
+	hImg := clip.ComputeHash(clip.KindImage, img)
+	pImg, err := media.SaveMedia(hImg, img)
+	if err != nil {
+		t.Fatalf("SaveMedia: %v", err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+
+	// Push #1 uploads the image.
+	if err := s.PushSnapshot(context.Background(), []clip.Clip{
+		{ID: "i1", Kind: clip.KindImage, Hash: hImg, MediaPath: pImg, CreatedAt: now, UpdatedAt: now},
+	}); err != nil {
+		t.Fatalf("initial push: %v", err)
+	}
+
+	// Delete the local image and push with MediaPath="" (reused hash-first on remote).
+	media.DeleteMedia(pImg)
+	if err := s.PushSnapshot(context.Background(), []clip.Clip{
+		{ID: "i1", Kind: clip.KindImage, Hash: hImg, MediaPath: "", CreatedAt: now, UpdatedAt: now},
+		{ID: "t1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("note")), Text: "note", CreatedAt: now, UpdatedAt: now},
+	}); err != nil {
+		t.Fatalf("hash-first push with empty MediaPath: %v", err)
+	}
+
+	fg.mu.Lock()
+	fg.blobGetCalls = 0
+	fg.mu.Unlock()
+
+	// Next pull MUST NOT short-circuit on push-through cache; it must re-download the image.
+	pulled, err := s.PullSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("pull after missing local image: %v", err)
+	}
+	fg.mu.Lock()
+	gets := fg.blobGetCalls
+	fg.mu.Unlock()
+	if gets != 2 {
+		t.Fatalf("expected 2 blobGets (snapshot + missing image), got %d", gets)
+	}
+	var healedPath string
+	for _, c := range pulled {
+		if c.Hash == hImg {
+			healedPath = c.MediaPath
+		}
+	}
+	if healedPath == "" {
+		t.Fatal("expected pulled image to have healed MediaPath")
+	}
+	if _, statErr := os.Stat(healedPath); statErr != nil {
+		t.Fatalf("expected healed image file on disk: %v", statErr)
+	}
+}
+
+func TestDirectPushAfterUploadMediaPreservesCompactionCounters(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "gho_upload_cnt")
+	media := newMemMedia(t)
+	s := NewSyncerWithConfig(sec, media, Config{
+		APIBaseURL:             fg.server.URL,
+		RepoFullName:           fg.owner + "/" + fg.repoName,
+		CompactCommitThreshold: 3,
+	})
+
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	clips := []clip.Clip{{ID: "0", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("0")), Text: "0", CreatedAt: now, UpdatedAt: now}}
+	// Push #1: initial orphan (counter = 0).
+	if err := s.PushSnapshot(context.Background(), clips); err != nil {
+		t.Fatalf("push 1: %v", err)
+	}
+	// Push #2: incremental (counter = 1).
+	clips = append(clips, clip.Clip{ID: "1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("1")), Text: "1", CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second)})
+	if err := s.PushSnapshot(context.Background(), clips); err != nil {
+		t.Fatalf("push 2: %v", err)
+	}
+
+	// UploadMedia advances remote HEAD without updating s.cache.headSHA.
+	dir := t.TempDir()
+	docPath := filepath.Join(dir, "keep.txt")
+	if err := os.WriteFile(docPath, []byte("keep"), 0o600); err != nil {
+		t.Fatalf("write keep.txt: %v", err)
+	}
+	if err := s.UploadMedia(context.Background(), clip.Clip{
+		Kind: clip.KindFile, Hash: clip.ComputeHash(clip.KindFile, []byte("keep")),
+		FilePath: docPath, FileName: "keep.txt", FileSize: 4,
+	}, DefaultMaxManualUploadBytes); err != nil {
+		t.Fatalf("UploadMedia: %v", err)
+	}
+
+	// Direct PushSnapshot #3 with NO intervening PullSnapshot:
+	// must read counter=1 from remote snapshot blob -> 1+1=2 < 3 (incremental, counter=2).
+	clips = append(clips, clip.Clip{ID: "2", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("2")), Text: "2", CreatedAt: now.Add(2 * time.Second), UpdatedAt: now.Add(2 * time.Second)})
+	if err := s.PushSnapshot(context.Background(), clips); err != nil {
+		t.Fatalf("push 3: %v", err)
+	}
+	fg.mu.Lock()
+	if fg.lastTreeReq.BaseTree == "" || len(fg.lastCommitReq.Parents) != 1 || fg.lastRefPatch.Force {
+		fg.mu.Unlock()
+		t.Fatalf("push 3 expected incremental, got base_tree=%q parents=%v force=%v", fg.lastTreeReq.BaseTree, fg.lastCommitReq.Parents, fg.lastRefPatch.Force)
+	}
+	fg.mu.Unlock()
+	if snap := readFakeSnapshot(t, fg, snapshotPlainPath); snap.CommitsSinceCompact != 2 {
+		t.Fatalf("push 3 CommitsSinceCompact = %d, want 2", snap.CommitsSinceCompact)
+	}
+
+	// Direct PushSnapshot #4 after another UploadMedia -> 2+1=3 >= 3 triggers compaction!
+	docPath2 := filepath.Join(dir, "keep2.txt")
+	if err := os.WriteFile(docPath2, []byte("keep2"), 0o600); err != nil {
+		t.Fatalf("write keep2.txt: %v", err)
+	}
+	if err := s.UploadMedia(context.Background(), clip.Clip{
+		Kind: clip.KindFile, Hash: clip.ComputeHash(clip.KindFile, []byte("keep2")),
+		FilePath: docPath2, FileName: "keep2.txt", FileSize: 5,
+	}, DefaultMaxManualUploadBytes); err != nil {
+		t.Fatalf("UploadMedia 2: %v", err)
+	}
+	clips = append(clips, clip.Clip{ID: "3", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("3")), Text: "3", CreatedAt: now.Add(3 * time.Second), UpdatedAt: now.Add(3 * time.Second)})
+	if err := s.PushSnapshot(context.Background(), clips); err != nil {
+		t.Fatalf("push 4 (compact): %v", err)
+	}
+	fg.mu.Lock()
+	if fg.lastTreeReq.BaseTree != "" || len(fg.lastCommitReq.Parents) != 0 || !fg.lastRefPatch.Force {
+		fg.mu.Unlock()
+		t.Fatalf("push 4 expected orphan compaction, got base_tree=%q parents=%v force=%v", fg.lastTreeReq.BaseTree, fg.lastCommitReq.Parents, fg.lastRefPatch.Force)
+	}
+	files := fg.currentFilesLocked("main")
+	fg.mu.Unlock()
+	if snap := readFakeSnapshot(t, fg, snapshotPlainPath); snap.CommitsSinceCompact != 0 {
+		t.Fatalf("push 4 CommitsSinceCompact = %d, want 0", snap.CommitsSinceCompact)
+	}
+	uploadCount := 0
+	for p := range files {
+		if strings.HasPrefix(p, "uploads/") {
+			uploadCount++
+		}
+	}
+	if uploadCount != 2 {
+		t.Fatalf("expected 2 uploads/* preserved after compaction, got files=%v", files)
+	}
+}
+
+func TestConcurrentInvalidationPreventsStaleCacheOverwrite(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	c1 := clip.Clip{ID: "c1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("hello")), Text: "hello", CreatedAt: now, UpdatedAt: now}
+
+	t.Run("in-flight pull does not overwrite SetEncryptionEnabled", func(t *testing.T) {
+		fg := newFakeGitHub(t, "alice", "gopaste-sync")
+		sec := newMemSecrets()
+		_ = sec.Set(context.Background(), SecretTokenKey, "gho_race_pull")
+		seedSyncer := NewSyncerWithConfig(sec, newMemMedia(t), Config{
+			APIBaseURL:   fg.server.URL,
+			RepoFullName: fg.owner + "/" + fg.repoName,
+		})
+		if err := seedSyncer.PushSnapshot(context.Background(), []clip.Clip{c1}); err != nil {
+			t.Fatalf("seed push: %v", err)
+		}
+
+		entered := make(chan struct{}, 1)
+		release := make(chan struct{})
+		gateSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/git/blobs/") {
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
+				<-release
+			}
+			fg.serveHTTP(w, r)
+		}))
+		defer gateSrv.Close()
+
+		s := NewSyncerWithConfig(sec, newMemMedia(t), Config{
+			APIBaseURL:   gateSrv.URL,
+			RepoFullName: fg.owner + "/" + fg.repoName,
+		})
+		errCh := make(chan error, 1)
+		go func() {
+			_, err := s.PullSnapshot(context.Background())
+			errCh <- err
+		}()
+		<-entered
+		s.SetEncryptionEnabled(true)
+		close(release)
+		if err := <-errCh; err != nil {
+			t.Fatalf("pull: %v", err)
+		}
+		s.mu.RLock()
+		head := s.cache.headSHA
+		s.mu.RUnlock()
+		if head != "" {
+			t.Fatalf("expected stale pull cache write discarded after SetEncryptionEnabled, got headSHA=%q", head)
+		}
+	})
+
+	t.Run("in-flight push does not overwrite ResetSession", func(t *testing.T) {
+		fg := newFakeGitHub(t, "alice", "gopaste-sync")
+		sec := newMemSecrets()
+		_ = sec.Set(context.Background(), SecretTokenKey, "gho_race_push")
+
+		entered := make(chan struct{}, 1)
+		release := make(chan struct{})
+		gateSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/git/refs/heads/") {
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
+				<-release
+			}
+			fg.serveHTTP(w, r)
+		}))
+		defer gateSrv.Close()
+
+		s := NewSyncerWithConfig(sec, newMemMedia(t), Config{
+			APIBaseURL:   gateSrv.URL,
+			RepoFullName: fg.owner + "/" + fg.repoName,
+		})
+		// Seed initial commit so push uses PATCH /git/refs/heads/main.
+		fgSeed := NewSyncerWithConfig(sec, newMemMedia(t), Config{
+			APIBaseURL:   fg.server.URL,
+			RepoFullName: fg.owner + "/" + fg.repoName,
+		})
+		if err := fgSeed.PushSnapshot(context.Background(), []clip.Clip{c1}); err != nil {
+			t.Fatalf("seed push: %v", err)
+		}
+
+		c2 := clip.Clip{ID: "c2", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("world")), Text: "world", CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second)}
+		errCh := make(chan error, 1)
+		go func() {
+			errCh <- s.PushSnapshot(context.Background(), []clip.Clip{c1, c2})
+		}()
+		<-entered
+		s.ResetSession()
+		close(release)
+		if err := <-errCh; err != nil {
+			t.Fatalf("push: %v", err)
+		}
+		s.mu.RLock()
+		head := s.cache.headSHA
+		s.mu.RUnlock()
+		if head != "" {
+			t.Fatalf("expected stale push cache write discarded after ResetSession, got headSHA=%q", head)
+		}
+	})
+}
+
+func TestTruncatedTreePreventsDestructiveOrphanCompaction(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "gho_trunc")
+	_ = sec.Set(context.Background(), SecretPassphraseKey, "trunc-pass")
+	media := newMemMedia(t)
+
+	// Wrap fakeGitHub so GET /git/trees/* hides uploads/* and reports truncated=true.
+	truncSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/git/trees/") {
+			sha := strings.TrimPrefix(r.URL.Path, fmt.Sprintf("/repos/%s/%s/git/trees/", fg.owner, fg.repoName))
+			fg.mu.Lock()
+			entries, ok := fg.trees[sha]
+			fg.mu.Unlock()
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			var filtered []fakeTreeEntry
+			for _, e := range entries {
+				if !strings.HasPrefix(e.Path, "uploads/") {
+					filtered = append(filtered, e)
+				}
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"sha":       sha,
+				"tree":      filtered,
+				"truncated": true,
+			})
+			return
+		}
+		fg.serveHTTP(w, r)
+	}))
+	defer truncSrv.Close()
+
+	// Seed repo with snapshot.json + uploads/keep.bin via non-truncated endpoint.
+	seeder := NewSyncerWithConfig(sec, media, Config{
+		APIBaseURL:             fg.server.URL,
+		RepoFullName:           fg.owner + "/" + fg.repoName,
+		CompactCommitThreshold: 2,
+	})
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	c1 := clip.Clip{ID: "c1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("one")), Text: "one", CreatedAt: now, UpdatedAt: now}
+	if err := seeder.PushSnapshot(context.Background(), []clip.Clip{c1}); err != nil {
+		t.Fatalf("seed push: %v", err)
+	}
+	dir := t.TempDir()
+	docPath := filepath.Join(dir, "keep.bin")
+	if err := os.WriteFile(docPath, []byte("binary"), 0o600); err != nil {
+		t.Fatalf("write keep.bin: %v", err)
+	}
+	if err := seeder.UploadMedia(context.Background(), clip.Clip{
+		Kind: clip.KindFile, Hash: clip.ComputeHash(clip.KindFile, []byte("binary")),
+		FilePath: docPath, FileName: "keep.bin", FileSize: 6,
+	}, DefaultMaxManualUploadBytes); err != nil {
+		t.Fatalf("UploadMedia: %v", err)
+	}
+	// Advance commits_since_compact to 1 so the next push reaches threshold=2.
+	c2 := clip.Clip{ID: "c2", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("two")), Text: "two", CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second)}
+	if err := seeder.PushSnapshot(context.Background(), []clip.Clip{c1, c2}); err != nil {
+		t.Fatalf("push 2: %v", err)
+	}
+
+	s := NewSyncerWithConfig(sec, media, Config{
+		APIBaseURL:             truncSrv.URL,
+		RepoFullName:           fg.owner + "/" + fg.repoName,
+		CompactCommitThreshold: 2,
+	})
+
+	// 1. Periodic compaction on truncated tree MUST stay incremental and preserve uploads/*.
+	c3 := clip.Clip{ID: "c3", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("three")), Text: "three", CreatedAt: now.Add(2 * time.Second), UpdatedAt: now.Add(2 * time.Second)}
+	if err := s.PushSnapshot(context.Background(), []clip.Clip{c1, c2, c3}); err != nil {
+		t.Fatalf("incremental push on truncated tree: %v", err)
+	}
+	fg.mu.Lock()
+	if fg.lastTreeReq.BaseTree == "" || len(fg.lastCommitReq.Parents) != 1 || fg.lastRefPatch.Force {
+		fg.mu.Unlock()
+		t.Fatalf("expected periodic compaction skipped on truncated tree, got base_tree=%q parents=%v force=%v",
+			fg.lastTreeReq.BaseTree, fg.lastCommitReq.Parents, fg.lastRefPatch.Force)
+	}
+	files := fg.currentFilesLocked("main")
+	fg.mu.Unlock()
+	var keptUpload bool
+	for p := range files {
+		if strings.HasPrefix(p, "uploads/") {
+			keptUpload = true
+		}
+	}
+	if !keptUpload {
+		t.Fatalf("expected unseen uploads/* preserved on truncated tree, got files=%v", files)
+	}
+
+	// 2. Forced orphan compaction on truncated tree MUST return an error.
+	if err := s.ForceRewriteSnapshot(context.Background(), []clip.Clip{c1, c2, c3}, nil); err == nil {
+		t.Fatal("expected ForceRewriteSnapshot to fail on truncated tree")
+	}
+
+	// 3. Encryption format switch (hasOtherSnap) on truncated tree MUST return an error.
+	s.SetEncryptionEnabled(true)
+	if err := s.PushSnapshot(context.Background(), []clip.Clip{c1, c2, c3}); err == nil {
+		t.Fatal("expected PushSnapshot format switch to fail on truncated tree")
+	}
+}
+
+func TestPullMissingRepoOrEmptyBranchClearsStaleCache(t *testing.T) {
+	fg := newFakeGitHub(t, "alice", "gopaste-sync")
+	sec := newMemSecrets()
+	_ = sec.Set(context.Background(), SecretTokenKey, "gho_clear_cache")
+	s := NewSyncerWithConfig(sec, newMemMedia(t), Config{
+		APIBaseURL:   fg.server.URL,
+		RepoFullName: fg.owner + "/" + fg.repoName,
+	})
+
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	c1 := clip.Clip{ID: "c1", Kind: clip.KindText, Hash: clip.ComputeHash(clip.KindText, []byte("cached")), Text: "cached", CreatedAt: now, UpdatedAt: now}
+	if err := s.PushSnapshot(context.Background(), []clip.Clip{c1}); err != nil {
+		t.Fatalf("push: %v", err)
+	}
+	s.mu.RLock()
+	before := s.cache.headSHA
+	s.mu.RUnlock()
+	if before == "" {
+		t.Fatal("expected populated cache after push")
+	}
+
+	// Delete the branch ref so remote HEAD returns 404.
+	fg.mu.Lock()
+	delete(fg.refs, "main")
+	fg.mu.Unlock()
+
+	pulled, _, err := s.PullSnapshotWithTombstones(context.Background())
+	if err != nil {
+		t.Fatalf("pull on missing branch: %v", err)
+	}
+	if pulled != nil {
+		t.Fatalf("expected nil clips on missing branch, got %+v", pulled)
+	}
+	s.mu.RLock()
+	after := s.cache.headSHA
+	s.mu.RUnlock()
+	if after != "" {
+		t.Fatalf("expected cache cleared when remote branch missing, got headSHA=%q", after)
 	}
 }

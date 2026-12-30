@@ -1599,9 +1599,8 @@ func TestSyncAppIncrementalCommitsNoOpSkipAndEncryptionCompaction(t *testing.T) 
 	pullsBeforeNoOp := gh.pullCalls.Load()
 	panel.Press("id:footer-sync-btn")
 	waitForCondition(t, app, 3*time.Second, func() bool {
-		return gh.pullCalls.Load() > pullsBeforeNoOp
-	}, "no-op manual sync completes pull check")
-	app.Advance(300 * time.Millisecond)
+		return gh.pullCalls.Load() > pullsBeforeNoOp && !panel.Find("id:footer-sync-btn").Props.Disabled
+	}, "no-op manual sync completes")
 	app.Settle()
 	if got := gh.pushCalls.Load(); got != pushesBeforeNoOp {
 		t.Fatalf("expected no-op sync to skip push, got pushCalls=%d want=%d", got, pushesBeforeNoOp)
