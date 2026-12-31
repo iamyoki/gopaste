@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 
+	"gopaste/internal/domain/clip"
 	"gopaste/internal/locales"
 )
 
@@ -306,10 +307,12 @@ func (a *App) initPanelSize(cx *core.Scope, w, h float32) {
 	a.panelWidth = core.NewSignal(cx, w)
 	a.panelHeight = core.NewSignal(cx, h)
 	a.panelMoved = core.NewSignal(cx, false)
+	a.panelCaretActive = core.NewSignal(cx, false)
 	a.panelDefaultPos.clear()
 	a.panelLastPos.clear()
 	a.panelAnchorPos.clear()
 	a.panelTrayPos.clear()
+	a.panelCaretPos.clear()
 	a.panelFramedByApp = false
 	a.panelRestoring = false
 	a.stopPanelRestore = nil
@@ -318,7 +321,110 @@ func (a *App) initPanelSize(cx *core.Scope, w, h float32) {
 const (
 	nsgoPanelGap     core.Points = 6
 	trayCornerMargin core.Points = 12
+	caretPanelGap    core.Points = 12
 )
+
+func computeCaretPanelFrame(display core.DisplayInfo, caret clip.CaretRect, width, height core.Points) core.WindowFrame {
+	work := display.VisibleFrame
+	if work.Size.Width <= 0 || work.Size.Height <= 0 {
+		work = display.Frame
+	}
+	if work.Size.Width <= 0 || work.Size.Height <= 0 {
+		return core.WindowFrame{Width: width, Height: height, Move: false}
+	}
+
+	minX := work.Origin.X
+	minY := work.Origin.Y
+	workRight := work.Origin.X + work.Size.Width
+	workBottom := work.Origin.Y + work.Size.Height
+	maxX := max(minX, workRight-width)
+	maxY := max(minY, workBottom-height)
+
+	cLeft := core.Points(caret.X)
+	cTop := core.Points(caret.Y)
+	cWidth := core.Points(max(0, caret.Width))
+	cRight := cLeft + cWidth
+	cBottom := cTop + core.Points(caret.Height)
+	centerX := (cLeft+cRight)/2 - width/2
+
+	var x, y core.Points
+	switch {
+	case cRight+caretPanelGap >= minX && cRight+caretPanelGap+width <= workRight:
+		// 1. Prefer right of caret.
+		x = cRight + caretPanelGap
+		y = clampPt(cTop, minY, maxY)
+	case cLeft-caretPanelGap-width >= minX && cLeft-caretPanelGap <= workRight:
+		// 2. Flip to left of caret.
+		x = cLeft - caretPanelGap - width
+		y = clampPt(cTop, minY, maxY)
+	case cBottom+caretPanelGap >= minY && cBottom+caretPanelGap+height <= workBottom:
+		// 3. Place below caret when neither side fits.
+		x = clampPt(centerX, minX, maxX)
+		y = cBottom + caretPanelGap
+	case cTop-caretPanelGap-height >= minY && cTop-caretPanelGap <= workBottom:
+		// 4. Place above caret when below also overflows.
+		x = clampPt(centerX, minX, maxX)
+		y = cTop - caretPanelGap - height
+	default:
+		// 5. Fallback: clamp inside the work area.
+		x = clampPt(cRight+caretPanelGap, minX, maxX)
+		y = clampPt(cTop, minY, maxY)
+	}
+
+	return core.WindowFrame{
+		X:      roundPt(x),
+		Y:      roundPt(y),
+		Width:  width,
+		Height: height,
+		Move:   true,
+	}
+}
+
+func (a *App) showMainPanelAtCaret(caret clip.CaretRect, afterShow func()) {
+	if a.mainPanel == nil {
+		return
+	}
+	var disp core.DisplayInfo
+	if a.root != nil {
+		pt := core.Point{
+			X: core.Points(caret.X + max(0, caret.Width)/2),
+			Y: core.Points(caret.Y + caret.Height/2),
+		}
+		disp, _ = displayAtPoint(a.root, pt)
+		if disp.Frame.Size.Width <= 0 && disp.VisibleFrame.Size.Width <= 0 {
+			disp = activeDisplay(a.root, a.mainPanel.Frame())
+		}
+	}
+	w := core.Points(a.panelWidth.GetUntracked())
+	h := core.Points(a.panelHeight.GetUntracked())
+	f := computeCaretPanelFrame(disp, caret, w, h)
+	if !f.Move {
+		a.showMainPanelWithFrame(afterShow)
+		return
+	}
+	def := computeDefaultPanelFrame(disp, w, h)
+	caretModified := def.Move && isPanelPosModified(float32(f.X), float32(f.Y), float32(def.X), float32(def.Y), true)
+	if !a.panelDefaultPos.set && def.Move {
+		a.panelDefaultPos.setTo(def.X, def.Y)
+	}
+
+	configureMainPanelWindow(a.mainPanel)
+	a.beginPanelRestoreGuard()
+	a.panelTrayPos.clear()
+	a.panelCaretPos.setTo(f.X, f.Y)
+	a.panelAnchorPos.setTo(f.X, f.Y)
+	if a.panelCaretActive != nil {
+		a.panelCaretActive.Set(caretModified)
+	}
+	_ = a.mainPanel.ShowAt(panelAnchorBounds(f.X, f.Y), core.PlaceBottom, core.AlignStart)
+	if !isWin32Window(a.mainPanel) || isPanelSizeModified(float32(f.Width), float32(f.Height)) {
+		a.mainPanel.SetFrame(core.WindowFrame{Width: f.Width, Height: f.Height, Move: false})
+	}
+	a.panelFramedByApp = true
+	if afterShow != nil {
+		afterShow()
+	}
+}
 
 func computeBottomRightPanelFrame(display core.DisplayInfo, width, height core.Points) core.WindowFrame {
 	work := display.VisibleFrame
@@ -356,6 +462,10 @@ func (a *App) showMainPanelAtBottomRight() {
 		// remembered hotkey position.
 		a.beginPanelRestoreGuard()
 		if f.Move {
+			a.panelCaretPos.clear()
+			if a.panelCaretActive != nil {
+				a.panelCaretActive.Set(false)
+			}
 			a.panelTrayPos.setTo(f.X, f.Y)
 			a.panelAnchorPos.setTo(f.X, f.Y)
 			_ = a.mainPanel.ShowAt(panelAnchorBounds(f.X, f.Y), core.PlaceBottom, core.AlignStart)
@@ -400,6 +510,10 @@ func (a *App) showMainPanelWithFrame(afterShow func()) {
 		}
 	}
 	a.panelTrayPos.clear()
+	a.panelCaretPos.clear()
+	if a.panelCaretActive != nil {
+		a.panelCaretActive.Set(false)
+	}
 	moved := a.panelMoved != nil && a.panelMoved.GetUntracked()
 	if moved && a.panelLastPos.set {
 		// Use ShowAt so NSGo keeps panelFramed=false and runs SetWindowPos on
@@ -551,6 +665,22 @@ func (a *App) trackPanelFrameEffect(cx *core.Scope) {
 				}
 			}
 		}
+		if a.panelCaretPos.set {
+			if !isPanelPosModified(fx, fy, float32(a.panelCaretPos.x), float32(a.panelCaretPos.y), true) {
+				return
+			}
+			a.panelCaretPos.clear()
+			if a.panelCaretActive != nil {
+				a.panelCaretActive.Set(false)
+			}
+			justShown = false
+			if !a.panelDefaultPos.set {
+				disp := activeDisplay(cx, f)
+				if def := computeDefaultPanelFrame(disp, f.Width, f.Height); def.Move {
+					a.panelDefaultPos.setTo(def.X, def.Y)
+				}
+			}
+		}
 		isMovedFlag := a.panelMoved != nil && a.panelMoved.GetUntracked()
 		if justShown && !isMovedFlag {
 			// On the very first Show of a fresh HWND, desktop.Frame(cx) can
@@ -667,6 +797,10 @@ func (a *App) restorePanelSize(cx *core.Scope) {
 	a.panelLastPos.clear()
 	a.panelAnchorPos.clear()
 	a.panelTrayPos.clear()
+	a.panelCaretPos.clear()
+	if a.panelCaretActive != nil {
+		a.panelCaretActive.Set(false)
+	}
 	if a.mainPanel != nil {
 		configureMainPanelWindow(a.mainPanel)
 		a.mainPanel.SetFrame(next)
@@ -685,8 +819,9 @@ func (a *App) restoreSizeButton(cx *core.Scope) core.Node {
 		When: func() bool {
 			sizeMod := isPanelSizeModified(a.panelWidth.Get(), a.panelHeight.Get())
 			posMod := a.panelMoved != nil && a.panelMoved.Get()
+			caretMod := a.panelCaretActive != nil && a.panelCaretActive.Get()
 			sidebarMod := a.sidebarWidth != nil && isSidebarWidthModified(a.sidebarWidth.Get())
-			return sizeMod || posMod || sidebarMod
+			return sizeMod || posMod || caretMod || sidebarMod
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return ui.IconButton{

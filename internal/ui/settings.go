@@ -783,6 +783,20 @@ func (a *App) setKeepFocusOnApply(on bool) {
 	st.prefs.Set(cur)
 }
 
+func (a *App) setShowAtCaret(on bool) {
+	if a.settings == nil {
+		return
+	}
+	st := a.settings
+	cur := st.prefs.GetUntracked()
+	cur.ShowAtCaret = on
+	if err := a.persistSettings(cur); err != nil {
+		st.retError.Set(err.Error())
+		return
+	}
+	st.prefs.Set(cur)
+}
+
 func (a *App) persistSettings(s clip.Settings) error {
 	if a.settingsStore == nil {
 		return nil
@@ -1033,6 +1047,22 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 						LabelFunc: func() string { return locales.SettingsKeepFocusOnApplyLabel(cx) },
 						Checked:   func() bool { return st.prefs.Get().KeepFocusOnApply },
 						OnChange:  a.setKeepFocusOnApply,
+					},
+				},
+				ui.FormRow{
+					TestID:    "settings-show-at-caret-row",
+					TitleFunc: func() string { return locales.SettingsShowAtCaretLabel(cx) },
+					DetailFunc: func() string {
+						if cx.Env().OS() == core.OSMacOS {
+							return locales.SettingsShowAtCaretDetailMacOS(cx)
+						}
+						return locales.SettingsShowAtCaretDetail(cx)
+					},
+					Control: ui.Switch{
+						TestID:    "settings-show-at-caret",
+						LabelFunc: func() string { return locales.SettingsShowAtCaretLabel(cx) },
+						Checked:   func() bool { return st.prefs.Get().ShowAtCaret },
+						OnChange:  a.setShowAtCaret,
 					},
 				},
 				core.Show{

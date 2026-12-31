@@ -223,6 +223,23 @@ type FocusRestorer interface {
 	Restore() bool
 }
 
+// CaretRect describes the screen bounding box of the active OS text input
+// caret or selection in NSGo desktop logical points (primary display top-left
+// origin, Y growing down).
+type CaretRect struct {
+	X      float64
+	Y      float64
+	Width  float64
+	Height float64
+}
+
+// CaretLocator queries the screen bounds of the active text input caret in
+// another application. Returns ok=false when no text input has focus,
+// permission is missing, or the query times out.
+type CaretLocator interface {
+	CaretBounds(ctx context.Context) (CaretRect, bool)
+}
+
 // ReservedShortcutGrabber intercepts an OS-reserved shortcut (such as Win+V on
 // Windows) that RegisterHotKey cannot claim, invoking onTrigger while grabbed.
 type ReservedShortcutGrabber interface {

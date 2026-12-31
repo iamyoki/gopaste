@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
+
+	"gopaste/internal/domain/clip"
 )
 
 func TestComputeResizedFrameAllEightDirections(t *testing.T) {
@@ -169,5 +171,99 @@ func TestComputeResetFrameCentersAndClamps(t *testing.T) {
 	want = core.WindowFrame{X: 200, Y: 200, Width: DefaultMainPanelWidth, Height: DefaultMainPanelHeight, Move: true}
 	if got != want {
 		t.Fatalf("moved fallback reset without display = %+v, want %+v", got, want)
+	}
+}
+
+func TestComputeCaretPanelFrameAvoidanceAndCustomSize(t *testing.T) {
+	display := core.DisplayInfo{
+		Frame:        core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1440, Height: 900}},
+		VisibleFrame: core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1440, Height: 860}},
+	}
+
+	tests := []struct {
+		name  string
+		disp  core.DisplayInfo
+		caret clip.CaretRect
+		w, h  core.Points
+		want  core.WindowFrame
+	}{
+		{
+			name:  "prefers right of caret",
+			disp:  display,
+			caret: clip.CaretRect{X: 100, Y: 120, Width: 2, Height: 20},
+			w:     DefaultMainPanelWidth, h: DefaultMainPanelHeight,
+			want: core.WindowFrame{X: 114, Y: 120, Width: 780, Height: 520, Move: true},
+		},
+		{
+			name:  "selection anchors from right edge",
+			disp:  display,
+			caret: clip.CaretRect{X: 100, Y: 120, Width: 80, Height: 20},
+			w:     DefaultMainPanelWidth, h: DefaultMainPanelHeight,
+			want: core.WindowFrame{X: 192, Y: 120, Width: 780, Height: 520, Move: true},
+		},
+		{
+			name:  "clamps vertically to VisibleFrame bottom",
+			disp:  display,
+			caret: clip.CaretRect{X: 100, Y: 700, Width: 2, Height: 20},
+			w:     DefaultMainPanelWidth, h: DefaultMainPanelHeight,
+			want: core.WindowFrame{X: 114, Y: 340, Width: 780, Height: 520, Move: true},
+		},
+		{
+			name:  "flips to left when right overflows",
+			disp:  display,
+			caret: clip.CaretRect{X: 900, Y: 120, Width: 2, Height: 20},
+			w:     DefaultMainPanelWidth, h: DefaultMainPanelHeight,
+			want: core.WindowFrame{X: 108, Y: 120, Width: 780, Height: 520, Move: true},
+		},
+		{
+			name:  "places below when neither right nor left fits",
+			disp:  display,
+			caret: clip.CaretRect{X: 700, Y: 100, Width: 2, Height: 20},
+			w:     DefaultMainPanelWidth, h: DefaultMainPanelHeight,
+			want: core.WindowFrame{X: 311, Y: 132, Width: 780, Height: 520, Move: true},
+		},
+		{
+			name:  "places above when right left and below overflow",
+			disp:  display,
+			caret: clip.CaretRect{X: 700, Y: 700, Width: 2, Height: 20},
+			w:     DefaultMainPanelWidth, h: DefaultMainPanelHeight,
+			want: core.WindowFrame{X: 311, Y: 168, Width: 780, Height: 520, Move: true},
+		},
+		{
+			name: "clamps inside work area on very small display",
+			disp: core.DisplayInfo{
+				Frame:        core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 900, Height: 600}},
+				VisibleFrame: core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 900, Height: 560}},
+			},
+			caret: clip.CaretRect{X: 450, Y: 280, Width: 2, Height: 20},
+			w:     DefaultMainPanelWidth, h: DefaultMainPanelHeight,
+			want: core.WindowFrame{X: 120, Y: 40, Width: 780, Height: 520, Move: true},
+		},
+		{
+			name:  "user-resized wider panel flips left earlier than default",
+			disp:  display,
+			caret: clip.CaretRect{X: 600, Y: 120, Width: 2, Height: 20},
+			w:     1000, h: 680,
+			// Right: 614 + 1000 = 1614 > 1440 (overflows); Left: 600 - 12 - 1000 = -412 < 0 (overflows)
+			// Below: 140 + 680 = 820 <= 860 (fits!). Centered X: 601 - 500 = 101.
+			want: core.WindowFrame{X: 101, Y: 152, Width: 1000, Height: 680, Move: true},
+		},
+		{
+			name:  "user-resized wider panel flips left when left still fits",
+			disp:  display,
+			caret: clip.CaretRect{X: 1100, Y: 100, Width: 2, Height: 20},
+			w:     1000, h: 680,
+			// Right overflows, Left: 1100 - 12 - 1000 = 88 >= 0 (fits!).
+			want: core.WindowFrame{X: 88, Y: 100, Width: 1000, Height: 680, Move: true},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := computeCaretPanelFrame(tc.disp, tc.caret, tc.w, tc.h)
+			if got != tc.want {
+				t.Fatalf("got %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }

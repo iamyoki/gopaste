@@ -225,6 +225,54 @@ func TestFuzzyMatcherLargeCodeHistoryAccuracyAndOverflowSafety(t *testing.T) {
 	assertClipOrder(t, gotLong, wantLongExactID)
 }
 
+func TestFuzzyMatcherSameTierSortsByUpdatedAtDescRegardlessOfLength(t *testing.T) {
+	base := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+
+	t.Run("prefix matches ignore length penalty", func(t *testing.T) {
+		clips := []Clip{
+			{ID: "old-short", Kind: KindText, Text: "npx tsc", UpdatedAt: base},
+			{ID: "mid-medium", Kind: KindText, Text: "npx create-next-app@latest", UpdatedAt: base.Add(time.Minute)},
+			{ID: "new-longest", Kind: KindText, Text: "npx shadcn@latest add button dialog dropdown-menu", UpdatedAt: base.Add(2 * time.Minute)},
+		}
+		got := DefaultMatcher.FilterAndSort(clips, "npx")
+		assertClipOrder(t, got, "new-longest", "mid-medium", "old-short")
+	})
+
+	t.Run("substring matches ignore offset and length penalty", func(t *testing.T) {
+		clips := []Clip{
+			{ID: "old-early-short", Kind: KindText, Text: "a npx b", UpdatedAt: base},
+			{ID: "mid", Kind: KindText, Text: "prefix text npx middle", UpdatedAt: base.Add(time.Minute)},
+			{ID: "new-late-long", Kind: KindText, Text: "some very long command line snippet before npx appears near the end of the text", UpdatedAt: base.Add(2 * time.Minute)},
+		}
+		got := DefaultMatcher.FilterAndSort(clips, "npx")
+		assertClipOrder(t, got, "new-late-long", "mid", "old-early-short")
+	})
+
+	t.Run("cross-tier field priority and pinned ordering remain intact", func(t *testing.T) {
+		clips := []Clip{
+			{ID: "fuzzy", Kind: KindText, Text: "n_p_x_loose", UpdatedAt: base.Add(10 * time.Minute)},
+			{ID: "sub-source", Kind: KindText, Text: "unrelated", Source: "run npx helper", UpdatedAt: base.Add(9 * time.Minute)},
+			{ID: "sub-text", Kind: KindText, Text: "long prefix before npx match", UpdatedAt: base.Add(8 * time.Minute)},
+			{ID: "prefix-source", Kind: KindText, Text: "unrelated", Source: "npx-cli", UpdatedAt: base.Add(7 * time.Minute)},
+			{ID: "prefix-text-old", Kind: KindText, Text: "npx a", UpdatedAt: base.Add(5 * time.Minute)},
+			{ID: "prefix-text-new", Kind: KindText, Text: "npx much longer command", UpdatedAt: base.Add(6 * time.Minute)},
+			{ID: "exact", Kind: KindText, Text: "npx", UpdatedAt: base.Add(4 * time.Minute)},
+			{ID: "pinned-fuzzy", Kind: KindText, Text: "n_x_p_x", Pinned: true, UpdatedAt: base},
+		}
+		got := DefaultMatcher.FilterAndSort(clips, "npx")
+		assertClipOrder(t, got,
+			"pinned-fuzzy",
+			"exact",
+			"prefix-text-new",
+			"prefix-text-old",
+			"prefix-source",
+			"sub-text",
+			"sub-source",
+			"fuzzy",
+		)
+	})
+}
+
 func firstClipID(clips []Clip) string {
 	if len(clips) == 0 {
 		return ""

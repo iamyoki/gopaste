@@ -64,7 +64,7 @@ hotkeyHint: "Shortcut: {shortcut}"
 settingsTitle: Settings
 settingsSectionShortcut: Global Shortcut
 settingsSectionShortcutFooter: ""
-settingsHotkeyLabel: Toggle shortcut
+settingsHotkeyLabel: Toggle visibility
 settingsHotkeyPlaceholder: "Press shortcut..."
 settingsHotkeyRecording: "Press shortcut..."
 settingsHotkeyApply: Apply
@@ -78,6 +78,9 @@ settingsPromoteOnApplyLabel: Move to top on Apply
 settingsPromoteOnApplyDetail: Moves the applied clip to the top of history
 settingsKeepFocusOnApplyLabel: Keep panel focused after Apply
 settingsKeepFocusOnApplyDetail: Keeps the panel open and refocused after applying for consecutive pastes
+settingsShowAtCaretLabel: Show near text cursor
+settingsShowAtCaretDetail: Places the panel near the active text cursor on shortcut; falls back to the mouse pointer
+settingsShowAtCaretDetailMacOS: Places the panel near the active text cursor on shortcut (requires Accessibility); falls back to the mouse pointer
 settingsWinVLabel: Take over Win+V
 settingsWinVDetail: Replaces clipboard history; elevated apps stay with Windows
 settingsWinVTaken: "Couldn't take over Win+V. Keeping previous shortcut."

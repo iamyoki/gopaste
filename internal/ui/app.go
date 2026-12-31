@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"context"
 	_ "embed"
 	"strconv"
 	"unicode/utf8"
@@ -77,6 +78,21 @@ func WithReservedShortcutGrabber(g clip.ReservedShortcutGrabber) AppOption {
 	}
 }
 
+// WithCaretLocator attaches the OS adapter used to locate the active text input
+// caret when ShowAtCaret is enabled.
+func WithCaretLocator(l clip.CaretLocator) AppOption {
+	return func(a *App) {
+		a.caretLocator = l
+	}
+}
+
+// WithCursorPointFunc overrides desktop.CursorPoint (used by headless tests).
+func WithCursorPointFunc(fn func(cx *core.Scope, done func(core.Point, bool))) AppOption {
+	return func(a *App) {
+		a.cursorPointFn = fn
+	}
+}
+
 // WithDragExportDir overrides the directory where Text, Link, and Color Clips
 // materialize temporary files for external drag-out (defaults to
 // filepath.Join(os.TempDir(), "gopaste-drag-export")).
@@ -113,6 +129,8 @@ type App struct {
 	clipReader            clip.ClipboardReader
 	paster                clip.Paster
 	focusRestorer         clip.FocusRestorer
+	caretLocator          clip.CaretLocator
+	cursorPointFn         func(cx *core.Scope, done func(core.Point, bool))
 	ocrAdapter            clip.OCR
 	appIconAdapter        clip.AppIcon
 	fileIconAdapter       clip.FileIcon
@@ -173,6 +191,8 @@ type App struct {
 	panelLastPos      optionalPoint
 	panelAnchorPos    optionalPoint
 	panelTrayPos      optionalPoint
+	panelCaretPos     optionalPoint
+	panelCaretActive  *core.Signal[bool]
 	panelFrameFn      func(*core.Scope) core.WindowFrame
 	panelFramedByApp  bool
 	panelRestoring    bool
@@ -332,6 +352,18 @@ func (a *App) toggleMainPanelFromTray() {
 	a.showMainPanelAtBottomRight()
 }
 
+func (a *App) showAtCaretEnabled() bool {
+	return a.settings != nil && a.settings.prefs.GetUntracked().ShowAtCaret
+}
+
+func (a *App) queryCursorPoint(cx *core.Scope, done func(core.Point, bool)) {
+	if a.cursorPointFn != nil {
+		a.cursorPointFn(cx, done)
+		return
+	}
+	desktop.CursorPoint(cx, done)
+}
+
 func (a *App) showMainPanel() {
 	if a.mainPanel == nil {
 		return
@@ -339,7 +371,7 @@ func (a *App) showMainPanel() {
 	if a.focusRestorer != nil {
 		a.focusRestorer.Capture()
 	}
-	a.showMainPanelWithFrame(func() {
+	afterShow := func() {
 		if a.mainPanel == nil {
 			return
 		}
@@ -353,7 +385,34 @@ func (a *App) showMainPanel() {
 		// typed key can be handed to search-input by FocusOnTyping before the
 		// input method sees it (Chinese IME composes from the first key).
 		a.searchRef.Blur()
-	})
+	}
+	if a.showAtCaretEnabled() {
+		if a.caretLocator != nil {
+			if caret, ok := a.caretLocator.CaretBounds(context.Background()); ok {
+				a.showMainPanelAtCaret(caret, afterShow)
+				return
+			}
+		}
+		if a.root != nil {
+			a.queryCursorPoint(a.root, func(pt core.Point, available bool) {
+				if a.mainPanel == nil || a.root == nil || a.root.Disposed() {
+					return
+				}
+				if available {
+					a.showMainPanelAtCaret(clip.CaretRect{
+						X:      float64(pt.X),
+						Y:      float64(pt.Y),
+						Width:  0,
+						Height: 0,
+					}, afterShow)
+					return
+				}
+				a.showMainPanelWithFrame(afterShow)
+			})
+			return
+		}
+	}
+	a.showMainPanelWithFrame(afterShow)
 }
 
 func (a *App) hidePanels() {

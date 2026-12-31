@@ -64,7 +64,7 @@ hotkeyHint: "快捷键：{shortcut}"
 settingsTitle: 设置
 settingsSectionShortcut: 全局快捷键
 settingsSectionShortcutFooter: ""
-settingsHotkeyLabel: 呼出快捷键
+settingsHotkeyLabel: 切换显示隐藏
 settingsHotkeyPlaceholder: "请按下快捷键…"
 settingsHotkeyRecording: "请按下快捷键…"
 settingsHotkeyApply: 应用
@@ -78,6 +78,9 @@ settingsPromoteOnApplyLabel: 应用后移至顶部
 settingsPromoteOnApplyDetail: 开启后，应用记录会更新排序至列表顶部
 settingsKeepFocusOnApplyLabel: 应用后保持聚焦面板
 settingsKeepFocusOnApplyDetail: 开启后，应用完成不会自动隐藏并回到面板，方便连续操作
+settingsShowAtCaretLabel: 显示时跟随输入光标
+settingsShowAtCaretDetail: 快捷键显示面板时定位在输入光标附近，无法定位时跟随鼠标位置
+settingsShowAtCaretDetailMacOS: 快捷键显示面板时定位在输入光标附近（需辅助功能权限），无法定位时跟随鼠标位置
 settingsWinVLabel: 接管 Win+V
 settingsWinVDetail: 替代系统剪贴板历史，管理员窗口仍由系统响应
 settingsWinVTaken: "无法接管 Win+V，已保留原快捷键。"

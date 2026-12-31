@@ -14,7 +14,6 @@ const (
 	scoreTierPrefix    = 4_000_000
 	scoreTierExact     = 5_000_000
 	fuzzyScoreClampMax = 400_000
-	maxDirectPenalty   = 400_000
 )
 
 type searchableField struct {
@@ -329,12 +328,10 @@ func directFieldScore(field, qLower string) (int, bool) {
 		return scoreTierExact, true
 	}
 	if strings.HasPrefix(fieldLower, qLower) {
-		penalty := clampInt(len(fieldLower)-len(qLower), 0, maxDirectPenalty)
-		return scoreTierPrefix - penalty, true
+		return scoreTierPrefix, true
 	}
-	if idx := strings.Index(fieldLower, qLower); idx >= 0 {
-		penalty := clampInt(idx+(len(fieldLower)-len(qLower)), 0, maxDirectPenalty)
-		return scoreTierSubstring - penalty, true
+	if strings.Contains(fieldLower, qLower) {
+		return scoreTierSubstring, true
 	}
 	return 0, false
 }

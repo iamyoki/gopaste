@@ -186,6 +186,9 @@ const (
 	textSettingsPromoteOnApplyDetail
 	textSettingsKeepFocusOnApplyLabel
 	textSettingsKeepFocusOnApplyDetail
+	textSettingsShowAtCaretLabel
+	textSettingsShowAtCaretDetail
+	textSettingsShowAtCaretDetailMacOS
 	textSettingsWinVLabel
 	textSettingsWinVDetail
 	textSettingsWinVTaken
@@ -400,6 +403,9 @@ var keyOfText = [numTexts]string{
 	"settingsPromoteOnApplyDetail",
 	"settingsKeepFocusOnApplyLabel",
 	"settingsKeepFocusOnApplyDetail",
+	"settingsShowAtCaretLabel",
+	"settingsShowAtCaretDetail",
+	"settingsShowAtCaretDetailMacOS",
 	"settingsWinVLabel",
 	"settingsWinVDetail",
 	"settingsWinVTaken",
@@ -601,7 +607,7 @@ Re-recognize
 Settings
 Global Shortcut
 
-Toggle shortcut
+Toggle visibility
 Press shortcut...
 Press shortcut...
 Apply
@@ -612,6 +618,9 @@ Move to top on Apply
 Moves the applied clip to the top of history
 Keep panel focused after Apply
 Keeps the panel open and refocused after applying for consecutive pastes
+Show near text cursor
+Places the panel near the active text cursor on shortcut; falls back to the mouse pointer
+Places the panel near the active text cursor on shortcut (requires Accessibility); falls back to the mouse pointer
 Take over Win+V
 Replaces clipboard history; elevated apps stay with Windows
 Couldn't take over Win+V. Keeping previous shortcut.
@@ -813,7 +822,7 @@ OCR Text
 设置
 全局快捷键
 
-呼出快捷键
+切换显示隐藏
 请按下快捷键…
 请按下快捷键…
 应用
@@ -824,6 +833,9 @@ OCR Text
 开启后，应用记录会更新排序至列表顶部
 应用后保持聚焦面板
 开启后，应用完成不会自动隐藏并回到面板，方便连续操作
+显示时跟随输入光标
+快捷键显示面板时定位在输入光标附近，无法定位时跟随鼠标位置
+快捷键显示面板时定位在输入光标附近（需辅助功能权限），无法定位时跟随鼠标位置
 接管 Win+V
 替代系统剪贴板历史，管理员窗口仍由系统响应
 无法接管 Win+V，已保留原快捷键。
@@ -1702,7 +1714,7 @@ func (msgs Messages) SettingsSectionShortcutFooter() string {
 	return msgs.text(textSettingsSectionShortcutFooter)
 }
 
-// SettingsHotkeyLabel says "Toggle shortcut"
+// SettingsHotkeyLabel says "Toggle visibility"
 // in the language the app shows under cx.
 func SettingsHotkeyLabel(cx *core.Scope) string { return textFor(cx, textSettingsHotkeyLabel) }
 
@@ -1936,6 +1948,39 @@ func SettingsKeepFocusOnApplyDetail(cx *core.Scope) string {
 // SettingsKeepFocusOnApplyDetail is the package's SettingsKeepFocusOnApplyDetail in the language of msgs.
 func (msgs Messages) SettingsKeepFocusOnApplyDetail() string {
 	return msgs.text(textSettingsKeepFocusOnApplyDetail)
+}
+
+// SettingsShowAtCaretLabel says "Show near text cursor"
+// in the language the app shows under cx.
+func SettingsShowAtCaretLabel(cx *core.Scope) string {
+	return textFor(cx, textSettingsShowAtCaretLabel)
+}
+
+// SettingsShowAtCaretLabel is the package's SettingsShowAtCaretLabel in the language of msgs.
+func (msgs Messages) SettingsShowAtCaretLabel() string {
+	return msgs.text(textSettingsShowAtCaretLabel)
+}
+
+// SettingsShowAtCaretDetail says "Places the panel near the active text cursor on shortcut; falls back to the mouse pointer"
+// in the language the app shows under cx.
+func SettingsShowAtCaretDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsShowAtCaretDetail)
+}
+
+// SettingsShowAtCaretDetail is the package's SettingsShowAtCaretDetail in the language of msgs.
+func (msgs Messages) SettingsShowAtCaretDetail() string {
+	return msgs.text(textSettingsShowAtCaretDetail)
+}
+
+// SettingsShowAtCaretDetailMacOS says "Places the panel near the active text cursor on shortcut (requires Accessibility); falls back to the mouse pointer"
+// in the language the app shows under cx.
+func SettingsShowAtCaretDetailMacOS(cx *core.Scope) string {
+	return textFor(cx, textSettingsShowAtCaretDetailMacOS)
+}
+
+// SettingsShowAtCaretDetailMacOS is the package's SettingsShowAtCaretDetailMacOS in the language of msgs.
+func (msgs Messages) SettingsShowAtCaretDetailMacOS() string {
+	return msgs.text(textSettingsShowAtCaretDetailMacOS)
 }
 
 // SettingsWinVLabel says "Take over Win+V"

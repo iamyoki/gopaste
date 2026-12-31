@@ -21,12 +21,31 @@ func TestDefaultSettingsAndRetentionPolicy(t *testing.T) {
 	if s.LaunchAtLogin {
 		t.Fatal("expected LaunchAtLogin false by default")
 	}
+	if s.ShowAtCaret {
+		t.Fatal("expected ShowAtCaret false by default")
+	}
 	if err := s.Validate(); err != nil {
 		t.Fatalf("Validate default settings: %v", err)
 	}
 	p := s.RetentionPolicy()
 	if p.MaxBytes != DefaultMaxStorageBytes {
 		t.Fatalf("RetentionPolicy = %+v, want {MaxBytes:%d}", p, DefaultMaxStorageBytes)
+	}
+}
+
+func TestSettingsShowAtCaretRoundTrip(t *testing.T) {
+	s := DefaultSettings("alt+v")
+	s.ShowAtCaret = true
+	data, err := json.Marshal(s)
+	if err != nil {
+		t.Fatalf("marshal settings: %v", err)
+	}
+	var got Settings
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatalf("unmarshal settings: %v", err)
+	}
+	if !got.ShowAtCaret {
+		t.Fatal("expected ShowAtCaret true after JSON round-trip")
 	}
 }
 

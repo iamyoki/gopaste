@@ -704,9 +704,9 @@ func TestSettingsAlignmentResetButtonFeedbackAndSpacing(t *testing.T) {
 		}
 		heading := findExactText("Settings")
 		shortcutTitle := findExactText("Global Shortcut")
-		rowLabel := findExactText("Toggle shortcut")
+		rowLabel := findExactText("Toggle visibility")
 		if heading == nil || shortcutTitle == nil || rowLabel == nil {
-			t.Fatal("expected Settings heading, Global Shortcut title, and Toggle shortcut row label")
+			t.Fatal("expected Settings heading, Global Shortcut title, and Toggle visibility row label")
 		}
 		if !approxEqual(float64(heading.Bounds().Origin.X), float64(rowLabel.Bounds().Origin.X), 0.5) {
 			t.Fatalf("expected heading X (%v) aligned with row label X (%v)", heading.Bounds().Origin.X, rowLabel.Bounds().Origin.X)

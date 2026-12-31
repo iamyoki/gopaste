@@ -88,6 +88,7 @@ func appWithOptions(dataDir string, paster clip.Paster, ocr clip.OCR, focus clip
 			ui.WithClipboardReader(clipReader),
 			ui.WithPaster(paster),
 			ui.WithFocusRestorer(focus),
+			ui.WithCaretLocator(platform.NewCaretLocator()),
 			ui.WithOCR(ocr),
 			ui.WithFileAccess(platform.NewFileAccess()),
 			ui.WithIncognitoStoreFactory(func() clip.Store { return memory.NewStore() }),
