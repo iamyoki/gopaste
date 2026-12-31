@@ -195,7 +195,7 @@ Desktop-first multi-surface layout on a strict **4pt spacing grid** (`spaceXS = 
   - Detail scroll pane: top aligned with the sidebar search bar, `12pt` left/right/bottom padding, with `12pt` vertical section rhythm.
   - Detail footer: `8pt × 12pt` padding anchored beneath a `1px` top hairline (`Hairline Mist`), splitting destructive delete (left) from `Copy` and `Apply` (right, `8pt` gap); the sidebar footer uses the shell's `8pt` side inset.
 - **Preview Panel**: Standalone frameless popover window (`title bar hidden`, default/min sizes persisted in settings) with a `40pt` header bar (`0 × 12pt` padding, `8pt` gap), `16pt` padded content stage (`12pt` gap), zoom toolbar (`4pt` gap), and collapsible OCR card.
-- **Settings Window**: Single-instance `460×540pt` scrollable window using grouped `ui.FormSection` / `ui.FormRow` blocks with `16pt` outer padding and `20pt` section spacing (`spaceXL`); the right-hand input column (hotkey recorder, storage-cap select, sync repository/passphrase fields) shares one `160pt` width, with switches and buttons aligned to the same right edge.
+- **Settings Window**: Single-instance `460×660pt` scrollable window using grouped `ui.FormSection` / `ui.FormRow` blocks with `16pt` outer padding and `20pt` section spacing (`spaceXL`); the right-hand input column (hotkey recorder, storage-cap select, sync repository/passphrase fields) shares one `160pt` width, with switches and buttons aligned to the same right edge.
 
 ## Elevation & Depth
 

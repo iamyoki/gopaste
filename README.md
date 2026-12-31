@@ -22,7 +22,7 @@
 ## Features
 
 - **Multimodal capture** — Records `Text`, `Link`, `Color` (with swatch preview and format conversion copy), `Image`, `Video`, `Audio`, and `File` Clips into local `bbolt` storage while skipping sensitive clipboard items.
-- **Floating Main Panel** — Sidebar/detail layout with OS-extracted source app icons, fuzzy search, kind filters, scroll-edge fade, IME-friendly focus handling, 8-direction resize with session-scoped window geometry (resets on restart), and one-click `Restore window`.
+- **Floating Main Panel** — Sidebar/detail layout with OS-extracted source app icons, fuzzy search, kind filters, scroll-edge fade, IME-friendly focus handling, 8-direction resize with session-scoped window geometry (resets on restart), one-click `Restore window`, and opt-in **Show near text cursor** placement on shortcut (live-size screen-edge avoidance with mouse-pointer fallback).
 - **Apply** — Applies the selected Clip to paste: writes it back to the System Clipboard and pastes it directly into the previously active app, falling back to copy-only when needed (with optional elevated-app notices on Windows).
 - **Built-in Preview Panel** — Press `Space` (or click media) to zoom images, play videos (full-height container with failure fallback and external player open), drag files out, save copies, play audio, open system Quick Look, and inspect collapsible OCR results.
 - **Offline OCR & Live Text** — Asynchronous native OCR (Apple Vision on macOS, Windows OCR on Windows) extracts searchable text from images and powers opt-in cross-line Live Text selection in the Preview Panel.
@@ -45,7 +45,7 @@ Download the latest build from [GitHub Releases](https://github.com/iamyoki/gopa
 > GoPaste starts hidden in the menu bar / system tray (with the Dock icon hidden on macOS). On Windows, left-clicking the tray icon opens the **Main Panel** at the bottom-right corner and toggles hide on repeat clicks.
 
 > [!IMPORTANT]
-> On macOS, **Apply** (apply to paste) requires Accessibility permission (**Privacy & Security → Accessibility**). Without it, GoPaste still copies the selected Clip and sends a System Notification; a red dot on the More button guides you to Settings → System → Accessibility.
+> On macOS, **Apply** (apply to paste) requires Accessibility permission (**Privacy & Security → Accessibility**). Without it, GoPaste still copies the selected Clip and sends a System Notification; a red dot on the More button guides you to Settings → System → Accessibility. The optional **Show near text cursor** setting also reuses this permission and falls back to the mouse pointer when unavailable.
 
 ## Keyboard Shortcuts
 
@@ -121,7 +121,7 @@ internal/
   storage/bbolt/     Local bbolt persistence (history, tombstones, media, settings, compaction)
   storage/memory/    Zero-disk in-memory Store & MediaStore for Incognito Mode
   sync/github/       GitHub fine-grained authorization and incremental snapshot sync
-  platform/          OS-native OCR, Apply (paste synthesis), focus restore, clipboard reader, reserved-shortcut takeover (Win+V), app icons, file-type icons, and app name resolution
+  platform/          OS-native OCR, Apply (paste synthesis), focus restore, caret locator, clipboard reader, reserved-shortcut takeover (Win+V), app icons, file-type icons, and app name resolution
   ui/                NSGo desktop shell plus scoped clipboard and secrets adapters
   locales/           Translation catalogs (en.yaml, zh-Hans.yaml, catalog_gen.go)
 docs/
