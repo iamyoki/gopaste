@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-01
+
+### Added
+- Opt-in **Show near text cursor / 显示时跟随输入光标** toggle in Settings → **Interaction** (default off) that positions the **Main Panel** near the active text input caret on global shortcut or **Reserved Shortcut** (`Win+V` on Windows) using live resized panel dimensions and 4-tier `VisibleFrame` avoidance (right → left → below → above → work-area clamp), falling back to the mouse pointer when no accessible text caret is available (such as custom-drawn inputs) while keeping tray-icon opens at the bottom-right corner and preserving session manual-drag memory separately from the restore button.
+- Cross-platform zero-cgo `clip.CaretLocator` adapters: Windows 3-tier Win32 `GetGUIThreadInfo` / UI Automation (`TextPattern2`/`TextPattern` with tight caret/character bounds validation and `80ms` COM timeout) / MSAA `OBJID_CARET` with multi-DPI `layoutMonitors` coordinate mapping, and macOS read-only `AXUIElement` reusing Accessibility permission, documented in ADR-0010.
+
+### Changed
+- Renamed the Settings → **Global Shortcut** row label to `Toggle visibility` / `切换显示隐藏`.
+
+### Fixed
+- Fixed search ranking within the `Prefix` and `Substring` tiers so newer **Clips** always sort ahead of older **Clips** regardless of text length or match offset, while keeping **Pinned Clip** priority, `Exact > Prefix > Substring > Fuzzy` tiers, field weights, and fuzzy subsequence scoring intact (`#38`).
+
 ## [0.8.2] - 2026-12-30
 
 ### Changed
@@ -261,7 +273,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.8.2...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/iamyoki/gopaste/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/iamyoki/gopaste/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/iamyoki/gopaste/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/iamyoki/gopaste/compare/v0.7.0...v0.8.0
