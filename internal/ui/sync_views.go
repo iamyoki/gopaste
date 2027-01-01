@@ -402,7 +402,7 @@ func syncSettingsSectionView(cx *core.Scope, st *syncController) core.Node {
 												Direction:    core.Row,
 												AlignItems:   core.AlignCenter,
 												Width:        core.Pt(settingsControlWidth),
-												Height:       core.Pt(28),
+												Height:       core.Pt(30),
 												Padding:      core.Symmetric(0, spaceSM),
 												CornerRadius: radiusControl,
 												BorderWidth:  1,

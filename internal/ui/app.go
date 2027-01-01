@@ -176,7 +176,6 @@ type App struct {
 	alwaysOnTop              *core.Signal[bool]
 	applyingKeepFocus        *core.Signal[bool]
 	menuOpen                 *core.Signal[bool]
-	clearConfirmOpen         *core.Signal[bool]
 	incognito                *core.Signal[bool]
 	incognitoExitConfirmOpen *core.Signal[bool]
 	previewOpen              *core.Signal[bool]
@@ -251,7 +250,6 @@ func (a *App) Mount(cx *core.Scope) {
 	a.sidebarOpen = core.NewSignal(cx, true)
 	a.sidebarWidth = core.NewSignal[core.Points](cx, core.Points(DefaultSidebarWidth))
 	a.menuOpen = core.NewSignal(cx, false)
-	a.clearConfirmOpen = core.NewSignal(cx, false)
 	a.incognito = core.NewSignal(cx, false)
 	a.incognitoExitConfirmOpen = core.NewSignal(cx, false)
 	a.previewOpen = core.NewSignal(cx, false)
@@ -455,7 +453,6 @@ func (a *App) setMinimalMode(on bool) {
 
 	a.menuOpen.Set(false)
 	a.minimalMenuOpen.Set(false)
-	a.clearConfirmOpen.Set(false)
 	a.closePreviewPanelNoFocus()
 	a.pendingRevealSelected = true
 	st.prefs.Set(cur)
@@ -596,7 +593,6 @@ func (a *App) hidePanels() {
 	if a.minimalCtxClipID != nil {
 		a.minimalCtxClipID.Set("")
 	}
-	a.clearConfirmOpen.Set(false)
 	if a.mainPanel != nil {
 		a.mainPanel.Hide()
 	}
@@ -624,11 +620,11 @@ func (a *App) trayMenu(cx *core.Scope) []desktop.MenuItem {
 }
 
 func (a *App) isOverlayOpen() bool {
-	return a.clearConfirmOpen.Get() || a.incognitoExitConfirmOpen.Get() || a.menuOpen.Get() || (a.minimalMenuOpen != nil && a.minimalMenuOpen.Get())
+	return a.incognitoExitConfirmOpen.Get() || a.menuOpen.Get() || (a.minimalMenuOpen != nil && a.minimalMenuOpen.Get())
 }
 
 func (a *App) isOverlayOpenUntracked() bool {
-	return a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() || (a.minimalMenuOpen != nil && a.minimalMenuOpen.GetUntracked())
+	return a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() || (a.minimalMenuOpen != nil && a.minimalMenuOpen.GetUntracked())
 }
 
 func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
@@ -689,10 +685,6 @@ func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() {
 		if a.incognitoExitConfirmOpen.GetUntracked() {
 			a.incognitoExitConfirmOpen.Set(false)
-			return
-		}
-		if a.clearConfirmOpen.GetUntracked() {
-			a.clearConfirmOpen.Set(false)
 			return
 		}
 		if a.menuOpen.GetUntracked() {

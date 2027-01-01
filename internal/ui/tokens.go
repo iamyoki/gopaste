@@ -22,6 +22,18 @@ const (
 	radiusCard    core.Points = ui.RadiusCard    // 12pt: prominent cards and floating surfaces
 )
 
+// Semantic interaction opacity & overlay tokens shared across panels.
+const (
+	alphaRowHover    float32 = 0.06
+	alphaRowSelected float32 = 0.10
+	alphaHoverMix    float32 = 0.12
+)
+
+var (
+	colorIncognitoBackdropClear = core.RGBA(0x000000, 0)
+	colorIncognitoBackdrop      = core.RGBA(0x000000, 0.34)
+)
+
 // Typography aliases keep GoPaste on NSGo's role scale without half-pixel steps.
 var (
 	typeHeading = ui.TypeHeading // 20/26 semibold — standalone window headings

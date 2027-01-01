@@ -157,7 +157,8 @@ A disciplined neutral palette derived from NSGo's `core.DefaultTheme()` paired w
 - **Border Edge** (`rgba(51, 51, 51, 0.16)` light / `rgba(234, 234, 234, 0.16)` dark): 1px outer frame for inputs, secondary buttons, popups, and swatches (`colors.Border` / `colors.FieldBorder`).
 
 ### Semantic Tints
-- **Cyan Info** (`#0891b2` light / `#64d2ff` dark): 2px keyboard `FocusRing` outline (`ui.FocusRing`) and informational tone.
+- **Focus Ring** (`rgba(0, 122, 255, 0.55)` light / `rgba(10, 132, 255, 0.80)` dark): 2px keyboard `FocusRing` outline (`core.ColorFocus` via `ui.FocusRing`).
+- **Cyan Info** (`#0891b2` light / `#64d2ff` dark): Informational tone (`ui.ColorInfo`).
 - **Emerald Up** (`#059669` light / `#79bea1` dark): Success and synced status (`colors.Up`).
 - **Amber Warn** (`#b45309` light / `#e6b567` dark): OCR/audio error and warning messages (`colors.Warn`).
 - **Crimson Down** (`#b4444c` light / `#e58f95` dark): Destructive delete button hover/active tint (`14%`/`22%` fill), Settings validation errors, and the macOS missing-Accessibility red dot badge on the More button (`colors.Down`).
@@ -187,17 +188,17 @@ Every text node maps directly to the six aliases in `internal/ui/tokens.go` (4 d
 
 Desktop-first multi-surface layout on a strict **4pt spacing grid** (`spaceXS = 4`, `spaceSM = 8`, `spaceMD = 12`, `spaceLG = 16`, `spaceXL = 20`) plus `spaceMicro = 2` for tight icon groups and scrollbar-free rows:
 
-- **Main Panel** (`ui.SidebarShell`, `SidebarShellInset` floating glass): Default sidebar width `310pt` (resizable `260pt`–`420pt`), paired with a flexible detail pane and persistent 8-direction outer window resize (default frame around `780×518pt` observed at runtime). Sidebar and content sit as inset translucent panes with the absolutely positioned drag handle overlaying the gap between them and the standard sidebar toggle at the leading header edge.
+- **Main Panel** (`ui.SidebarShell`, `SidebarShellInset` floating glass): Default sidebar width `310pt` (resizable `260pt`–`420pt`), paired with a flexible detail pane and persistent 8-direction outer window resize (`DefaultMainPanelHeight = 520pt`; `~780×518pt` observed on Windows due to the `WM_NCCALCSIZE` 2px workaround). Sidebar and content sit as inset translucent panes with the absolutely positioned drag handle overlaying the gap between them and the standard sidebar toggle at the leading header edge (`SidebarShellInset` uses an internal `5pt` inset / `10pt` radius; `-4pt` compensation aligns within 1pt).
   - Sidebar header (`48pt` tall): right-aligned scrollable Clip Kind icon toolbar (`26×26pt` buttons, `2pt` gap, soft horizontal edge fades, max width `240pt`); the action strip compensates the header's `12pt` trailing padding by `4pt` so its last icon aligns with the search bar's right edge, and a `-4pt` inset compensation aligns the leading sidebar toggle with the search bar's left edge.
   - Search bar (`34pt` tall) inside `8pt` horizontal padding (`4pt` compensated for `SidebarShellInset`'s internal margin and gutter) above the Clip list.
-  - Clip History list: scrollable rows with `2pt` vertical gap and `8pt` padding on both sides (also compensated `4pt` for the inset shell); its compact overlay scrollbar sits at the right edge without reserving a layout margin.
+  - Clip History list: scrollable rows with `8pt` (`spaceSM`) vertical gap and `8pt` padding on both sides (also compensated `4pt` for the inset shell); its compact overlay scrollbar sits at the right edge without reserving a layout margin.
   - Scroll-edge fade: `24px` linear alpha mask fades top/bottom edges of overflowing Clip lists.
   - Detail scroll pane: top aligned with the sidebar search bar, `12pt` left/right/bottom padding, with `12pt` vertical section rhythm.
   - Detail footer: `8pt × 12pt` padding anchored beneath a `1px` top hairline (`Hairline Mist`), splitting destructive delete (left) from `Copy` and `Apply` (right, `8pt` gap); the sidebar footer uses the shell's `8pt` side inset.
 - **Preview Panel**: Standalone frameless popover window (`title bar hidden`, default/min sizes persisted in settings) with a `40pt` header bar (`0 × 12pt` padding, `8pt` gap), `16pt` padded content stage (`12pt` gap), zoom toolbar (`4pt` gap), and collapsible OCR card.
 - **Settings Window**: Single-instance `460×660pt` scrollable window using grouped `ui.FormSection` / `ui.FormRow` blocks with `16pt` outer padding and `20pt` section spacing (`spaceXL`); the right-hand input column (hotkey recorder, storage-cap select, sync repository/passphrase fields) shares one `160pt` width, with switches and buttons aligned to the same right edge.
 - **Minimal Mode (Floating Dial List)**: Pure transparent frameless `desktop.Panel` (`372×376pt`, lazily opened as `gopaste-minimal`) housing a centered `340pt` column (`16pt` transparent dismiss margins left/right, `80pt` top floating overlay zone, `288pt` virtualized dial viewport via `core.Scroll` + `core.List` with `122pt` top/bottom spacers so first and last rows center cleanly, `8pt` bottom margin, hidden scrollbar, and generous `22%` / `~64pt` top/bottom linear alpha fade mask).
-  - **Shared card language, accent focus & macOS glass**: every Clip row has fixed `44pt` height, `radiusControl` (`8pt` continuous) shape, `16×16pt` app icon, and one-tier tighter vertical padding/gap (`4pt 8pt` padding and `4pt` gap vs Standard Mode's `8pt` / `8pt`). No text shadows or `DropShadow` filters; colors use pure neutral semantic tokens aligned with **Preview Panel**. The centered selected row gets a `1px` vivid accent border (`resolveMinimalAccent` keeps vibrant OS accents and falls back to `#007aff`/`#0a84ff` when the OS reports a desaturated accent like Windows Light Bloom `#526472`). On macOS, floating surfaces use native behind-window frosted glass (`BackdropRegular` on selected card, search bar, kind bar, and incognito badge; `BackdropThin` on unselected rows) with lighter tint alphas (`0.55` selected; `0.38 / 0.26 / 0.16` unselected). On Windows/other, cards use `0.80` selected and borderless unselected rows fading outward at `0.60 / 0.42 / 0.26` opacity.
+  - **Shared card language, accent focus & macOS glass**: every Clip row has fixed `44pt` height, `radiusControl` (`8pt` continuous) shape, `16×16pt` app icon, `4pt` outer row-to-row gap, and `4pt 8pt` inner padding with `8pt` (`spaceSM`) inner gap. No text shadows or `DropShadow` filters; colors use pure neutral semantic tokens aligned with **Preview Panel**. The centered selected row gets a `1px` vivid accent border (`resolveMinimalAccent` keeps vibrant OS accents and falls back to `#007aff`/`#0a84ff` when the OS reports a desaturated accent like Windows Light Bloom `#526472`). On macOS, floating surfaces use native behind-window frosted glass (`BackdropRegular` on selected card, search bar, kind bar, and incognito badge; `BackdropThin` on unselected rows) with lighter tint alphas (`0.55` selected; `0.38 / 0.26 / 0.16` unselected; `0.55` search bar; `0.50` kind/incognito bars with `Blur(20)`). On Windows/other, cards use `0.80` selected and borderless unselected rows fading outward at `0.60 / 0.42 / 0.26` opacity.
   - **Dial interaction & Image Clips**: `core.Scroll` sets `NoBounces: true` and `SnapToInterval: 48pt` to eliminate rubber-band rebound at edges and settle touchpad momentum cleanly on row intervals; discrete mouse-wheel notches (`WheelActivation{Source: core.WheelNotches}`, `deltaY < 0 → +1`, `deltaY > 0 → -1`, clamped without wraparound) step one row at a time before `core.Scroll` scrolls. `Image` rows show only the source app icon and aspect-preserving thumbnail (`36pt` tall, no OCR text). Window dragging is disabled (`WindowDragOff`); clicking any blank area (`minimal-backdrop-dismiss` or empty list tail) hides the panel. `ShowAtCaret` aligns the dial's centered selected row (`y + 224pt`) with the caret midpoint; default summons use Standard Mode's upper-third center (`computeDefaultPanelFrame`) independently of Standard Mode's drag offset.
   - **Same-width floating search, reused kind tabs & menu**: `340×34pt` search bar (`radiusControl`, `ui.ColorField.Faded(0.82)`, matching the Clip column width exactly) stays mounted at `Opacity: 0` / `PointerEventsNone` (`Top: 42pt`) and reveals automatically on focus, typing (IME-safe), or non-empty query. Above-right of the search bar (`Top: 4pt, Height: 34pt`), borderless `minimal-kind-bar` (`Padding: 4pt`, `core.ColorSurface.Faded(0.76)`) reuses Standard Mode's `kindIconToolbarNode` (`kind-toolbar-scroll`), staying visible even when search has text and waiting `1.5s` before auto-hiding when **Clip Kind** returns to `All`. Active **Incognito Mode** badge sits borderless at the top-left. `ui.SetAdapt` sets `CompactOff` / `TouchOff` so `ui.ContextMenu` opens as a crisp cursor-anchored desktop popup without a scrim sheet (`Pin`/`Unpin`, `Delete`, `Always on top`, `Switch to Standard Mode`, `Settings`). No keyboard shortcut switches modes.
 
@@ -224,7 +225,9 @@ Every element uses `core.BorderCurveContinuous` (squircle-smooth native rounding
 - **Control (`radiusControl` — `8px`, `ui.RadiusControl`)**: Primary/secondary buttons, delete icon button, search bar, Clip rows, OCR card, OCR toggle, thumbnails, media previews/placeholders, media filename blocks, audio player card, banners, sync buttons, and hotkey recorder.
 - **Card (`radiusCard` — `12px`, `ui.RadiusCard`)**: Color detail preview swatch (`88pt` tall), color formats card, Preview Panel file card, floating menus, popovers, and modal dialogs.
 
-Borders are strictly `1px` solid (`Border Edge` on outer controls, `Hairline Mist` on internal row separators), with `2px` `Cyan Info` outlines reserved solely for `:focus-visible` keyboard focus rings.
+- **Compact desktop control sizes** (intentional non-4pt exceptions kept consistent across panels): `26×26pt` header/footer/toolbar icon buttons (`14pt` glyphs), `34pt` search bar and Minimal Mode floating bars, `30pt` hotkey recorder and sync passphrase display box, `22×22pt` row pin button (`12pt` glyph), and `13/14/15pt` Lucide icons.
+- **Settings buttons & Preview buttons**: Preview Panel and Settings use NSGo's default `ui.Button` height; only the Main Panel detail footer shortcut buttons explicitly enforce `28pt` height.
+- **Border rules**: Borders are strictly `1px` solid (`Border Edge` on outer controls, `Hairline Mist` on internal row separators), with `2px` `Focus Ring` (`core.ColorFocus`) outlines reserved solely for `:focus-visible` keyboard focus rings.
 
 ## Components
 
@@ -233,14 +236,14 @@ Compact solid-accent trigger combining localized label and subtle keycap glyph (
 - Shape: `28px` height, `0 12px` padding, `8px` continuous radius, `1px` accent border.
 - Typography: `typeLabel` (`13px` / `500` / `18px`).
 - Colors: `Electric Utility Blue` fill & border with `On Accent` text; keycap icon at `80%` `On Accent` opacity.
-- States: Hover fades fill to `88%`, active to `78%`, keyboard focus shows `2px` `Cyan Info` ring (`offset 0`).
+- States: Hover fades fill to `88%`, active to `78%`, keyboard focus shows `2px` `Focus Ring` (`offset 0`).
 
 ### Secondary Shortcut Action Button (`Copy`)
 Quiet outlined sibling displaying `⇧↵` beside the label.
 - Shape: `28px` height, `0 12px` padding, `8px` continuous radius, `1px` `Hairline Mist` border.
 - Typography: `typeLabel` (`13px` / `500` / `18px`).
 - Colors: Transparent fill, `Graphite Ink` text, `Muted Ink` keycap glyphs.
-- States: Hover `6%` `Graphite Ink` tint, active `10%`, focus shows `2px` `Cyan Info` ring.
+- States: Hover `6%` `Graphite Ink` tint, active `10%`, focus shows `2px` `Focus Ring`.
 
 ### Destructive Icon Button (`Delete`)
 Icon-only trash button anchored on the left of the detail footer with tooltip.

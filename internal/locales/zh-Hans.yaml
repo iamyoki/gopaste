@@ -4,8 +4,6 @@ menuShow: 打开 GoPaste
 menuAlwaysOnTop: 置于顶层
 menuMinimalMode: 极简模式
 menuStandardMode: 切换为标准模式
-menuClear: 清空未置顶
-menuClearShort: 清空
 menuSync: 同步
 menuIncognito: 无痕模式
 menuExitIncognito: 退出无痕模式
@@ -57,7 +55,7 @@ previewMetaPath: 路径
 windowMinimize: 最小化
 windowMaximize: 最大化
 windowRestore: 还原
-previewOCRLabel: OCR Text
+previewOCRLabel: OCR 文本
 ocrRecognizing: 正在识别文字…
 ocrEmpty: 暂未识别到文字。
 ocrRerecognize: 重新识别
@@ -174,10 +172,7 @@ delete: 删除
 copy: 复制
 paste: 应用
 copyOCR: 复制文字
-clearConfirmTitle: 清空未置顶的 Clip？
-clearConfirmDesc: 将仅移除未置顶的 Clip，Pinned Clip 会保留。
 cancel: 取消
-confirmClear: 清空
 metaKind: 类别
 metaSource: 来源
 metaTime: 时间

@@ -450,13 +450,20 @@ func (a *App) clipRowNode(cx *core.Scope, r core.ListRow) core.Node {
 		},
 		StyleFunc: func() core.Style {
 			bg := core.Transparent
-			if cur, ok := a.clipRowClip(r); ok && a.selectedID.Get() == cur.ID {
-				bg = core.ColorText.Faded(0.1)
+			padRight := spaceSM
+			if cur, ok := a.clipRowClip(r); ok {
+				if a.selectedID.Get() == cur.ID {
+					bg = core.ColorText.Faded(alphaRowSelected)
+				}
+				if a.isPinned(cur.ID) {
+					padRight = spaceSM + 22 + spaceXS
+				}
 			}
 			return core.Style{
 				Background: bg,
-				Hover:      &core.Style{Background: core.ColorText.Faded(0.06)},
-				Selected:   &core.Style{Background: core.ColorText.Faded(0.1)},
+				Padding:    core.Edges{Top: spaceSM, Right: padRight, Bottom: spaceSM, Left: spaceSM},
+				Hover:      &core.Style{Background: core.ColorText.Faded(alphaRowHover)},
+				Selected:   &core.Style{Background: core.ColorText.Faded(alphaRowSelected)},
 			}
 		},
 		Children: children,
@@ -1142,8 +1149,8 @@ func shortcutActionButton(
 		Background:   core.Transparent,
 		BorderColor:  ui.ColorLine,
 		Color:        core.ColorText,
-		Hover:        &core.Style{Background: core.ColorText.Faded(0.06)},
-		Active:       &core.Style{Background: core.ColorText.Faded(0.1)},
+		Hover:        &core.Style{Background: core.ColorText.Faded(alphaRowHover)},
+		Active:       &core.Style{Background: core.ColorText.Faded(alphaRowSelected)},
 		FocusVisible: ui.FocusRing(0),
 	}
 	if primary {
@@ -1160,10 +1167,6 @@ func shortcutActionButton(
 		OnPress:   func(core.PressEvent) { onPress() },
 		Style:     btnStyle,
 		Children: []core.Node{
-			// core.Icon{
-			// 	SVG:   icon(),
-			// 	Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)},
-			// },
 			core.Text{
 				ContentFunc: func() string { return labelFn(cx) },
 				Style: core.Style{

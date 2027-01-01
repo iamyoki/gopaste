@@ -911,7 +911,7 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 			return true
 		},
 		Style: core.Style{
-			Width:          core.Pt(settingsControlWidth),
+			MinWidth:       core.Pt(settingsControlWidth),
 			Height:         core.Pt(30),
 			Padding:        core.Symmetric(0, spaceMD),
 			CornerRadius:   radiusControl,

@@ -123,7 +123,7 @@ func (a *App) colorFormatsCard(cx *core.Scope, cv clip.ColorValue) core.Node {
 			BorderCurve:  core.BorderCurveContinuous,
 			BorderWidth:  1,
 			Background:   ui.ColorInset,
-			BorderColor:  ui.ColorLine,
+			BorderColor:  core.ColorBorder,
 			Overflow:     core.Hidden,
 		},
 		Children: rows,

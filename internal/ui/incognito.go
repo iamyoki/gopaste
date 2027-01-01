@@ -69,7 +69,6 @@ func (a *App) resetModeState() {
 		a.settings.deleteConfirmOpen.Set(false)
 	}
 	a.menuOpen.Set(false)
-	a.clearConfirmOpen.Set(false)
 	a.incognitoExitConfirmOpen.Set(false)
 	a.query.Set("")
 	a.kind.Set("")
@@ -162,9 +161,9 @@ func (a *App) incognitoBackdropNode(cx *core.Scope) core.Node {
 		TestID: "incognito-sidebar-backdrop",
 		Style:  ui.FillRest,
 		StyleFunc: func() core.Style {
-			bg := core.RGBA(0x000000, 0)
+			bg := colorIncognitoBackdropClear
 			if a.incognito.Get() {
-				bg = core.RGBA(0x000000, 0.34)
+				bg = colorIncognitoBackdrop
 			}
 			st := core.Style{Background: bg}
 			if !cx.Env().ReduceMotion() {
@@ -199,7 +198,7 @@ func (a *App) incognitoActiveButtonNode(cx *core.Scope) core.Node {
 						Padding:      core.Symmetric(0, spaceSM),
 						CornerRadius: radiusControl,
 						BorderCurve:  core.BorderCurveContinuous,
-						Background:   core.ColorText.Faded(0.10),
+						Background:   core.ColorText.Faded(alphaRowSelected),
 						Color:        core.ColorText,
 						FlexShrink:   core.NoShrink,
 						Hover: &core.Style{

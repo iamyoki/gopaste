@@ -116,9 +116,9 @@ func resolveMinimalAccent(resolved core.Color, dark bool) core.Color {
 
 func resolveMinimalAccentHover(accent core.Color, dark bool) core.Color {
 	if dark {
-		return core.RGB(0xffffff).Faded(0.12).Over(accent)
+		return core.RGB(0xffffff).Faded(alphaHoverMix).Over(accent)
 	}
-	return core.RGB(0x000000).Faded(0.12).Over(accent)
+	return core.RGB(0x000000).Faded(alphaHoverMix).Over(accent)
 }
 
 func minimalWheelStep(deltaY float64) int {
@@ -952,7 +952,7 @@ func (a *App) minimalTopOverlayNode(cx *core.Scope) core.Node {
 								TestID: "minimal-kind-bar",
 								Style: core.Style{
 									Height:         core.Pt(minimalTopBarHeight),
-									MaxWidth:       core.Pt(248),
+									MaxWidth:       core.Pt(240),
 									Padding:        core.All(spaceXS),
 									AlignItems:     core.AlignCenter,
 									JustifyContent: core.JustifyCenter,

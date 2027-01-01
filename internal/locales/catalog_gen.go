@@ -117,8 +117,6 @@ const (
 	textMenuAlwaysOnTop
 	textMenuMinimalMode
 	textMenuStandardMode
-	textMenuClear
-	textMenuClearShort
 	textMenuSync
 	textMenuIncognito
 	textMenuExitIncognito
@@ -273,10 +271,7 @@ const (
 	textCopy
 	textPaste
 	textCopyOCR
-	textClearConfirmTitle
-	textClearConfirmDesc
 	textCancel
-	textConfirmClear
 	textMetaKind
 	textMetaSource
 	textMetaTime
@@ -338,8 +333,6 @@ var keyOfText = [numTexts]string{
 	"menuAlwaysOnTop",
 	"menuMinimalMode",
 	"menuStandardMode",
-	"menuClear",
-	"menuClearShort",
 	"menuSync",
 	"menuIncognito",
 	"menuExitIncognito",
@@ -494,10 +487,7 @@ var keyOfText = [numTexts]string{
 	"copy",
 	"paste",
 	"copyOCR",
-	"clearConfirmTitle",
-	"clearConfirmDesc",
 	"cancel",
-	"confirmClear",
 	"metaKind",
 	"metaSource",
 	"metaTime",
@@ -557,8 +547,6 @@ Show GoPaste
 Always on top
 Minimal Mode
 Switch to Standard Mode
-Clear Unpinned
-Clear
 Sync
 Incognito Mode
 Exit Incognito Mode
@@ -713,10 +701,7 @@ Delete
 Copy
 Apply
 Copy text
-Clear unpinned clips?
-Only unpinned clips will be removed. Pinned clips will be kept.
 Cancel
-Clear
 Kind
 Source
 Time
@@ -776,8 +761,6 @@ GoPaste 剪贴板
 置于顶层
 极简模式
 切换为标准模式
-清空未置顶
-清空
 同步
 无痕模式
 退出无痕模式
@@ -829,7 +812,7 @@ GoPaste 剪贴板
 最小化
 最大化
 还原
-OCR Text
+OCR 文本
 正在识别文字…
 暂未识别到文字。
 重新识别
@@ -932,10 +915,7 @@ GitHub 同步
 复制
 应用
 复制文字
-清空未置顶的 Clip？
-将仅移除未置顶的 Clip，Pinned Clip 会保留。
 取消
-清空
 类别
 来源
 时间
@@ -1217,20 +1197,6 @@ func MenuStandardMode(cx *core.Scope) string { return textFor(cx, textMenuStanda
 
 // MenuStandardMode is the package's MenuStandardMode in the language of msgs.
 func (msgs Messages) MenuStandardMode() string { return msgs.text(textMenuStandardMode) }
-
-// MenuClear says "Clear Unpinned"
-// in the language the app shows under cx.
-func MenuClear(cx *core.Scope) string { return textFor(cx, textMenuClear) }
-
-// MenuClear is the package's MenuClear in the language of msgs.
-func (msgs Messages) MenuClear() string { return msgs.text(textMenuClear) }
-
-// MenuClearShort says "Clear"
-// in the language the app shows under cx.
-func MenuClearShort(cx *core.Scope) string { return textFor(cx, textMenuClearShort) }
-
-// MenuClearShort is the package's MenuClearShort in the language of msgs.
-func (msgs Messages) MenuClearShort() string { return msgs.text(textMenuClearShort) }
 
 // MenuSync says "Sync"
 // in the language the app shows under cx.
@@ -3086,33 +3052,12 @@ func CopyOCR(cx *core.Scope) string { return textFor(cx, textCopyOCR) }
 // CopyOCR is the package's CopyOCR in the language of msgs.
 func (msgs Messages) CopyOCR() string { return msgs.text(textCopyOCR) }
 
-// ClearConfirmTitle says "Clear unpinned clips?"
-// in the language the app shows under cx.
-func ClearConfirmTitle(cx *core.Scope) string { return textFor(cx, textClearConfirmTitle) }
-
-// ClearConfirmTitle is the package's ClearConfirmTitle in the language of msgs.
-func (msgs Messages) ClearConfirmTitle() string { return msgs.text(textClearConfirmTitle) }
-
-// ClearConfirmDesc says "Only unpinned clips will be removed. Pinned clips will be kept."
-// in the language the app shows under cx.
-func ClearConfirmDesc(cx *core.Scope) string { return textFor(cx, textClearConfirmDesc) }
-
-// ClearConfirmDesc is the package's ClearConfirmDesc in the language of msgs.
-func (msgs Messages) ClearConfirmDesc() string { return msgs.text(textClearConfirmDesc) }
-
 // Cancel says "Cancel"
 // in the language the app shows under cx.
 func Cancel(cx *core.Scope) string { return textFor(cx, textCancel) }
 
 // Cancel is the package's Cancel in the language of msgs.
 func (msgs Messages) Cancel() string { return msgs.text(textCancel) }
-
-// ConfirmClear says "Clear"
-// in the language the app shows under cx.
-func ConfirmClear(cx *core.Scope) string { return textFor(cx, textConfirmClear) }
-
-// ConfirmClear is the package's ConfirmClear in the language of msgs.
-func (msgs Messages) ConfirmClear() string { return msgs.text(textConfirmClear) }
 
 // MetaKind says "Kind"
 // in the language the app shows under cx.
