@@ -236,6 +236,7 @@ func NewApp(svc *clip.Service, opts ...AppOption) *App {
 // Mount attaches the tray icon, floating panels, and global shortcut to cx.
 func (a *App) Mount(cx *core.Scope) {
 	a.root = cx
+	applyGoPasteTheme(cx)
 	a.allClips = core.NewSignalFunc[[]clip.Clip](cx, nil, nil)
 	a.clips = core.NewSignalFunc[[]clip.Clip](cx, nil, nil)
 	a.query = core.NewSignal(cx, "")

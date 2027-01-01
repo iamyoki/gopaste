@@ -787,7 +787,7 @@ GoPaste 剪贴板
 源文件已移动或删除
 文件操作失败
 复制任意内容，这里会自动捕获。
-没有匹配的 Clip
+没有匹配的剪贴板记录
 预览
 关闭预览
 打开链接
@@ -845,7 +845,7 @@ OCR 文本
 
 数据
 存储上限
-仅 Pinned Clip 已超过存储上限，不会被自动淘汰。可调高上限或手动清理。
+仅已置顶记录已超过存储上限，不会被自动淘汰。可调高上限或手动清理。
 删除数据
 操作
 1 小时内
@@ -853,8 +853,8 @@ OCR 文本
 7 天内
 30 天前
 全部
-确认删除所选 Clip？
-确认删除全部 Clip？
+确认删除所选剪贴板记录？
+确认删除全部剪贴板记录？
 删除
 无痕模式下暂不可修改数据设置
 剪贴板数据
@@ -2311,7 +2311,7 @@ func (msgs Messages) SettingsDeleteConfirmRangeDesc(count string, range_ string)
 		case "", "en":
 			return "Permanently deletes " + msgs.arg(count) + " Clips (" + msgs.arg(range_) + "). Pinned Clips will be kept. This cannot be undone."
 		case "zh-Hans":
-			return "将永久删除 " + range_ + " 的 " + count + " 条 Clip，Pinned Clip 会保留。此操作无法撤销。"
+			return "将永久删除 " + range_ + " 的 " + count + " 条剪贴板记录，已置顶记录会保留。此操作无法撤销。"
 		}
 	}
 }
@@ -2356,7 +2356,7 @@ func (msgs Messages) SettingsDeleteConfirmAllDesc(count string) string {
 		case "", "en":
 			return "Permanently deletes all " + msgs.arg(count) + " Clips, including Pinned Clips. This cannot be undone."
 		case "zh-Hans":
-			return "将永久删除全部 " + count + " 条 Clip（包括 Pinned Clip），此操作无法撤销。"
+			return "将永久删除全部 " + count + " 条剪贴板记录（包括已置顶记录），此操作无法撤销。"
 		}
 	}
 }

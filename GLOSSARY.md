@@ -9,8 +9,8 @@ GoPaste 是一个面向 Windows 与 macOS 的极简、本地优先桌面剪贴�
 _Avoid_: 系统粘贴板、OS 剪贴板、原生剪贴板
 
 **Clip**:
-从 **System Clipboard** 捕获并保存在 **Clip History** 中的单条记录。
-_Avoid_: 条目、记录、项目、片段、item、snippet
+从 **System Clipboard** 捕获并保存在 **Clip History** 中的单条剪贴板记录（中文界面文案使用「剪贴板记录」，不加空格）。
+_Avoid_: 片段、item、snippet
 
 **Clip History**:
 GoPaste 在本地维护的、受存储上限约束的 **Clip** 集合。
@@ -21,7 +21,7 @@ _Avoid_: 剪切板、历史列表、剪贴板仓库
 _Avoid_: 类型、分类、格式、type、category
 
 **Pinned Clip**:
-被用户显式固定、免于存储上限滚动淘汰与按时间范围删除的 **Clip**（仅在用户确认「删除全部」时一并移除）。
+被用户显式固定、免于存储上限滚动淘汰与按时间范围删除的 **Clip**（仅在用户确认「删除全部」时一并移除；中文界面文案使用「已置顶记录」）。
 _Avoid_: 收藏、置顶项、锁定条目、favorite
 
 **Sensitive Clip**:
