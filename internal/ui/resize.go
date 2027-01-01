@@ -380,8 +380,66 @@ func computeCaretPanelFrame(display core.DisplayInfo, caret clip.CaretRect, widt
 	}
 }
 
+func (a *App) activePanelSize() (core.Points, core.Points) {
+	if a.isMinimalMode() {
+		return core.Points(MinimalPanelWindowWidth), core.Points(MinimalPanelWindowHeight)
+	}
+	return core.Points(a.panelWidth.GetUntracked()), core.Points(a.panelHeight.GetUntracked())
+}
+
+// computeCaretMinimalFrame aligns Minimal Mode's centered selected Clip row
+// vertically with the caret midpoint and places the visible Clip column edge
+// caretPanelGap away from the caret (compensating for minimalMarginX).
+func computeCaretMinimalFrame(display core.DisplayInfo, caret clip.CaretRect, width, height core.Points) core.WindowFrame {
+	work := display.VisibleFrame
+	if work.Size.Width <= 0 || work.Size.Height <= 0 {
+		work = display.Frame
+	}
+	if work.Size.Width <= 0 || work.Size.Height <= 0 {
+		return core.WindowFrame{Width: width, Height: height, Move: false}
+	}
+
+	minX := work.Origin.X
+	minY := work.Origin.Y
+	workRight := work.Origin.X + work.Size.Width
+	workBottom := work.Origin.Y + work.Size.Height
+	maxX := max(minX, workRight-width)
+	maxY := max(minY, workBottom-height)
+
+	cLeft := core.Points(caret.X)
+	cTop := core.Points(caret.Y)
+	cWidth := core.Points(max(0, caret.Width))
+	cRight := cLeft + cWidth
+	cMidY := cTop + core.Points(max(0, caret.Height))/2
+
+	// Align the dial's centered selected row directly with the caret midpoint.
+	y := clampPt(cMidY-minimalSelectedCenterOffset, minY, maxY)
+
+	// Position the visible Clip column edge (offset inward by minimalMarginX) beside the caret.
+	colRightX := cRight + caretPanelGap - minimalMarginX
+	colLeftX := cLeft - caretPanelGap - (width - minimalMarginX)
+	var x core.Points
+	switch {
+	case colRightX+minimalMarginX >= minX && colRightX+width-minimalMarginX <= workRight:
+		x = clampPt(colRightX, minX, maxX)
+	case colLeftX+minimalMarginX >= minX && colLeftX+width-minimalMarginX <= workRight:
+		x = clampPt(colLeftX, minX, maxX)
+	default:
+		x = clampPt(colRightX, minX, maxX)
+	}
+
+	return core.WindowFrame{
+		X:      roundPt(x),
+		Y:      roundPt(y),
+		Width:  width,
+		Height: height,
+		Move:   true,
+	}
+}
+
 func (a *App) showMainPanelAtCaret(caret clip.CaretRect, afterShow func()) {
-	if a.mainPanel == nil {
+	win := a.activeMainPanel()
+	if win == nil {
 		return
 	}
 	var disp core.DisplayInfo
@@ -392,11 +450,24 @@ func (a *App) showMainPanelAtCaret(caret clip.CaretRect, afterShow func()) {
 		}
 		disp, _ = displayAtPoint(a.root, pt)
 		if disp.Frame.Size.Width <= 0 && disp.VisibleFrame.Size.Width <= 0 {
-			disp = activeDisplay(a.root, a.mainPanel.Frame())
+			disp = activeDisplay(a.root, win.Frame())
 		}
 	}
-	w := core.Points(a.panelWidth.GetUntracked())
-	h := core.Points(a.panelHeight.GetUntracked())
+	w, h := a.activePanelSize()
+	if a.isMinimalMode() {
+		f := computeCaretMinimalFrame(disp, caret, w, h)
+		if !f.Move {
+			a.showMainPanelWithFrame(afterShow)
+			return
+		}
+		// Do not mutate Standard Mode's saved placement signals when positioning Minimal Mode.
+		_ = win.ShowAt(panelAnchorBounds(f.X, f.Y), core.PlaceBottom, core.AlignStart)
+		win.SetFrame(core.WindowFrame{Width: f.Width, Height: f.Height, Move: false})
+		if afterShow != nil {
+			afterShow()
+		}
+		return
+	}
 	f := computeCaretPanelFrame(disp, caret, w, h)
 	if !f.Move {
 		a.showMainPanelWithFrame(afterShow)
@@ -408,7 +479,9 @@ func (a *App) showMainPanelAtCaret(caret clip.CaretRect, afterShow func()) {
 		a.panelDefaultPos.setTo(def.X, def.Y)
 	}
 
-	configureMainPanelWindow(a.mainPanel)
+	if win == a.mainPanel {
+		configureMainPanelWindow(win)
+	}
 	a.beginPanelRestoreGuard()
 	a.panelTrayPos.clear()
 	a.panelCaretPos.setTo(f.X, f.Y)
@@ -416,9 +489,9 @@ func (a *App) showMainPanelAtCaret(caret clip.CaretRect, afterShow func()) {
 	if a.panelCaretActive != nil {
 		a.panelCaretActive.Set(caretModified)
 	}
-	_ = a.mainPanel.ShowAt(panelAnchorBounds(f.X, f.Y), core.PlaceBottom, core.AlignStart)
-	if !isWin32Window(a.mainPanel) || isPanelSizeModified(float32(f.Width), float32(f.Height)) {
-		a.mainPanel.SetFrame(core.WindowFrame{Width: f.Width, Height: f.Height, Move: false})
+	_ = win.ShowAt(panelAnchorBounds(f.X, f.Y), core.PlaceBottom, core.AlignStart)
+	if win != a.mainPanel || !isWin32Window(win) || isPanelSizeModified(float32(f.Width), float32(f.Height)) {
+		win.SetFrame(core.WindowFrame{Width: f.Width, Height: f.Height, Move: false})
 	}
 	a.panelFramedByApp = true
 	if afterShow != nil {
@@ -446,17 +519,23 @@ func computeBottomRightPanelFrame(display core.DisplayInfo, width, height core.P
 }
 
 func (a *App) showMainPanelAtBottomRight() {
-	if a.mainPanel == nil {
+	win := a.activeMainPanel()
+	if win == nil {
 		return
 	}
-	configureMainPanelWindow(a.mainPanel)
+	if win == a.mainPanel {
+		configureMainPanelWindow(win)
+	}
 	if a.focusRestorer != nil {
 		a.focusRestorer.Capture()
 	}
 	a.panelBlurHiddenAt = 0
 	showAtFrame := func(disp core.DisplayInfo) {
-		w := core.Points(a.panelWidth.GetUntracked())
-		h := core.Points(a.panelHeight.GetUntracked())
+		curWin := a.activeMainPanel()
+		if curWin == nil {
+			return
+		}
+		w, h := a.activePanelSize()
 		f := computeBottomRightPanelFrame(disp, w, h)
 		// Guard frame tracking so tray placement does not overwrite the user's
 		// remembered hotkey position.
@@ -468,27 +547,28 @@ func (a *App) showMainPanelAtBottomRight() {
 			}
 			a.panelTrayPos.setTo(f.X, f.Y)
 			a.panelAnchorPos.setTo(f.X, f.Y)
-			_ = a.mainPanel.ShowAt(panelAnchorBounds(f.X, f.Y), core.PlaceBottom, core.AlignStart)
-			if !isWin32Window(a.mainPanel) || isPanelSizeModified(float32(f.Width), float32(f.Height)) {
-				a.mainPanel.SetFrame(core.WindowFrame{Width: f.Width, Height: f.Height, Move: false})
+			_ = curWin.ShowAt(panelAnchorBounds(f.X, f.Y), core.PlaceBottom, core.AlignStart)
+			if curWin != a.mainPanel || !isWin32Window(curWin) || isPanelSizeModified(float32(f.Width), float32(f.Height)) {
+				curWin.SetFrame(core.WindowFrame{Width: f.Width, Height: f.Height, Move: false})
 			}
 		} else {
 			a.panelTrayPos.clear()
-			a.mainPanel.Show()
+			curWin.Show()
 		}
-		if !isWin32Window(a.mainPanel) {
-			a.mainPanel.Focus()
+		if curWin != a.mainPanel || !isWin32Window(curWin) {
+			curWin.Focus()
 		}
 		// No search-input focus on show: Space opens Preview Panel and
-		// FocusOnTyping gives the first typed key to search-input.
-		a.searchRef.Blur()
+		// FocusOnTyping gives the first typed key to the active search field.
+		a.blurSearchToPanel()
 	}
 	if a.root == nil {
 		showAtFrame(core.DisplayInfo{})
 		return
 	}
 	desktop.CursorPoint(a.root, func(pt core.Point, available bool) {
-		if a.mainPanel == nil || a.root == nil || a.root.Disposed() {
+		curWin := a.activeMainPanel()
+		if curWin == nil || a.root == nil || a.root.Disposed() {
 			return
 		}
 		var disp core.DisplayInfo
@@ -496,14 +576,20 @@ func (a *App) showMainPanelAtBottomRight() {
 			disp, _ = displayAtPoint(a.root, pt)
 		}
 		if disp.Frame.Size.Width <= 0 && disp.VisibleFrame.Size.Width <= 0 {
-			disp = activeDisplay(a.root, a.mainPanel.Frame())
+			disp = activeDisplay(a.root, curWin.Frame())
 		}
 		showAtFrame(disp)
 	})
 }
 
 func (a *App) showMainPanelWithFrame(afterShow func()) {
-	configureMainPanelWindow(a.mainPanel)
+	win := a.activeMainPanel()
+	if win == nil {
+		return
+	}
+	if win == a.mainPanel {
+		configureMainPanelWindow(win)
+	}
 	finish := func() {
 		if afterShow != nil {
 			afterShow()
@@ -514,6 +600,49 @@ func (a *App) showMainPanelWithFrame(afterShow func()) {
 	if a.panelCaretActive != nil {
 		a.panelCaretActive.Set(false)
 	}
+	wPt, hPt := a.activePanelSize()
+	if a.isMinimalMode() {
+		// Minimal Mode always uses the same upper-third center placement as
+		// Standard Mode's default frame, independent of Standard Mode's drag offset.
+		var disp core.DisplayInfo
+		if a.root != nil {
+			disp = activeDisplay(a.root, win.Frame())
+		}
+		f := computeDefaultPanelFrame(disp, wPt, hPt)
+		if f.Move {
+			_ = win.ShowAt(panelAnchorBounds(f.X, f.Y), core.PlaceBottom, core.AlignStart)
+			win.SetFrame(core.WindowFrame{Width: f.Width, Height: f.Height, Move: false})
+		} else {
+			win.Show()
+		}
+		finish()
+		if a.root != nil {
+			desktop.CursorPoint(a.root, func(pt core.Point, available bool) {
+				if !available || a.root == nil || a.root.Disposed() || !a.isMinimalMode() {
+					return
+				}
+				curWin := a.minimalPanel
+				if curWin == nil || !core.Untracked(a.root, curWin.Visible) {
+					return
+				}
+				cdisp, ok := displayAtPoint(a.root, pt)
+				if !ok {
+					return
+				}
+				next := computeDefaultPanelFrame(cdisp, wPt, hPt)
+				if !next.Move {
+					return
+				}
+				cur := curWin.Frame()
+				if !cur.Move || isPanelPosModified(float32(cur.X), float32(cur.Y), float32(next.X), float32(next.Y), true) {
+					_ = curWin.ShowAt(panelAnchorBounds(next.X, next.Y), core.PlaceBottom, core.AlignStart)
+					curWin.SetFrame(core.WindowFrame{Width: next.Width, Height: next.Height, Move: false})
+				}
+			})
+		}
+		return
+	}
+	w, h := float32(wPt), float32(hPt)
 	moved := a.panelMoved != nil && a.panelMoved.GetUntracked()
 	if moved && a.panelLastPos.set {
 		// Use ShowAt so NSGo keeps panelFramed=false and runs SetWindowPos on
@@ -522,13 +651,12 @@ func (a *App) showMainPanelWithFrame(afterShow func()) {
 		// (avoiding a 2px GetClientRect <-> outer-rect bounce on every Show).
 		a.beginPanelRestoreGuard()
 		x, y := a.panelLastPos.x, a.panelLastPos.y
-		w, h := a.panelWidth.GetUntracked(), a.panelHeight.GetUntracked()
 		a.panelAnchorPos.setTo(x, y)
-		_ = a.mainPanel.ShowAt(panelAnchorBounds(x, y), core.PlaceBottom, core.AlignStart)
-		if !isWin32Window(a.mainPanel) || isPanelSizeModified(w, h) {
-			a.mainPanel.SetFrame(core.WindowFrame{
-				Width:  core.Points(w),
-				Height: core.Points(h),
+		_ = win.ShowAt(panelAnchorBounds(x, y), core.PlaceBottom, core.AlignStart)
+		if win != a.mainPanel || !isWin32Window(win) || isPanelSizeModified(w, h) {
+			win.SetFrame(core.WindowFrame{
+				Width:  wPt,
+				Height: hPt,
 				Move:   false,
 			})
 		}
@@ -543,13 +671,12 @@ func (a *App) showMainPanelWithFrame(afterShow func()) {
 		if a.panelDefaultPos.set {
 			a.beginPanelRestoreGuard()
 			x, y := a.panelDefaultPos.x, a.panelDefaultPos.y
-			w, h := a.panelWidth.GetUntracked(), a.panelHeight.GetUntracked()
 			a.panelAnchorPos.setTo(x, y)
-			_ = a.mainPanel.ShowAt(panelAnchorBounds(x, y), core.PlaceBottom, core.AlignStart)
-			if !isWin32Window(a.mainPanel) || isPanelSizeModified(w, h) {
-				a.mainPanel.SetFrame(core.WindowFrame{
-					Width:  core.Points(w),
-					Height: core.Points(h),
+			_ = win.ShowAt(panelAnchorBounds(x, y), core.PlaceBottom, core.AlignStart)
+			if win != a.mainPanel || !isWin32Window(win) || isPanelSizeModified(w, h) {
+				win.SetFrame(core.WindowFrame{
+					Width:  wPt,
+					Height: hPt,
 					Move:   false,
 				})
 			}
@@ -559,23 +686,27 @@ func (a *App) showMainPanelWithFrame(afterShow func()) {
 		}
 		if a.root != nil {
 			showDefault := func(disp core.DisplayInfo) {
-				w := core.Points(a.panelWidth.GetUntracked())
-				h := core.Points(a.panelHeight.GetUntracked())
-				next := computeDefaultPanelFrame(disp, w, h)
+				curWin := a.activeMainPanel()
+				if curWin == nil {
+					return
+				}
+				cw, ch := a.activePanelSize()
+				next := computeDefaultPanelFrame(disp, cw, ch)
 				if next.Move {
 					a.beginPanelRestoreGuard()
 					a.panelDefaultPos.setTo(next.X, next.Y)
 					a.panelAnchorPos.setTo(next.X, next.Y)
-					_ = a.mainPanel.ShowAt(panelAnchorBounds(next.X, next.Y), core.PlaceBottom, core.AlignStart)
-					a.mainPanel.SetFrame(core.WindowFrame{Width: next.Width, Height: next.Height, Move: false})
+					_ = curWin.ShowAt(panelAnchorBounds(next.X, next.Y), core.PlaceBottom, core.AlignStart)
+					curWin.SetFrame(core.WindowFrame{Width: next.Width, Height: next.Height, Move: false})
 					a.panelFramedByApp = true
 				} else {
-					a.mainPanel.Show()
+					curWin.Show()
 				}
 				finish()
 			}
 			desktop.CursorPoint(a.root, func(pt core.Point, available bool) {
-				if a.mainPanel == nil || a.root == nil || a.root.Disposed() {
+				curWin := a.activeMainPanel()
+				if curWin == nil || a.root == nil || a.root.Disposed() {
 					return
 				}
 				var disp core.DisplayInfo
@@ -583,23 +714,24 @@ func (a *App) showMainPanelWithFrame(afterShow func()) {
 					disp, _ = displayAtPoint(a.root, pt)
 				}
 				if disp.Frame.Size.Width <= 0 && disp.VisibleFrame.Size.Width <= 0 {
-					disp = activeDisplay(a.root, a.mainPanel.Frame())
+					disp = activeDisplay(a.root, curWin.Frame())
 				}
 				showDefault(disp)
 			})
 			return
 		}
 	}
-	a.mainPanel.Show()
+	win.Show()
 	finish()
 	if !a.panelFramedByApp || a.root == nil {
 		return
 	}
 	desktop.CursorPoint(a.root, func(pt core.Point, available bool) {
-		if !available || a.mainPanel == nil || a.root == nil || a.root.Disposed() {
+		curWin := a.activeMainPanel()
+		if !available || curWin == nil || a.root == nil || a.root.Disposed() {
 			return
 		}
-		if !core.Untracked(a.root, a.mainPanel.Visible) {
+		if !core.Untracked(a.root, curWin.Visible) {
 			return
 		}
 		if a.panelMoved != nil && a.panelMoved.GetUntracked() {
@@ -609,19 +741,19 @@ func (a *App) showMainPanelWithFrame(afterShow func()) {
 		if !ok {
 			return
 		}
-		w := core.Points(a.panelWidth.GetUntracked())
-		h := core.Points(a.panelHeight.GetUntracked())
-		next := computeDefaultPanelFrame(disp, w, h)
+		cw, ch := a.activePanelSize()
+		next := computeDefaultPanelFrame(disp, cw, ch)
 		if !next.Move {
 			return
 		}
-		cur := a.mainPanel.Frame()
-		if !cur.Move || isPanelPosModified(float32(cur.X), float32(cur.Y), float32(next.X), float32(next.Y), true) || isPanelSizeModified(float32(cur.Width), float32(cur.Height)) {
+		cur := curWin.Frame()
+		sizeMod := curWin == a.mainPanel && isPanelSizeModified(float32(cur.Width), float32(cur.Height))
+		if !cur.Move || isPanelPosModified(float32(cur.X), float32(cur.Y), float32(next.X), float32(next.Y), true) || sizeMod {
 			a.beginPanelRestoreGuard()
 			a.panelDefaultPos.setTo(next.X, next.Y)
 			a.panelAnchorPos.setTo(next.X, next.Y)
-			_ = a.mainPanel.ShowAt(panelAnchorBounds(next.X, next.Y), core.PlaceBottom, core.AlignStart)
-			a.mainPanel.SetFrame(core.WindowFrame{Width: next.Width, Height: next.Height, Move: false})
+			_ = curWin.ShowAt(panelAnchorBounds(next.X, next.Y), core.PlaceBottom, core.AlignStart)
+			curWin.SetFrame(core.WindowFrame{Width: next.Width, Height: next.Height, Move: false})
 		}
 	})
 }

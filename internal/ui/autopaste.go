@@ -34,7 +34,7 @@ func (a *App) scheduleFocusCapture(cx *core.Scope) {
 		if a.alwaysOnTop == nil || !a.alwaysOnTop.GetUntracked() {
 			return
 		}
-		if a.mainPanel == nil || !core.Untracked(cx, a.mainPanel.Visible) {
+		if !a.anyMainPanelVisible() {
 			return
 		}
 		if a.focusRestorer != nil {
@@ -89,10 +89,12 @@ func (a *App) keepFocusOnApplyEnabled() bool {
 func (a *App) beginApplyingKeepFocus() uint64 {
 	a.applyPasteSeq++
 	a.applyingPaste = true
-	// Synchronously lift Main Panel above ordinary windows before Restore()
+	// Synchronously lift the active panel above ordinary windows before Restore()
 	// activates the target app, so an unpinned panel never briefly vanishes
 	// behind the target window during the paste handoff.
-	raiseMainPanelTopmost(a.mainPanel)
+	if win := a.activeMainPanel(); win != nil {
+		raiseMainPanelTopmost(win)
+	}
 	if a.applyingKeepFocus != nil {
 		a.applyingKeepFocus.Set(true)
 	}
@@ -266,26 +268,31 @@ func (a *App) scheduleApplyPaste(pasteSeq uint64, keepVisible, keepFocus bool) {
 							if !a.keepFocusOnApplyEnabled() {
 								return
 							}
-							if a.mainPanel == nil || !core.Untracked(root, a.mainPanel.Visible) {
+							win := a.activeMainPanel()
+							if win == nil || !core.Untracked(root, win.Visible) {
 								return
 							}
 							if a.settings != nil && a.settings.window != nil && !a.settings.window.Closed() {
 								return
 							}
-							if !focusMainPanelInPlace(a.mainPanel) {
-								a.mainPanel.Focus()
+							if win == a.mainPanel {
+								if !focusMainPanelInPlace(win) {
+									win.Focus()
+								} else {
+									root.AfterFunc(0, func() {
+										if a.mainPanel == nil || a.root == nil || a.root.Disposed() {
+											return
+										}
+										if core.Untracked(root, a.mainPanel.Visible) {
+											refreshMainPanelBackdrop(a.mainPanel)
+										}
+									})
+								}
 							} else {
-								root.AfterFunc(0, func() {
-									if a.mainPanel == nil || a.root == nil || a.root.Disposed() {
-										return
-									}
-									if core.Untracked(root, a.mainPanel.Visible) {
-										refreshMainPanelBackdrop(a.mainPanel)
-									}
-								})
+								win.Focus()
 							}
 							if a.query != nil && a.query.GetUntracked() == "" {
-								a.searchRef.Blur()
+								a.blurSearchToPanel()
 							}
 						})
 					} else {

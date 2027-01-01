@@ -24,7 +24,7 @@ Single-context lightweight DIP (see `docs/adr/0001-lightweight-dip-architecture.
 - `cmd/gopaste/main.go`: sole composition root.
 - Outer packages (`storage/bbolt`, `storage/memory`, `sync/github`, `platform`, `ui`) must not import each other (except `ui` → `locales`). Declare compile-time `var _ clip.<Port> = ...` checks beside each adapter.
 - Editing UI layout, styling, or tokens? Follow `DESIGN.md` and `internal/ui/tokens.go`.
-- Modifying NSGo window placement, drag, scrollbars, selection, or drag-out? Read `docs/agents/nsgo-gotchas.md`.
+- Modifying NSGo window placement, drag, scrollbars, selection, drag-out, transparent panels, menus, or wheel? Read `docs/agents/nsgo-gotchas.md`.
 - Regression/layout/state tests → `nsgotest` (`task test`). Live visual inspection or MCP debugging → `task dev-automation` + `go tool nsgo mcp ./cmd/gopaste`, registering custom tools/resources in `internal/ui/automation.go` (outside `internal/domain/clip`).
 
 ### Releases

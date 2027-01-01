@@ -40,6 +40,14 @@ _Avoid_: Quick Look 窗口、详情页、预览弹窗
 通过全局快捷键或系统托盘图标唤出、用于浏览、搜索与复用 **Clip History** 的主悬浮面板。
 _Avoid_: 主窗口、剪贴板弹窗、主浮窗
 
+**Standard Mode**:
+**Main Panel** 的默认双栏展示形态，同时呈现 **Clip History** 列表、筛选与搜索栏、底栏及右侧详情区。
+_Avoid_: 常规模式、完整模式、双栏模式、默认面板
+
+**Minimal Mode**:
+**Main Panel** 的极简悬浮展示形态，隐藏多余界面元素与右侧详情区、仅聚焦 **Clip** 列表，搜索框仅在键入时浮现，并保留 **Preview Panel** 预览能力。
+_Avoid_: 精简模式、紧凑模式、迷你模式、极简面板
+
 **Reserved Shortcut**:
 由操作系统占用、无法通过常规全局快捷键注册接口占用的快捷键组合（如 Windows 的 `Win+V`）；GoPaste 可在用户显式开启后接管它来呼出 **Main Panel**。
 _Avoid_: 系统快捷键、冲突快捷键、WinV 快捷键

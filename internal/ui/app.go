@@ -164,6 +164,10 @@ type App struct {
 	query                    *core.Signal[string]
 	composing                *core.Signal[bool]
 	searchFocused            *core.Signal[bool]
+	minimalMode              *core.Signal[bool]
+	minimalSearchFocused     *core.Signal[bool]
+	minimalMenuOpen          *core.Signal[bool]
+	minimalCtxClipID         *core.Signal[string]
 	kind                     *core.Signal[clip.Kind]
 	selectedID               *core.Signal[string]
 	sidebarOpen              *core.Signal[bool]
@@ -178,29 +182,35 @@ type App struct {
 	accessibilityDenied      *core.Signal[bool]
 	notificationPerm         *core.Signal[core.NotificationPermission]
 
-	searchRef         core.Ref
-	clipListScrollRef core.Ref
-	clipListRef       core.Ref
-	kindTabRefs       map[clip.Kind]*core.Ref
-	applyingPaste     bool
-	applyPasteSeq     uint64
-	panelWidth        *core.Signal[float32]
-	panelHeight       *core.Signal[float32]
-	panelMoved        *core.Signal[bool]
-	panelDefaultPos   optionalPoint
-	panelLastPos      optionalPoint
-	panelAnchorPos    optionalPoint
-	panelTrayPos      optionalPoint
-	panelCaretPos     optionalPoint
-	panelCaretActive  *core.Signal[bool]
-	panelFrameFn      func(*core.Scope) core.WindowFrame
-	panelFramedByApp  bool
-	panelRestoring    bool
-	stopPanelRestore  func() bool
-	stopFocusCapture  func() bool
-	panelBlurHiddenAt int64
+	searchRef                 core.Ref
+	minimalSearchRef          core.Ref
+	minimalListScrollRef      core.Ref
+	minimalListRef            core.Ref
+	clipListScrollRef         core.Ref
+	clipListRef               core.Ref
+	kindTabRefs               map[clip.Kind]*core.Ref
+	applyingPaste             bool
+	applyPasteSeq             uint64
+	panelWidth                *core.Signal[float32]
+	panelHeight               *core.Signal[float32]
+	panelMoved                *core.Signal[bool]
+	panelDefaultPos           optionalPoint
+	panelLastPos              optionalPoint
+	panelAnchorPos            optionalPoint
+	panelTrayPos              optionalPoint
+	panelCaretPos             optionalPoint
+	panelCaretActive          *core.Signal[bool]
+	panelFrameFn              func(*core.Scope) core.WindowFrame
+	panelFramedByApp          bool
+	panelRestoring            bool
+	stopPanelRestore          func() bool
+	stopFocusCapture          func() bool
+	minimalProgrammaticScroll bool
+	stopMinimalScrollGuard    func() bool
+	panelBlurHiddenAt         int64
 
 	mainPanel    *desktop.Window
+	minimalPanel *desktop.Window
 	previewPanel *desktop.Window
 	tray         *desktop.Tray
 	hotKey       *desktop.HotKey
@@ -225,6 +235,10 @@ func (a *App) Mount(cx *core.Scope) {
 	a.query = core.NewSignal(cx, "")
 	a.composing = core.NewSignal(cx, false)
 	a.searchFocused = core.NewSignal(cx, false)
+	a.minimalMode = core.NewSignal(cx, false)
+	a.minimalSearchFocused = core.NewSignal(cx, false)
+	a.minimalMenuOpen = core.NewSignal(cx, false)
+	a.minimalCtxClipID = core.NewSignal(cx, "")
 	a.kind = core.NewSignal[clip.Kind](cx, "")
 	a.selectedID = core.NewSignal(cx, "")
 	a.sidebarOpen = core.NewSignal(cx, true)
@@ -257,6 +271,7 @@ func (a *App) Mount(cx *core.Scope) {
 		a.incognitoSvc = nil
 	})
 	prefs, settingsFound := a.loadInitialSettings(cx)
+	a.minimalMode.Set(prefs.MinimalMode)
 	initW, initH := float32(DefaultMainPanelWidth), float32(DefaultMainPanelHeight)
 	a.initPanelSize(cx, initW, initH)
 	a.initSettingsWithPrefs(cx, prefs, settingsFound)
@@ -278,6 +293,9 @@ func (a *App) Mount(cx *core.Scope) {
 	// the saved position via ShowAt instead.
 	a.mainPanel = desktop.OpenPanel(cx, panelOpts, a.mainPanelView)
 	configureMainPanelWindow(a.mainPanel)
+	if prefs.MinimalMode {
+		a.ensureMinimalPanel()
+	}
 
 	a.previewPanel = desktop.OpenWindow(cx, desktop.WindowOptions{
 		Title:    locales.PreviewTitle(cx),
@@ -319,11 +337,107 @@ func (a *App) Mount(cx *core.Scope) {
 	a.registerAutomationTools(cx)
 }
 
-func (a *App) toggleMainPanel() {
-	if a.mainPanel == nil {
+func (a *App) isMinimalMode() bool {
+	return a != nil && a.minimalMode != nil && a.minimalMode.GetUntracked()
+}
+
+func (a *App) ensureMinimalPanel() *desktop.Window {
+	if a == nil || a.root == nil {
+		return nil
+	}
+	if a.minimalPanel != nil && !a.minimalPanel.Closed() {
+		return a.minimalPanel
+	}
+	a.minimalPanel = desktop.OpenPanel(a.root, desktop.PanelOptions{
+		Width:       core.Points(MinimalPanelWindowWidth),
+		Height:      core.Points(MinimalPanelWindowHeight),
+		Transparent: true,
+		Floating:    true,
+		HideOnBlur:  false,
+		Key:         "gopaste-minimal",
+	}, a.minimalPanelView)
+	return a.minimalPanel
+}
+
+func (a *App) activeMainPanel() *desktop.Window {
+	if a.isMinimalMode() {
+		if win := a.ensureMinimalPanel(); win != nil {
+			return win
+		}
+	}
+	return a.mainPanel
+}
+
+func (a *App) activeSearchRef() *core.Ref {
+	if a.isMinimalMode() {
+		return &a.minimalSearchRef
+	}
+	return &a.searchRef
+}
+
+func (a *App) anyMainPanelVisible() bool {
+	if a.root == nil {
+		return false
+	}
+	if a.mainPanel != nil && core.Untracked(a.root, a.mainPanel.Visible) {
+		return true
+	}
+	if a.minimalPanel != nil && core.Untracked(a.root, a.minimalPanel.Visible) {
+		return true
+	}
+	return false
+}
+
+func (a *App) setMinimalMode(on bool) {
+	if a == nil || a.settings == nil || a.minimalMode == nil {
 		return
 	}
-	if a.mainPanel.Visible() {
+	st := a.settings
+	cur := st.prefs.GetUntracked()
+	if cur.MinimalMode == on && a.minimalMode.GetUntracked() == on {
+		return
+	}
+	prevWin := a.activeMainPanel()
+	wasVisible := prevWin != nil && a.root != nil && core.Untracked(a.root, prevWin.Visible)
+
+	cur.MinimalMode = on
+	if err := a.persistSettings(cur); err != nil {
+		st.retError.Set(err.Error())
+		return
+	}
+
+	a.menuOpen.Set(false)
+	a.minimalMenuOpen.Set(false)
+	a.clearConfirmOpen.Set(false)
+	a.closePreviewPanelNoFocus()
+	st.prefs.Set(cur)
+	a.minimalMode.Set(on)
+	if on {
+		a.ensureMinimalPanel()
+	}
+	if wasVisible {
+		if prevWin != nil {
+			prevWin.Hide()
+		}
+		a.showMainPanelWithFrame(func() {
+			nextWin := a.activeMainPanel()
+			if nextWin == nil {
+				return
+			}
+			if nextWin != a.mainPanel || !isWin32Window(nextWin) {
+				nextWin.Focus()
+			}
+			a.blurSearchToPanel()
+		})
+	}
+}
+
+func (a *App) toggleMainPanel() {
+	win := a.activeMainPanel()
+	if win == nil {
+		return
+	}
+	if win.Visible() {
 		a.hidePanels()
 		return
 	}
@@ -331,10 +445,11 @@ func (a *App) toggleMainPanel() {
 }
 
 func (a *App) toggleMainPanelFromTray() {
-	if a.mainPanel == nil {
+	win := a.activeMainPanel()
+	if win == nil {
 		return
 	}
-	if a.mainPanel.Visible() {
+	if win.Visible() {
 		a.panelBlurHiddenAt = 0
 		a.hidePanels()
 		return
@@ -365,26 +480,28 @@ func (a *App) queryCursorPoint(cx *core.Scope, done func(core.Point, bool)) {
 }
 
 func (a *App) showMainPanel() {
-	if a.mainPanel == nil {
+	win := a.activeMainPanel()
+	if win == nil {
 		return
 	}
 	if a.focusRestorer != nil {
 		a.focusRestorer.Capture()
 	}
 	afterShow := func() {
-		if a.mainPanel == nil {
+		curWin := a.activeMainPanel()
+		if curWin == nil {
 			return
 		}
 		// On Windows, NSGo's WindowShow already calls orderFront() /
 		// SetForegroundWindow; a redundant Focus() triggers a second
 		// placePanel() pass (2px GetClientRect shrink + visible jitter).
-		if !isWin32Window(a.mainPanel) {
-			a.mainPanel.Focus()
+		if curWin != a.mainPanel || !isWin32Window(curWin) {
+			curWin.Focus()
 		}
 		// Leave no control focused so Space opens Preview Panel and the first
-		// typed key can be handed to search-input by FocusOnTyping before the
-		// input method sees it (Chinese IME composes from the first key).
-		a.searchRef.Blur()
+		// typed key can be handed to the active search input by FocusOnTyping
+		// before the input method sees it (Chinese IME composes from the first key).
+		a.blurSearchToPanel()
 	}
 	if a.showAtCaretEnabled() {
 		if a.caretLocator != nil {
@@ -395,7 +512,7 @@ func (a *App) showMainPanel() {
 		}
 		if a.root != nil {
 			a.queryCursorPoint(a.root, func(pt core.Point, available bool) {
-				if a.mainPanel == nil || a.root == nil || a.root.Disposed() {
+				if a.activeMainPanel() == nil || a.root == nil || a.root.Disposed() {
 					return
 				}
 				if available {
@@ -421,9 +538,18 @@ func (a *App) hidePanels() {
 	a.closePreviewPanelNoFocus()
 	a.composing.Set(false)
 	a.menuOpen.Set(false)
+	if a.minimalMenuOpen != nil {
+		a.minimalMenuOpen.Set(false)
+	}
+	if a.minimalCtxClipID != nil {
+		a.minimalCtxClipID.Set("")
+	}
 	a.clearConfirmOpen.Set(false)
 	if a.mainPanel != nil {
 		a.mainPanel.Hide()
+	}
+	if a.minimalPanel != nil {
+		a.minimalPanel.Hide()
 	}
 }
 
@@ -433,9 +559,11 @@ func (a *App) toggleAlwaysOnTop() {
 
 func (a *App) trayMenu(cx *core.Scope) []desktop.MenuItem {
 	inc := a.incognito != nil && a.incognito.Get()
+	minOn := a.minimalMode != nil && a.minimalMode.Get()
 	return []desktop.MenuItem{
 		{Label: locales.MenuShow(cx), OnSelect: a.toggleMainPanel},
 		{Label: locales.MenuAlwaysOnTop(cx), Checkable: true, Checked: a.alwaysOnTop.Get(), OnSelect: a.toggleAlwaysOnTop},
+		{Label: locales.MenuMinimalMode(cx), Checkable: true, Checked: minOn, OnSelect: func() { a.setMinimalMode(!a.isMinimalMode()) }},
 		{Label: locales.MenuSync(cx), Disabled: inc, OnSelect: a.SyncNow},
 		{Label: locales.MenuSettings(cx), OnSelect: a.OpenSettings},
 		{Separator: true},
@@ -444,11 +572,11 @@ func (a *App) trayMenu(cx *core.Scope) []desktop.MenuItem {
 }
 
 func (a *App) isOverlayOpen() bool {
-	return a.clearConfirmOpen.Get() || a.incognitoExitConfirmOpen.Get() || a.menuOpen.Get()
+	return a.clearConfirmOpen.Get() || a.incognitoExitConfirmOpen.Get() || a.menuOpen.Get() || (a.minimalMenuOpen != nil && a.minimalMenuOpen.Get())
 }
 
 func (a *App) isOverlayOpenUntracked() bool {
-	return a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked()
+	return a.clearConfirmOpen.GetUntracked() || a.incognitoExitConfirmOpen.GetUntracked() || a.menuOpen.GetUntracked() || (a.minimalMenuOpen != nil && a.minimalMenuOpen.GetUntracked())
 }
 
 func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
@@ -466,7 +594,7 @@ func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 		if a.isOverlayOpen() {
 			return
 		}
-		if a.searchFocused.Get() && (a.query.Get() != "" || a.composing.Get()) {
+		if (a.searchFocused.Get() || (a.minimalSearchFocused != nil && a.minimalSearchFocused.Get())) && (a.query.Get() != "" || a.composing.Get()) {
 			return
 		}
 		cx.OnKeyWith("left", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
@@ -492,7 +620,7 @@ func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 			a.query.Set(q[:len(q)-size])
 			a.refresh(false)
 		}
-		a.searchRef.Focus()
+		a.activeSearchRef().Focus()
 	})
 	cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
 		if a.isOverlayOpenUntracked() {
@@ -519,6 +647,10 @@ func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 			a.menuOpen.Set(false)
 			return
 		}
+		if a.minimalMenuOpen != nil && a.minimalMenuOpen.GetUntracked() {
+			a.minimalMenuOpen.Set(false)
+			return
+		}
 		if a.previewOpen.GetUntracked() {
 			a.closePreviewPanel()
 			return
@@ -526,7 +658,12 @@ func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 		if a.query.GetUntracked() != "" {
 			a.query.Set("")
 			a.refresh(false)
-			a.searchRef.Focus()
+			if a.isMinimalMode() {
+				a.minimalSearchFocused.Set(false)
+				a.minimalSearchRef.Blur()
+			} else {
+				a.searchRef.Focus()
+			}
 			return
 		}
 		a.hidePanels()
@@ -545,10 +682,10 @@ func (a *App) registerMainPanelShortcuts(cx *core.Scope) {
 	})
 }
 
-func (a *App) mainPanelView(cx *core.Scope) core.Node {
-	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto, System: ui.SystemAuto})
-	base.SetScrollbarTheme(cx, ui.ScrollbarTheme(cx))
-
+// bindMainPanelLifecycle installs the floating window-level effect,
+// alwaysOnTop foreground-window tracking, edge-guarded blur-hide, and OCR
+// expanded-state reset shared by Standard Mode and Minimal Mode panels.
+func (a *App) bindMainPanelLifecycle(cx *core.Scope, win func() *desktop.Window) {
 	cx.Effect(func() {
 		if cx.Env().OS() == core.OSMacOS || a.alwaysOnTop.Get() || a.applyingKeepFocus.Get() {
 			desktop.SetWindowLevel(cx, desktop.WindowLevelFloating)
@@ -569,7 +706,8 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 		if a.focusRestorer == nil || !a.alwaysOnTop.Get() {
 			return
 		}
-		if a.mainPanel == nil || !a.mainPanel.Visible() {
+		w := win()
+		if w == nil || !w.Visible() {
 			return
 		}
 		if ft, ok := a.focusRestorer.(clip.FocusTracker); ok {
@@ -590,7 +728,8 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 			if a.alwaysOnTop == nil || !a.alwaysOnTop.GetUntracked() {
 				return
 			}
-			if a.mainPanel == nil || !core.Untracked(cx, a.mainPanel.Visible) {
+			curWin := win()
+			if curWin == nil || !core.Untracked(cx, curWin.Visible) {
 				return
 			}
 			if a.focusRestorer != nil {
@@ -619,28 +758,40 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 			a.refreshAccessibilityPermission(cx)
 			return
 		}
-		if !wasActive {
+		if !wasActive || a.applyingPaste {
 			return
 		}
-		if a.applyingPaste {
-			return
-		}
-		mainVis := a.mainPanel != nil && core.Untracked(cx, a.mainPanel.Visible)
+		w := win()
+		vis := w != nil && core.Untracked(cx, w.Visible)
 		if a.alwaysOnTop.GetUntracked() {
-			if mainVis {
+			if vis {
 				a.scheduleFocusCapture(cx)
 			}
 			return
 		}
-		if !a.menuOpen.GetUntracked() {
+		if !a.isOverlayOpenUntracked() {
 			prevVis := a.previewPanel != nil && core.Untracked(cx, a.previewPanel.Visible)
-			if mainVis || prevVis {
+			if vis || prevVis {
 				a.panelBlurHiddenAt = cx.WallTime().UnixMilli()
 				a.hidePanels()
 			}
 		}
 	})
+	prevSelectedID := a.selectedID.GetUntracked()
+	cx.Effect(func() {
+		curID := a.selectedID.Get()
+		if curID != prevSelectedID {
+			prevSelectedID = curID
+			a.ocr.resetExpanded()
+		}
+	})
+}
 
+func (a *App) mainPanelView(cx *core.Scope) core.Node {
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto, System: ui.SystemAuto})
+	base.SetScrollbarTheme(cx, ui.ScrollbarTheme(cx))
+
+	a.bindMainPanelLifecycle(cx, func() *desktop.Window { return a.mainPanel })
 	a.trackPanelFrameEffect(cx)
 
 	wasVisible := false
@@ -651,15 +802,6 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 			a.searchRef.Blur()
 		}
 		wasVisible = vis
-	})
-
-	prevSelectedID := a.selectedID.GetUntracked()
-	cx.Effect(func() {
-		curID := a.selectedID.Get()
-		if curID != prevSelectedID {
-			prevSelectedID = curID
-			a.ocr.resetExpanded()
-		}
 	})
 
 	a.registerMainPanelShortcuts(cx)
@@ -771,6 +913,12 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 															},
 															Icon:     lucide.Ghost,
 															OnSelect: a.toggleIncognito,
+														},
+														ui.MenuItem{
+															TestID:   "menu-minimal-mode",
+															TextFunc: func() string { return locales.MenuMinimalMode(cx) },
+															Icon:     lucide.Minimize2,
+															OnSelect: func() { a.setMinimalMode(true) },
 														},
 														ui.MenuSeparator{},
 														ui.MenuItem{

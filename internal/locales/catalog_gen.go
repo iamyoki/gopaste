@@ -115,6 +115,8 @@ const (
 	textTrayTooltip
 	textMenuShow
 	textMenuAlwaysOnTop
+	textMenuMinimalMode
+	textMenuStandardMode
 	textMenuClear
 	textMenuClearShort
 	textMenuSync
@@ -189,6 +191,8 @@ const (
 	textSettingsShowAtCaretLabel
 	textSettingsShowAtCaretDetail
 	textSettingsShowAtCaretDetailMacOS
+	textSettingsMinimalModeLabel
+	textSettingsMinimalModeDetail
 	textSettingsWinVLabel
 	textSettingsWinVDetail
 	textSettingsWinVTaken
@@ -332,6 +336,8 @@ var keyOfText = [numTexts]string{
 	"trayTooltip",
 	"menuShow",
 	"menuAlwaysOnTop",
+	"menuMinimalMode",
+	"menuStandardMode",
 	"menuClear",
 	"menuClearShort",
 	"menuSync",
@@ -406,6 +412,8 @@ var keyOfText = [numTexts]string{
 	"settingsShowAtCaretLabel",
 	"settingsShowAtCaretDetail",
 	"settingsShowAtCaretDetailMacOS",
+	"settingsMinimalModeLabel",
+	"settingsMinimalModeDetail",
 	"settingsWinVLabel",
 	"settingsWinVDetail",
 	"settingsWinVTaken",
@@ -547,6 +555,8 @@ GoPaste
 GoPaste Clipboard
 Show GoPaste
 Always on top
+Minimal Mode
+Switch to Standard Mode
 Clear Unpinned
 Clear
 Sync
@@ -621,6 +631,8 @@ Keeps the panel open and refocused after applying for consecutive pastes
 Show near text cursor
 Places the panel near the active text cursor on shortcut; falls back to the mouse pointer
 Places the panel near the active text cursor on shortcut (requires Accessibility); falls back to the mouse pointer
+Minimal Mode
+Shows a compact frameless dial list without the detail pane; Space still opens Preview
 Take over Win+V
 Replaces clipboard history; elevated apps stay with Windows
 Couldn't take over Win+V. Keeping previous shortcut.
@@ -762,6 +774,8 @@ GoPaste
 GoPaste 剪贴板
 打开 GoPaste
 置于顶层
+极简模式
+切换为标准模式
 清空未置顶
 清空
 同步
@@ -836,6 +850,8 @@ OCR Text
 显示时跟随输入光标
 快捷键显示面板时定位在输入光标附近，无法定位时跟随鼠标位置
 快捷键显示面板时定位在输入光标附近（需辅助功能权限），无法定位时跟随鼠标位置
+极简模式
+仅展示无框悬浮拨号盘列表，隐藏右侧详情区，保留空格预览
 接管 Win+V
 替代系统剪贴板历史，管理员窗口仍由系统响应
 无法接管 Win+V，已保留原快捷键。
@@ -1187,6 +1203,20 @@ func MenuAlwaysOnTop(cx *core.Scope) string { return textFor(cx, textMenuAlwaysO
 
 // MenuAlwaysOnTop is the package's MenuAlwaysOnTop in the language of msgs.
 func (msgs Messages) MenuAlwaysOnTop() string { return msgs.text(textMenuAlwaysOnTop) }
+
+// MenuMinimalMode says "Minimal Mode"
+// in the language the app shows under cx.
+func MenuMinimalMode(cx *core.Scope) string { return textFor(cx, textMenuMinimalMode) }
+
+// MenuMinimalMode is the package's MenuMinimalMode in the language of msgs.
+func (msgs Messages) MenuMinimalMode() string { return msgs.text(textMenuMinimalMode) }
+
+// MenuStandardMode says "Switch to Standard Mode"
+// in the language the app shows under cx.
+func MenuStandardMode(cx *core.Scope) string { return textFor(cx, textMenuStandardMode) }
+
+// MenuStandardMode is the package's MenuStandardMode in the language of msgs.
+func (msgs Messages) MenuStandardMode() string { return msgs.text(textMenuStandardMode) }
 
 // MenuClear says "Clear Unpinned"
 // in the language the app shows under cx.
@@ -1981,6 +2011,28 @@ func SettingsShowAtCaretDetailMacOS(cx *core.Scope) string {
 // SettingsShowAtCaretDetailMacOS is the package's SettingsShowAtCaretDetailMacOS in the language of msgs.
 func (msgs Messages) SettingsShowAtCaretDetailMacOS() string {
 	return msgs.text(textSettingsShowAtCaretDetailMacOS)
+}
+
+// SettingsMinimalModeLabel says "Minimal Mode"
+// in the language the app shows under cx.
+func SettingsMinimalModeLabel(cx *core.Scope) string {
+	return textFor(cx, textSettingsMinimalModeLabel)
+}
+
+// SettingsMinimalModeLabel is the package's SettingsMinimalModeLabel in the language of msgs.
+func (msgs Messages) SettingsMinimalModeLabel() string {
+	return msgs.text(textSettingsMinimalModeLabel)
+}
+
+// SettingsMinimalModeDetail says "Shows a compact frameless dial list without the detail pane; Space still opens Preview"
+// in the language the app shows under cx.
+func SettingsMinimalModeDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsMinimalModeDetail)
+}
+
+// SettingsMinimalModeDetail is the package's SettingsMinimalModeDetail in the language of msgs.
+func (msgs Messages) SettingsMinimalModeDetail() string {
+	return msgs.text(textSettingsMinimalModeDetail)
 }
 
 // SettingsWinVLabel says "Take over Win+V"

@@ -161,6 +161,7 @@ func TestTightCaretAndCharRectGuards(t *testing.T) {
 			{"block cursor", clip.CaretRect{X: 150, Y: 208, Width: 12, Height: 20}, true},
 			{"full wide input box rejected", clip.CaretRect{X: 100, Y: 200, Width: 800, Height: 36}, false},
 			{"multi-char wide rect rejected", clip.CaretRect{X: 100, Y: 208, Width: 120, Height: 20}, false},
+			{"tall pane rect rejected", clip.CaretRect{X: 100, Y: 200, Width: 10, Height: 600}, false},
 			{"75% of narrow wide element rejected", clip.CaretRect{X: 100, Y: 200, Width: 75, Height: 60}, false},
 		}
 		narrowElem := clip.CaretRect{X: 100, Y: 200, Width: 100, Height: 60}
@@ -210,11 +211,30 @@ func TestTightCaretAndCharRectGuards(t *testing.T) {
 	})
 }
 
+func TestCaretControlTypeGuards(t *testing.T) {
+	for _, ct := range []int32{uiaEditControlTypeID, uiaComboBoxControlTypeID, uiaDocumentControlTypeID, uiaCustomControlTypeID} {
+		if !isEditableCaretControlType(ct) {
+			t.Fatalf("expected controlType %d editable", ct)
+		}
+	}
+	for _, ct := range []int32{50032 /*Window*/, 50033 /*Pane*/, 50020 /*Text*/, 50000 /*Button*/} {
+		if isEditableCaretControlType(ct) {
+			t.Fatalf("expected controlType %d rejected", ct)
+		}
+	}
+	if !allowEmptyBoxCaretFallback(uiaEditControlTypeID) || !allowEmptyBoxCaretFallback(uiaComboBoxControlTypeID) {
+		t.Fatal("expected Edit and ComboBox to allow empty-box fallback")
+	}
+	if allowEmptyBoxCaretFallback(uiaDocumentControlTypeID) || allowEmptyBoxCaretFallback(uiaCustomControlTypeID) {
+		t.Fatal("expected Document and Custom NOT to collapse empty outer bounds")
+	}
+}
+
 func TestResolveDegenerateCaretRect(t *testing.T) {
 	elemBox := clip.CaretRect{X: 100, Y: 200, Width: 800, Height: 36}
 
 	t.Run("direct tight caret returns zero-width rect", func(t *testing.T) {
-		got, ok := resolveDegenerateCaretRect(elemBox, true, degenerateCaretProbes{
+		got, ok := resolveDegenerateCaretRect(elemBox, true, true, degenerateCaretProbes{
 			directRect: func() (clip.CaretRect, bool) {
 				return clip.CaretRect{X: 240, Y: 208, Width: 2, Height: 20}, true
 			},
@@ -229,7 +249,7 @@ func TestResolveDegenerateCaretRect(t *testing.T) {
 	})
 
 	t.Run("wide direct rect falls back to previous char right edge", func(t *testing.T) {
-		got, ok := resolveDegenerateCaretRect(elemBox, true, degenerateCaretProbes{
+		got, ok := resolveDegenerateCaretRect(elemBox, true, true, degenerateCaretProbes{
 			directRect: func() (clip.CaretRect, bool) {
 				return elemBox, true
 			},
@@ -243,7 +263,7 @@ func TestResolveDegenerateCaretRect(t *testing.T) {
 	})
 
 	t.Run("start of non-empty text falls back to next char left edge", func(t *testing.T) {
-		got, ok := resolveDegenerateCaretRect(elemBox, true, degenerateCaretProbes{
+		got, ok := resolveDegenerateCaretRect(elemBox, true, true, degenerateCaretProbes{
 			directRect: func() (clip.CaretRect, bool) {
 				return clip.CaretRect{}, false
 			},
@@ -261,7 +281,7 @@ func TestResolveDegenerateCaretRect(t *testing.T) {
 
 	t.Run("empty wide input box collapses to left edge", func(t *testing.T) {
 		tallBox := clip.CaretRect{X: 100, Y: 200, Width: 800, Height: 240}
-		got, ok := resolveDegenerateCaretRect(tallBox, true, degenerateCaretProbes{
+		got, ok := resolveDegenerateCaretRect(tallBox, true, true, degenerateCaretProbes{
 			directRect: func() (clip.CaretRect, bool) {
 				return tallBox, true
 			},
@@ -277,8 +297,25 @@ func TestResolveDegenerateCaretRect(t *testing.T) {
 		}
 	})
 
+	t.Run("empty document container without allowEmptyBox returns false", func(t *testing.T) {
+		tallDoc := clip.CaretRect{X: 100, Y: 200, Width: 1200, Height: 700}
+		if got, ok := resolveDegenerateCaretRect(tallDoc, true, false, degenerateCaretProbes{
+			directRect: func() (clip.CaretRect, bool) {
+				return tallDoc, true
+			},
+			prevCharRect: func() (clip.CaretRect, bool, bool) {
+				return clip.CaretRect{}, false, false
+			},
+			nextCharRect: func() (clip.CaretRect, bool, bool) {
+				return clip.CaretRect{}, false, false
+			},
+		}); ok {
+			t.Fatalf("expected ok=false for empty Document box so caller falls back to cursor, got %+v", got)
+		}
+	})
+
 	t.Run("non-empty wide box where char probe also returns wide box returns false", func(t *testing.T) {
-		if got, ok := resolveDegenerateCaretRect(elemBox, true, degenerateCaretProbes{
+		if got, ok := resolveDegenerateCaretRect(elemBox, true, true, degenerateCaretProbes{
 			directRect: func() (clip.CaretRect, bool) {
 				return elemBox, true
 			},

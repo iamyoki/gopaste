@@ -21,6 +21,7 @@ const (
 	kAXErrorSuccess        int32  = 0
 	kAXValueTypeCGRect     int32  = 3
 	kAXValueTypeCFRange    int32  = 4
+	maxDarwinCaretHeight          = 160.0
 	maxEmptyBoxCaretHeight        = 40.0
 )
 
@@ -55,12 +56,18 @@ var (
 	axUIElementCreateSystemWide                func() uintptr
 	axUIElementCopyAttributeValue              func(element, attribute uintptr, value *uintptr) int32
 	axUIElementCopyParameterizedAttributeValue func(element, attribute, parameter uintptr, result *uintptr) int32
+	axUIElementIsAttributeSettable             func(element, attribute uintptr, settable *bool) int32
 	axUIElementGetPid                          func(element uintptr, pid *int32) int32
 	axValueCreate                              func(theType int32, valuePtr unsafe.Pointer) uintptr
 	axValueGetValue                            func(value uintptr, theType int32, valuePtr unsafe.Pointer) bool
 	caretCFStringCreateWithCString             func(alloc uintptr, cStr *byte, encoding uint32) uintptr
+	caretCFStringGetLength                     func(str uintptr) int64
+	caretCFStringGetMaximumSizeForEncoding     func(length int64, encoding uint32) int64
+	caretCFStringGetCString                    func(str uintptr, buf *byte, bufSize int64, encoding uint32) bool
 
 	attrAXFocusedUIElement uintptr
+	attrAXRole             uintptr
+	attrAXValue            uintptr
 	attrAXSelectedRange    uintptr
 	attrAXBoundsForRange   uintptr
 )
@@ -98,10 +105,14 @@ func loadDarwinCaretFuncs() error {
 			{asLib, "AXUIElementCreateSystemWide", &axUIElementCreateSystemWide},
 			{asLib, "AXUIElementCopyAttributeValue", &axUIElementCopyAttributeValue},
 			{asLib, "AXUIElementCopyParameterizedAttributeValue", &axUIElementCopyParameterizedAttributeValue},
+			{asLib, "AXUIElementIsAttributeSettable", &axUIElementIsAttributeSettable},
 			{asLib, "AXUIElementGetPid", &axUIElementGetPid},
 			{asLib, "AXValueCreate", &axValueCreate},
 			{asLib, "AXValueGetValue", &axValueGetValue},
 			{cfLib, "CFStringCreateWithCString", &caretCFStringCreateWithCString},
+			{cfLib, "CFStringGetLength", &caretCFStringGetLength},
+			{cfLib, "CFStringGetMaximumSizeForEncoding", &caretCFStringGetMaximumSizeForEncoding},
+			{cfLib, "CFStringGetCString", &caretCFStringGetCString},
 		} {
 			if err := bind(entry.lib, entry.name, entry.fptr); err != nil {
 				darwinCaretErr = err
@@ -114,6 +125,8 @@ func loadDarwinCaretFuncs() error {
 			return caretCFStringCreateWithCString(0, &b[0], kCFStringEncodingUTF8)
 		}
 		attrAXFocusedUIElement = makeCFString("AXFocusedUIElement")
+		attrAXRole = makeCFString("AXRole")
+		attrAXValue = makeCFString("AXValue")
 		attrAXSelectedRange = makeCFString("AXSelectedTextRange")
 		attrAXBoundsForRange = makeCFString("AXBoundsForRange")
 	})
@@ -131,11 +144,44 @@ func isValidDarwinCaretRect(r clip.CaretRect) bool {
 }
 
 func isTightDarwinCaretRect(r clip.CaretRect) bool {
-	return isValidDarwinCaretRect(r) && r.Width <= max(12.0, r.Height*1.5)
+	return isValidDarwinCaretRect(r) && r.Height <= maxDarwinCaretHeight && r.Width <= max(12.0, r.Height*1.5)
 }
 
 func isTightDarwinCharRect(r clip.CaretRect) bool {
-	return isValidDarwinCaretRect(r) && r.Width <= max(64.0, r.Height*3.0)
+	return isValidDarwinCaretRect(r) && r.Height <= maxDarwinCaretHeight && r.Width <= max(64.0, r.Height*3.0)
+}
+
+func cfStringToGoString(cf uintptr) string {
+	if cf == 0 || caretCFStringGetLength == nil || caretCFStringGetMaximumSizeForEncoding == nil || caretCFStringGetCString == nil {
+		return ""
+	}
+	n := caretCFStringGetLength(cf)
+	if n <= 0 {
+		return ""
+	}
+	maxBytes := caretCFStringGetMaximumSizeForEncoding(n, kCFStringEncodingUTF8) + 1
+	if maxBytes <= 1 {
+		return ""
+	}
+	buf := make([]byte, maxBytes)
+	if !caretCFStringGetCString(cf, &buf[0], maxBytes, kCFStringEncodingUTF8) {
+		return ""
+	}
+	for i, b := range buf {
+		if b == 0 {
+			return string(buf[:i])
+		}
+	}
+	return string(buf)
+}
+
+func isDarwinTextInputRole(role string) bool {
+	switch role {
+	case "AXTextField", "AXTextArea", "AXComboBox", "AXSearchField":
+		return true
+	default:
+		return false
+	}
 }
 
 type darwinCaretLocator struct {
@@ -181,6 +227,26 @@ func (l darwinCaretLocator) CaretBounds(ctx context.Context) (clip.CaretRect, bo
 		return clip.CaretRect{}, false
 	}
 
+	var role string
+	if attrAXRole != 0 {
+		var roleVal uintptr
+		if axUIElementCopyAttributeValue(focused, attrAXRole, &roleVal) == kAXErrorSuccess && roleVal != 0 {
+			role = cfStringToGoString(roleVal)
+			cfRelease(roleVal)
+		}
+	}
+	isTextInput := isDarwinTextInputRole(role)
+	if !isTextInput {
+		if role != "AXWebArea" {
+			return clip.CaretRect{}, false
+		}
+		var settable bool
+		if attrAXValue == 0 || axUIElementIsAttributeSettable == nil ||
+			axUIElementIsAttributeSettable(focused, attrAXValue, &settable) != kAXErrorSuccess || !settable {
+			return clip.CaretRect{}, false
+		}
+	}
+
 	var rangeVal uintptr
 	if axUIElementCopyAttributeValue(focused, attrAXSelectedRange, &rangeVal) != kAXErrorSuccess || rangeVal == 0 {
 		return clip.CaretRect{}, false
@@ -193,7 +259,11 @@ func (l darwinCaretLocator) CaretBounds(ctx context.Context) (clip.CaretRect, bo
 	}
 
 	if rng.Length > 0 {
-		return axBoundsForRange(focused, rangeVal)
+		r, ok := axBoundsForRange(focused, rangeVal)
+		if !ok || r.Height > maxDarwinCaretHeight {
+			return clip.CaretRect{}, false
+		}
+		return r, true
 	}
 
 	var wideFallback clip.CaretRect
@@ -248,8 +318,8 @@ func (l darwinCaretLocator) CaretBounds(ctx context.Context) (clip.CaretRect, bo
 		}
 	}
 
-	// 4. Empty input box only: anchor at its left edge instead of far right border.
-	if rng.Location == 0 && !hasPrevChar && !hasNextChar && hasWideFallback {
+	// 4. Empty dedicated text input box only: anchor at its left edge instead of far right border.
+	if isTextInput && rng.Location == 0 && !hasPrevChar && !hasNextChar && hasWideFallback {
 		return clip.CaretRect{
 			X:      wideFallback.X,
 			Y:      wideFallback.Y,

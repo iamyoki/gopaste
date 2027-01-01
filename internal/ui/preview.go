@@ -212,10 +212,11 @@ func (p *previewState) resetZoom() {
 }
 
 func (a *App) placePreviewBesideSidebar() {
-	if a.previewPanel == nil || a.mainPanel == nil || a.root == nil {
+	win := a.activeMainPanel()
+	if a.previewPanel == nil || win == nil || a.root == nil {
 		return
 	}
-	mf := a.mainPanel.Frame()
+	mf := win.Frame()
 	if !mf.Move || mf.Width <= 0 || mf.Height <= 0 {
 		return
 	}
@@ -224,20 +225,33 @@ func (a *App) placePreviewBesideSidebar() {
 	if pw < MinPreviewWidth || ph < MinPreviewHeight {
 		pw, ph = DefaultPreviewWidth, DefaultPreviewHeight
 	}
-	sidebarW := core.Points(DefaultSidebarWidth)
-	if a.sidebarOpen != nil && !a.sidebarOpen.GetUntracked() {
-		sidebarW = 0
-	} else if a.sidebarWidth != nil && a.sidebarWidth.GetUntracked() > 0 {
-		sidebarW = a.sidebarWidth.GetUntracked()
+	var x, y core.Points
+	if a.isMinimalMode() {
+		// Place Preview snug beside the Clip column edge, skipping the transparent margin.
+		x = mf.X + mf.Width - minimalMarginX + spaceSM
+		y = mf.Y + minimalTopZoneHeight
+	} else {
+		sidebarW := core.Points(DefaultSidebarWidth)
+		if a.sidebarOpen != nil && !a.sidebarOpen.GetUntracked() {
+			sidebarW = 0
+		} else if a.sidebarWidth != nil && a.sidebarWidth.GetUntracked() > 0 {
+			sidebarW = a.sidebarWidth.GetUntracked()
+		}
+		x = mf.X + sidebarW + spaceSM
+		y = mf.Y
 	}
-	x := mf.X + sidebarW + spaceSM
-	y := mf.Y
 	disp := activeDisplay(a.root, mf)
 	work := disp.VisibleFrame
 	if work.Size.Width <= 0 || work.Size.Height <= 0 {
 		work = disp.Frame
 	}
 	if work.Size.Width > 0 && work.Size.Height > 0 {
+		if a.isMinimalMode() && x+pw > work.Origin.X+work.Size.Width {
+			leftX := mf.X + minimalMarginX - pw - spaceSM
+			if leftX >= work.Origin.X {
+				x = leftX
+			}
+		}
 		maxX := work.Origin.X + work.Size.Width - pw
 		maxY := work.Origin.Y + work.Size.Height - ph
 		if maxX < work.Origin.X {
@@ -266,16 +280,17 @@ func (a *App) openPreviewPanel() {
 	if !wasOpen {
 		a.placePreviewBesideSidebar()
 	}
-	nonActivating := configurePreviewPanelWindow(a.mainPanel, a.previewPanel)
+	win := a.activeMainPanel()
+	nonActivating := configurePreviewPanelWindow(win, a.previewPanel)
 	a.previewOpen.Set(true)
 	a.previewPanel.Show()
-	if configurePreviewPanelWindow(a.mainPanel, a.previewPanel) {
+	if configurePreviewPanelWindow(win, a.previewPanel) {
 		nonActivating = true
 	}
 	floating := (a.alwaysOnTop != nil && a.alwaysOnTop.GetUntracked()) ||
 		(a.root != nil && a.root.Env().OS() == core.OSMacOS)
 	if nonActivating {
-		afterPreviewPanelShow(a.mainPanel, a.previewPanel, floating)
+		afterPreviewPanelShow(win, a.previewPanel, floating)
 	} else {
 		a.previewPanel.Focus()
 	}
@@ -311,24 +326,29 @@ func (a *App) closePreviewPanelWithFocus(restoreFocus bool) {
 	if a.previewPanel != nil {
 		a.previewPanel.Hide()
 	}
-	if restoreFocus && a.mainPanel != nil && a.root != nil && core.Untracked(a.root, a.mainPanel.Visible) {
-		if !focusMainPanelInPlace(a.mainPanel) {
-			a.syncPanelAnchorBeforeFocus()
-			a.mainPanel.Focus()
-		}
-		a.root.Run(func() {
-			a.root.AfterFunc(0, func() {
-				if a.mainPanel == nil || a.root == nil || a.root.Disposed() {
-					return
-				}
-				if !core.Untracked(a.root, a.mainPanel.Visible) {
-					return
-				}
-				// TODO(nsgo#6653): Remove once an NSGo release includes PR #6653
-				// (v0.8.0 verified still required; see docs/agents/nsgo-gotchas.md).
-				refreshMainPanelBackdrop(a.mainPanel)
+	win := a.activeMainPanel()
+	if restoreFocus && win != nil && a.root != nil && core.Untracked(a.root, win.Visible) {
+		if win == a.mainPanel {
+			if !focusMainPanelInPlace(win) {
+				a.syncPanelAnchorBeforeFocus()
+				win.Focus()
+			}
+			a.root.Run(func() {
+				a.root.AfterFunc(0, func() {
+					if a.mainPanel == nil || a.root == nil || a.root.Disposed() {
+						return
+					}
+					if !core.Untracked(a.root, a.mainPanel.Visible) {
+						return
+					}
+					// TODO(nsgo#6653): Remove once an NSGo release includes PR #6653
+					// (v0.8.0 verified still required; see docs/agents/nsgo-gotchas.md).
+					refreshMainPanelBackdrop(a.mainPanel)
+				})
 			})
-		})
+		} else {
+			win.Focus()
+		}
 	}
 }
 

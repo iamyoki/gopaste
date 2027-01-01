@@ -48,6 +48,7 @@ type Settings struct {
 	KeepFocusOnApply            bool   `json:"keep_focus_on_apply,omitempty"`
 	ShowAtCaret                 bool   `json:"show_at_caret,omitempty"`
 	TakeOverWinV                bool   `json:"take_over_winv,omitempty"`
+	MinimalMode                 bool   `json:"minimal_mode,omitempty"`
 }
 
 // IsEncryptionEnabled returns whether client-side Sync Snapshot encryption is

@@ -30,16 +30,32 @@ func draggableScrollContent(testID string, padding core.Edges, gap core.Points, 
 }
 
 func (a *App) kindIconToolbar(cx *core.Scope) core.Node {
+	return a.kindIconToolbarNode(cx, true, -spaceXS)
+}
+
+func (a *App) kindIconToolbarNode(cx *core.Scope, allowDrag bool, marginRight core.Points) core.Node {
+	scrollStyle := core.Style{
+		MinWidth: core.Pt(0),
+		MaxWidth: core.Pt(240),
+		Margin:   core.Edges{Right: marginRight},
+	}
+	if allowDrag {
+		scrollStyle.FlexGrow = 1
+	}
 	return core.Scroll{
 		TestID:        "kind-toolbar-scroll",
 		Horizontal:    true,
 		HideIndicator: true,
 		EdgeEffects:   core.EdgeEffects{Left: core.EdgeEffectSoft, Right: core.EdgeEffectSoft},
-		Style:         core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MaxWidth: core.Pt(240), Margin: core.Edges{Right: -spaceXS}},
+		Style:         scrollStyle,
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				kinds := a.visibleKinds()
-				clear(a.kindTabRefs)
+				isMinimal := a.minimalMode != nil && a.minimalMode.Get()
+				updateRefs := !allowDrag == isMinimal
+				if updateRefs {
+					clear(a.kindTabRefs)
+				}
 				nodes := make([]core.Node, 0, len(kinds))
 				for _, k := range kinds {
 					kv := k
@@ -48,7 +64,9 @@ func (a *App) kindIconToolbar(cx *core.Scope) core.Node {
 						ic = kindIcon(kv)
 					}
 					var tabRef core.Ref
-					a.kindTabRefs[kv] = &tabRef
+					if updateRefs {
+						a.kindTabRefs[kv] = &tabRef
+					}
 					nodes = append(nodes, core.View{
 						Ref: &tabRef,
 						Children: []core.Node{
@@ -70,17 +88,24 @@ func (a *App) kindIconToolbar(cx *core.Scope) core.Node {
 						},
 					})
 				}
+				desktopProps := core.DesktopViewProps{WindowDrag: core.WindowDragOff}
+				rowStyle := core.Style{
+					Direction:      core.Row,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyEnd,
+					Gap:            spaceMicro,
+					Padding:        core.Edges{Left: spaceMicro, Right: 0},
+				}
+				if allowDrag {
+					desktopProps.WindowDrag = core.WindowDragOn
+					rowStyle.MinWidth = core.Pct(100)
+				} else {
+					rowStyle.Padding = core.Edges{}
+				}
 				return core.View{
-					TestID:  "kind-toolbar-row",
-					Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-					Style: core.Style{
-						Direction:      core.Row,
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifyEnd,
-						MinWidth:       core.Pct(100),
-						Gap:            spaceMicro,
-						Padding:        core.Edges{Left: spaceMicro, Right: 0},
-					},
+					TestID:   "kind-toolbar-row",
+					Desktop:  desktopProps,
+					Style:    rowStyle,
 					Children: nodes,
 				}
 			}),

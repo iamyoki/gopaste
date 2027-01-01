@@ -23,36 +23,51 @@ const (
 	coinitMultithreaded uint32 = 0x0
 	clsctxInprocServer  uint32 = 0x1
 
-	uiaTextPatternID  int32 = 10014
-	uiaTextPattern2ID int32 = 10024
+	uiaValuePatternID   int32 = 10002
+	uiaTextPatternID    int32 = 10014
+	uiaTextPattern2ID   int32 = 10024
+	uiaIsReadOnlyAttrID int32 = 40015
+
+	uiaComboBoxControlTypeID int32 = 50003
+	uiaEditControlTypeID     int32 = 50004
+	uiaCustomControlTypeID   int32 = 50025
+	uiaDocumentControlTypeID int32 = 50030
+
 	textUnitCharacter int32 = 0
 	textEndpointStart int32 = 0
 	textEndpointEnd   int32 = 1
 
+	maxCaretHeight         = 160.0
 	maxEmptyBoxCaretHeight = 40.0
 
 	objidCaret uint32 = 0xFFFFFFF8
 	vtI4       uint16 = 3
+	vtBool     uint16 = 11
 
 	monitorFlagPrimary uint32 = 1
 	monitorDefaultNear uint32 = 2
 	mdtEffectiveDPI    uint32 = 0
 
 	// COM vtable slot indices verified against Windows SDK 10.0.26100.0 headers.
-	vtblIUIAutomationGetFocusedElement         = 8
-	vtblIUIAutomationElemGetCurrentPattern     = 14
-	vtblIUIAutomationElemGetProcessID          = 20
-	vtblIUIAutomationElemGetBoundingRect       = 43
-	vtblIUIAutomationTextPatGetSelection       = 5
-	vtblIUIAutomationTextPat2GetCaretRange     = 10
-	vtblIUIAutomationRangeArrGetLength         = 3
-	vtblIUIAutomationRangeArrGetElement        = 4
-	vtblIUIAutomationTextRangeClone            = 3
-	vtblIUIAutomationTextRangeCompareEndpoints = 5
-	vtblIUIAutomationTextRangeExpand           = 6
-	vtblIUIAutomationTextRangeBoundingRect     = 10
-	vtblIUIAutomationTextRangeMoveEndpoint     = 14
-	vtblIAccessibleAccLocation                 = 22
+	vtblIUIAutomationGetFocusedElement          = 8
+	vtblIUIAutomationElemGetCurrentPattern      = 14
+	vtblIUIAutomationElemGetProcessID           = 20
+	vtblIUIAutomationElemGetControlType         = 21
+	vtblIUIAutomationElemGetHasKeyboardFocus    = 26
+	vtblIUIAutomationElemGetIsEnabled           = 28
+	vtblIUIAutomationElemGetBoundingRect        = 43
+	vtblIUIAutomationValuePatGetIsReadOnly      = 5
+	vtblIUIAutomationTextPatGetSelection        = 5
+	vtblIUIAutomationTextPat2GetCaretRange      = 10
+	vtblIUIAutomationRangeArrGetLength          = 3
+	vtblIUIAutomationRangeArrGetElement         = 4
+	vtblIUIAutomationTextRangeClone             = 3
+	vtblIUIAutomationTextRangeCompareEndpoints  = 5
+	vtblIUIAutomationTextRangeExpand            = 6
+	vtblIUIAutomationTextRangeGetAttributeValue = 9
+	vtblIUIAutomationTextRangeBoundingRect      = 10
+	vtblIUIAutomationTextRangeMoveEndpoint      = 14
+	vtblIAccessibleAccLocation                  = 22
 )
 
 var (
@@ -71,10 +86,12 @@ var (
 	procSafeArrayAccessData        = oleaut32DLL.NewProc("SafeArrayAccessData")
 	procSafeArrayUnaccessData      = oleaut32DLL.NewProc("SafeArrayUnaccessData")
 	procSafeArrayDestroy           = oleaut32DLL.NewProc("SafeArrayDestroy")
+	procVariantClear               = oleaut32DLL.NewProc("VariantClear")
 
 	clsidCUIAutomation          = mustGUID("{ff48dba4-60ef-4201-aa87-54103eef594e}")
 	iidIUIAutomation            = mustGUID("{30cbe57d-d9d0-452a-ab13-7ac5ac4825ee}")
 	iidIUIAutomationElement     = mustGUID("{d22108aa-8ac5-49a5-837b-37bbb3d7591e}")
+	iidIUIAutomationValuePat    = mustGUID("{a94cd8b1-0844-4cd6-9d2d-640537ab39e9}")
 	iidIUIAutomationTextPattern = mustGUID("{32eba289-3583-42c9-9c59-3b6d9a1e9b6a}")
 	iidIUIAutomationTextPat2    = mustGUID("{506a921a-fcc9-409f-b23b-37eb74106872}")
 	iidIAccessible              = mustGUID("{618736e0-3c3d-11cf-810c-00aa00389b71}")
@@ -132,6 +149,15 @@ type variantI4 struct {
 	lVal       int32
 	pad        int32
 	pad2       uintptr
+}
+
+// variantRaw matches the 24-byte x64 Windows VARIANT layout for out-parameters.
+type variantRaw struct {
+	vt         uint16
+	wReserved1 uint16
+	wReserved2 uint16
+	wReserved3 uint16
+	data       [16]byte
 }
 
 type caretProbeResult struct {
@@ -271,8 +297,21 @@ func isValidCaretRect(r clip.CaretRect) bool {
 	return r.Height > 0 && r.Width >= 0
 }
 
+func isEditableCaretControlType(controlType int32) bool {
+	switch controlType {
+	case uiaEditControlTypeID, uiaComboBoxControlTypeID, uiaDocumentControlTypeID, uiaCustomControlTypeID:
+		return true
+	default:
+		return false
+	}
+}
+
+func allowEmptyBoxCaretFallback(controlType int32) bool {
+	return controlType == uiaEditControlTypeID || controlType == uiaComboBoxControlTypeID
+}
+
 func isTightCaretRect(r, elemBox clip.CaretRect, hasElemBox bool) bool {
-	if !isValidCaretRect(r) {
+	if !isValidCaretRect(r) || r.Height > maxCaretHeight {
 		return false
 	}
 	if r.Width > max(12.0, r.Height*1.5) {
@@ -285,7 +324,7 @@ func isTightCaretRect(r, elemBox clip.CaretRect, hasElemBox bool) bool {
 }
 
 func isTightCharRect(r, elemBox clip.CaretRect, hasElemBox bool) bool {
-	if !isValidCaretRect(r) {
+	if !isValidCaretRect(r) || r.Height > maxCaretHeight {
 		return false
 	}
 	if r.Width > max(64.0, r.Height*3.0) {
@@ -410,6 +449,41 @@ func queryUIACaret(ownPID uint32) (clip.CaretRect, bool) {
 		return clip.CaretRect{}, false
 	}
 
+	var controlType int32
+	if hr = caretCOMCall(elem, vtblIUIAutomationElemGetControlType, uintptr(unsafe.Pointer(&controlType))); uint32(hr) != comSOK || !isEditableCaretControlType(controlType) {
+		return clip.CaretRect{}, false
+	}
+
+	var hasFocus int32
+	if hr = caretCOMCall(elem, vtblIUIAutomationElemGetHasKeyboardFocus, uintptr(unsafe.Pointer(&hasFocus))); uint32(hr) == comSOK && hasFocus == 0 {
+		return clip.CaretRect{}, false
+	}
+
+	var isEnabled int32
+	if hr = caretCOMCall(elem, vtblIUIAutomationElemGetIsEnabled, uintptr(unsafe.Pointer(&isEnabled))); uint32(hr) == comSOK && isEnabled == 0 {
+		return clip.CaretRect{}, false
+	}
+
+	var valueEditable bool
+	var vp *caretCOMObj
+	hr = caretCOMCall(
+		elem,
+		vtblIUIAutomationElemGetCurrentPattern,
+		uintptr(uiaValuePatternID),
+		uintptr(unsafe.Pointer(&iidIUIAutomationValuePat)),
+		uintptr(unsafe.Pointer(&vp)),
+	)
+	if uint32(hr) == comSOK && vp != nil {
+		defer caretCOMRelease(vp)
+		var isReadOnly int32
+		if roHR := caretCOMCall(vp, vtblIUIAutomationValuePatGetIsReadOnly, uintptr(unsafe.Pointer(&isReadOnly))); uint32(roHR) == comSOK {
+			if isReadOnly != 0 {
+				return clip.CaretRect{}, false
+			}
+			valueEditable = true
+		}
+	}
+
 	var elemBox clip.CaretRect
 	var hasElemBox bool
 	var elemRECT guiThreadRect
@@ -426,7 +500,11 @@ func queryUIACaret(ownPID uint32) (clip.CaretRect, bool) {
 		}
 	}
 
-	// Prefer IUIAutomationTextPattern2::GetCaretRange.
+	allowEmptyBox := allowEmptyBoxCaretFallback(controlType)
+
+	// Prefer IUIAutomationTextPattern2::GetCaretRange. If it succeeds and
+	// reports no active caret, return false immediately rather than falling
+	// through to GetSelection (which can anchor on stale outer containers).
 	var tp2 *caretCOMObj
 	hr = caretCOMCall(
 		elem,
@@ -440,15 +518,20 @@ func queryUIACaret(ownPID uint32) (clip.CaretRect, bool) {
 		var isActive int32
 		var rng *caretCOMObj
 		hr = caretCOMCall(tp2, vtblIUIAutomationTextPat2GetCaretRange, uintptr(unsafe.Pointer(&isActive)), uintptr(unsafe.Pointer(&rng)))
-		if uint32(hr) == comSOK && isActive != 0 && rng != nil {
-			defer caretCOMRelease(rng)
-			if rect, ok := boundingRectFromTextRange(rng, elemBox, hasElemBox, true); ok {
-				return rect, true
+		if uint32(hr) == comSOK {
+			if isActive == 0 || rng == nil {
+				return clip.CaretRect{}, false
 			}
+			defer caretCOMRelease(rng)
+			if ro, roKnown := textRangeReadOnlyState(rng); roKnown && ro {
+				return clip.CaretRect{}, false
+			}
+			return boundingRectFromTextRange(rng, elemBox, hasElemBox, true, allowEmptyBox)
 		}
 	}
 
-	// Fall back to IUIAutomationTextPattern::GetSelection.
+	// Fall back to IUIAutomationTextPattern::GetSelection only when TextPattern2
+	// is unavailable or GetCaretRange itself failed.
 	var tp *caretCOMObj
 	hr = caretCOMCall(
 		elem,
@@ -468,7 +551,14 @@ func queryUIACaret(ownPID uint32) (clip.CaretRect, bool) {
 				var rng *caretCOMObj
 				if hr = caretCOMCall(arr, vtblIUIAutomationRangeArrGetElement, uintptr(length-1), uintptr(unsafe.Pointer(&rng))); uint32(hr) == comSOK && rng != nil {
 					defer caretCOMRelease(rng)
-					if rect, ok := boundingRectFromTextRange(rng, elemBox, hasElemBox, false); ok {
+					ro, roKnown := textRangeReadOnlyState(rng)
+					if roKnown && ro {
+						return clip.CaretRect{}, false
+					}
+					if (controlType == uiaDocumentControlTypeID || controlType == uiaCustomControlTypeID) && !valueEditable && !(roKnown && !ro) {
+						return clip.CaretRect{}, false
+					}
+					if rect, ok := boundingRectFromTextRange(rng, elemBox, hasElemBox, false, allowEmptyBox); ok {
 						return rect, true
 					}
 				}
@@ -479,6 +569,29 @@ func queryUIACaret(ownPID uint32) (clip.CaretRect, bool) {
 	return clip.CaretRect{}, false
 }
 
+func textRangeReadOnlyState(rng *caretCOMObj) (bool, bool) {
+	var v variantRaw
+	hr := caretCOMCall(
+		rng,
+		vtblIUIAutomationTextRangeGetAttributeValue,
+		uintptr(uiaIsReadOnlyAttrID),
+		uintptr(unsafe.Pointer(&v)),
+	)
+	if uint32(hr) != comSOK {
+		return false, false
+	}
+	if procVariantClear.Find() == nil {
+		defer func() {
+			_, _, _ = procVariantClear.Call(uintptr(unsafe.Pointer(&v)))
+		}()
+	}
+	if v.vt != vtBool {
+		return false, false
+	}
+	vb := int16(uint16(v.data[0]) | uint16(v.data[1])<<8)
+	return vb != 0, true
+}
+
 type degenerateCaretProbes struct {
 	directRect    func() (clip.CaretRect, bool)
 	prevCharRect  func() (rect clip.CaretRect, moved bool, ok bool)
@@ -486,7 +599,7 @@ type degenerateCaretProbes struct {
 	expandBoxRect func() (clip.CaretRect, bool)
 }
 
-func resolveDegenerateCaretRect(elemBox clip.CaretRect, hasElemBox bool, p degenerateCaretProbes) (clip.CaretRect, bool) {
+func resolveDegenerateCaretRect(elemBox clip.CaretRect, hasElemBox, allowEmptyBox bool, p degenerateCaretProbes) (clip.CaretRect, bool) {
 	var wideFallback clip.CaretRect
 	var hasWideFallback bool
 
@@ -527,8 +640,9 @@ func resolveDegenerateCaretRect(elemBox clip.CaretRect, hasElemBox bool, p degen
 		}
 	}
 
-	// Empty text box: anchor at left edge instead of the far right border.
-	if !movedPrev && !movedNext {
+	// Empty dedicated text input (Edit/ComboBox only): anchor at left edge
+	// instead of far right border. Never collapse Document/Custom containers.
+	if allowEmptyBox && !movedPrev && !movedNext {
 		if !hasWideFallback && p.expandBoxRect != nil {
 			if box, ok := p.expandBoxRect(); ok && isValidCaretRect(box) {
 				wideFallback = box
@@ -544,13 +658,11 @@ func resolveDegenerateCaretRect(elemBox clip.CaretRect, hasElemBox bool, p degen
 		}
 	}
 
-	// Non-empty text box where every probe returned control-sized/wide rects:
-	// let caller try fallback tiers or default placement instead of anchoring to
-	// the input box border.
+	// Fall back to caller / cursor position instead of anchoring to a container border.
 	return clip.CaretRect{}, false
 }
 
-func boundingRectFromTextRange(rng *caretCOMObj, elemBox clip.CaretRect, hasElemBox, assumeDegenerate bool) (clip.CaretRect, bool) {
+func boundingRectFromTextRange(rng *caretCOMObj, elemBox clip.CaretRect, hasElemBox, assumeDegenerate, allowEmptyBox bool) (clip.CaretRect, bool) {
 	degenerate := assumeDegenerate
 	var cmp int32
 	if hr := caretCOMCall(
@@ -565,10 +677,17 @@ func boundingRectFromTextRange(rng *caretCOMObj, elemBox clip.CaretRect, hasElem
 	}
 
 	if !degenerate {
-		return readLastSafeArrayRect(rng)
+		rect, ok := readLastSafeArrayRect(rng)
+		if !ok || rect.Height > maxCaretHeight {
+			return clip.CaretRect{}, false
+		}
+		if hasElemBox && elemBox.Width > 120 && rect.Width >= elemBox.Width*0.85 && rect.Height >= elemBox.Height*0.85 {
+			return clip.CaretRect{}, false
+		}
+		return rect, true
 	}
 
-	return resolveDegenerateCaretRect(elemBox, hasElemBox, degenerateCaretProbes{
+	return resolveDegenerateCaretRect(elemBox, hasElemBox, allowEmptyBox, degenerateCaretProbes{
 		directRect: func() (clip.CaretRect, bool) {
 			return readLastSafeArrayRect(rng)
 		},
@@ -689,7 +808,7 @@ func queryMSAACaret(fgHWND, caretHWND, focusHWND uintptr) (clip.CaretRect, bool)
 			continue
 		}
 		dup := false
-		for j := 0; j < i; j++ {
+		for j := range i {
 			if targets[j] == hwnd {
 				dup = true
 				break

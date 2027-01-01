@@ -1065,6 +1065,17 @@ func (a *App) settingsWindowView(cx *core.Scope) core.Node {
 						OnChange:  a.setShowAtCaret,
 					},
 				},
+				ui.FormRow{
+					TestID:     "settings-minimal-mode-row",
+					TitleFunc:  func() string { return locales.SettingsMinimalModeLabel(cx) },
+					DetailFunc: func() string { return locales.SettingsMinimalModeDetail(cx) },
+					Control: ui.Switch{
+						TestID:    "settings-minimal-mode",
+						LabelFunc: func() string { return locales.SettingsMinimalModeLabel(cx) },
+						Checked:   func() bool { return st.prefs.Get().MinimalMode },
+						OnChange:  a.setMinimalMode,
+					},
+				},
 				core.Show{
 					When: func() bool { return cx.Env().OS() == core.OSWindows },
 					Then: func(cx *core.Scope) core.Node {

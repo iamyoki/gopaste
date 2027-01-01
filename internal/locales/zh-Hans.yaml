@@ -2,6 +2,8 @@ appName: GoPaste
 trayTooltip: GoPaste 剪贴板
 menuShow: 打开 GoPaste
 menuAlwaysOnTop: 置于顶层
+menuMinimalMode: 极简模式
+menuStandardMode: 切换为标准模式
 menuClear: 清空未置顶
 menuClearShort: 清空
 menuSync: 同步
@@ -81,6 +83,8 @@ settingsKeepFocusOnApplyDetail: 开启后，应用完成不会自动隐藏并回
 settingsShowAtCaretLabel: 显示时跟随输入光标
 settingsShowAtCaretDetail: 快捷键显示面板时定位在输入光标附近，无法定位时跟随鼠标位置
 settingsShowAtCaretDetailMacOS: 快捷键显示面板时定位在输入光标附近（需辅助功能权限），无法定位时跟随鼠标位置
+settingsMinimalModeLabel: 极简模式
+settingsMinimalModeDetail: 仅展示无框悬浮拨号盘列表，隐藏右侧详情区，保留空格预览
 settingsWinVLabel: 接管 Win+V
 settingsWinVDetail: 替代系统剪贴板历史，管理员窗口仍由系统响应
 settingsWinVTaken: "无法接管 Win+V，已保留原快捷键。"

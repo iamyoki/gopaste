@@ -24,6 +24,9 @@ func TestDefaultSettingsAndRetentionPolicy(t *testing.T) {
 	if s.ShowAtCaret {
 		t.Fatal("expected ShowAtCaret false by default")
 	}
+	if s.MinimalMode {
+		t.Fatal("expected MinimalMode false by default")
+	}
 	if err := s.Validate(); err != nil {
 		t.Fatalf("Validate default settings: %v", err)
 	}
@@ -46,6 +49,22 @@ func TestSettingsShowAtCaretRoundTrip(t *testing.T) {
 	}
 	if !got.ShowAtCaret {
 		t.Fatal("expected ShowAtCaret true after JSON round-trip")
+	}
+}
+
+func TestSettingsMinimalModeRoundTrip(t *testing.T) {
+	s := DefaultSettings("alt+v")
+	s.MinimalMode = true
+	data, err := json.Marshal(s)
+	if err != nil {
+		t.Fatalf("marshal settings: %v", err)
+	}
+	var got Settings
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatalf("unmarshal settings: %v", err)
+	}
+	if !got.MinimalMode {
+		t.Fatal("expected MinimalMode true after JSON round-trip")
 	}
 }
 

@@ -134,6 +134,32 @@ func (a *App) registerAutomationTools(cx *core.Scope) {
 		},
 	})
 
+	_ = automation.Register(cx, automation.Tool{
+		Name:        "set_mode",
+		Description: "Switch Main Panel between standard and minimal modes.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"mode":{"type":"string","enum":["standard","minimal"]}},"required":["mode"]}`),
+		Handler: func(_ context.Context, raw json.RawMessage) (any, error) {
+			var in struct {
+				Mode string `json:"mode"`
+			}
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return nil, err
+			}
+			switch in.Mode {
+			case "standard":
+				a.setMinimalMode(false)
+			case "minimal":
+				a.setMinimalMode(true)
+			default:
+				return nil, fmt.Errorf("invalid mode %q: expected standard or minimal", in.Mode)
+			}
+			return map[string]any{
+				"minimalMode":  a.isMinimalMode(),
+				"panelVisible": a.anyMainPanelVisible(),
+			}, nil
+		},
+	})
+
 	_ = automation.RegisterResource(cx, automation.Resource{
 		URI:         "app://state",
 		Name:        "state",
@@ -141,7 +167,8 @@ func (a *App) registerAutomationTools(cx *core.Scope) {
 		MIMEType:    "application/json",
 		Read: func(_ context.Context) (automation.ResourceContent, error) {
 			data, err := json.Marshal(map[string]any{
-				"panelVisible": a.mainPanel != nil && core.Untracked(cx, a.mainPanel.Visible),
+				"panelVisible": a.anyMainPanelVisible(),
+				"minimalMode":  a.isMinimalMode(),
 				"alwaysOnTop":  a.alwaysOnTop != nil && a.alwaysOnTop.GetUntracked(),
 				"previewOpen":  a.previewOpen != nil && a.previewOpen.GetUntracked(),
 				"settingsOpen": a.settingsWindowOpen(),

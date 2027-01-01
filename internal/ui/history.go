@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 
@@ -83,15 +84,24 @@ func (a *App) refresh(selectFirst bool) {
 	}
 	if selectFirst {
 		a.selectedID.Set(items[0].ID)
+		if a.isMinimalMode() {
+			a.scrollMinimalToIndex(0, false)
+		}
 		return
 	}
 	cur := a.selectedID.GetUntracked()
-	for _, it := range items {
+	for i, it := range items {
 		if it.ID == cur {
+			if a.isMinimalMode() && (kindVal != "" || strings.TrimSpace(queryVal) != "") {
+				a.scrollMinimalToIndex(i, false)
+			}
 			return
 		}
 	}
 	a.selectedID.Set(items[0].ID)
+	if a.isMinimalMode() {
+		a.scrollMinimalToIndex(0, false)
+	}
 }
 
 func (a *App) handleCaptured(in clip.CaptureInput) {
@@ -102,7 +112,7 @@ func (a *App) handleCaptured(in clip.CaptureInput) {
 	if err == nil && stored {
 		selectFirst := true
 		if a.alwaysOnTop != nil && a.alwaysOnTop.GetUntracked() &&
-			a.mainPanel != nil && a.root != nil && core.Untracked(a.root, a.mainPanel.Visible) &&
+			a.anyMainPanelVisible() &&
 			a.selectedID.GetUntracked() != "" {
 			selectFirst = false
 		}
@@ -173,7 +183,36 @@ func (a *App) cycleKindKeepFocus(delta int) {
 	}
 }
 
+func (a *App) scrollMinimalToIndex(idx int, animated bool) {
+	if idx < 0 {
+		idx = 0
+	}
+	if list := a.clips.GetUntracked(); len(list) > 0 && idx >= len(list) {
+		idx = len(list) - 1
+	}
+	if a.stopMinimalScrollGuard != nil {
+		a.stopMinimalScrollGuard()
+		a.stopMinimalScrollGuard = nil
+	}
+	a.minimalProgrammaticScroll = true
+	a.minimalListScrollRef.ScrollTo(core.Point{Y: core.Points(float64(idx) * minimalRowStep)}, animated)
+	if a.root != nil && !a.root.Disposed() {
+		a.root.Run(func() {
+			a.stopMinimalScrollGuard = a.root.AfterFunc(180*time.Millisecond, func() {
+				a.stopMinimalScrollGuard = nil
+				a.minimalProgrammaticScroll = false
+			})
+		})
+	} else {
+		a.minimalProgrammaticScroll = false
+	}
+}
+
 func (a *App) revealFirstClipRow() {
+	if a.isMinimalMode() {
+		a.scrollMinimalToIndex(0, false)
+		return
+	}
 	a.clipListScrollRef.ScrollTo(core.Point{Y: 0}, false)
 }
 
@@ -200,6 +239,11 @@ func (a *App) moveSelectionKeepFocus(delta int) {
 	a.selectedID.Set(nextID)
 	// The list is virtualized: reveal by index; keep extra clearance beyond the
 	// 24pt top/bottom scroll fade masks where the row is not already visible.
+	if a.isMinimalMode() {
+		animated := a.root == nil || !core.Untracked(a.root, a.root.Env().ReduceMotion)
+		a.scrollMinimalToIndex(next, animated)
+		return
+	}
 	a.clipListRef.RevealIndex(next, false)
 }
 
@@ -213,6 +257,13 @@ func (a *App) isSearchIdle() bool {
 }
 
 func (a *App) blurSearchToPanel() {
+	if a.isMinimalMode() {
+		if a.minimalSearchFocused != nil {
+			a.minimalSearchFocused.Set(false)
+		}
+		a.minimalSearchRef.Blur()
+		return
+	}
 	a.searchRef.Blur()
 }
 
