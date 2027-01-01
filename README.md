@@ -57,14 +57,14 @@
 
 ## Features
 
-- **Multimodal capture** — Records `Text`, `Link`, `Color` (with swatch preview and format conversion copy), `Image`, `Video`, `Audio`, and `File` Clips into local `bbolt` storage while skipping sensitive clipboard items.
-- **Floating Main Panel** — Sidebar/detail layout (**Standard Mode**) with OS-extracted source app icons, fuzzy search, kind filters, scroll-edge fade, IME-friendly focus handling, 8-direction resize with session-scoped window geometry (resets on restart), one-click `Restore window`, and opt-in **Show near text cursor** placement on shortcut (live-size screen-edge avoidance with mouse-pointer fallback). Also includes an optional **Minimal Mode**: a compact frameless transparent dial list without the detail pane (preserving `Space` preview, hidden-until-typing search, and reused kind filters), switchable from Settings → Interaction, the system tray, the Standard Mode More menu, or the Minimal Mode right-click menu.
-- **Apply** — Applies the selected Clip to paste: writes it back to the System Clipboard and pastes it directly into the previously active app, falling back to copy-only when needed (with optional elevated-app notices on Windows).
-- **Built-in Preview Panel** — Press `Space` (or click media) to zoom images, play videos (full-height container with failure fallback and external player open), drag files out, save copies, play audio, open system Quick Look, and inspect collapsible OCR results.
-- **Offline OCR & Live Text** — Asynchronous native OCR (Apple Vision on macOS, Windows OCR on Windows) extracts searchable text from images and powers opt-in cross-line Live Text selection in the Preview Panel.
-- **Optional GitHub Sync** — Syncs a **Sync Snapshot** to one user-selected private GitHub repository authorized with a fine-grained GitHub Authorization limited to that repository, using incremental Git commits with periodic orphan compaction, hash-first zero-read media reuse, no-op push skipping, optional passphrase encryption, per-Clip manual upload status for `Video`/`Audio`/`File` Clips, and a `10 MiB` manual source-file upload limit.
-- **Incognito Mode** — Optional session from the More menu that uses a fresh, empty in-memory **Clip History** with zero disk writes (`gopaste.db`, `media/`, `appicons/`, temporary drag-export files) and sync disabled; exits immediately when empty or after confirmation when non-empty, clearing memory on exit. Does not control external apps' System Clipboard history.
-- **Data management, retention & localization** — Consolidated Settings → Data section with storage-cap retention defaulting to `200 MB` (`50 MB`–`1 GB` or `Unlimited`, measured over `gopaste.db` + `media/` with automatic compaction; Pinned Clips are exempt), graded Delete options (`1h`, `1d`, `7d`, `30d+`, `All`), an overview of all three on-disk directories with Open folder actions, OS file-type fallback icons for missing/unplayable files (plus local `media/` caching for file-backed `Image` Clips up to `10 MiB`), and English / Simplified Chinese (`en`, `zh-Hans`) catalogs.
+- **7 Clip Kinds** — Captures Text, Link, Color (with `HEX`/`RGB`/`HSL` copy), Image, Video, Audio, and File locally while skipping sensitive content.
+- **Two modes** — **Standard Mode** with sidebar search, kind filters, and detail pane; **Minimal Mode** as a borderless floating dial list.
+- **Instant Apply** — Press `Enter` to paste straight back into the previous app (or `Shift+Enter` to copy only).
+- **Cursor placement** — Optional summon near the text cursor (or mouse pointer) with automatic screen-edge avoidance.
+- **Quick Preview** — Press `Space` to zoom images, play video/audio, drag files out, or trigger system Quick Look.
+- **Offline OCR & Live Text** — Native on-device OCR (Apple Vision / Windows OCR) with searchable text and selectable overlays on images.
+- **Private GitHub Sync** — Optional sync to your own private repo with incremental commits and optional encryption.
+- **Incognito & Control** — Memory-only private sessions, configurable storage caps (`50 MB`–`Unlimited`), graded cleanup, and `en` / `zh-Hans`.
 
 ## Install
 
