@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1] - 2027-01-01
+
+### Fixed
+- Fixed **Minimal Mode**'s hidden `core.Scroll` `OnScroll` callback overwriting `selectedID` back to a stale scroll offset whenever **Clips** updated while hidden or in **Standard Mode**, ensuring newly captured **Clips** are selected by default when reopening the panel while preserving the existing selection when no new capture arrived.
+- Fixed **Main Panel** scroll position after new captures and mode switches: newly captured **Clips** now scroll the list to the top upon reopen (while retaining the prior scroll offset when reopening with no new captures), and switching between **Standard Mode** and **Minimal Mode** automatically reveals the currently selected **Clip**.
+- Fixed cold-starting in **Standard Mode** and switching to **Minimal Mode** for the first time hiding the **Minimal Mode** panel immediately (guarded the lazily opened panel's initial native-attach `LifecycleBackground` report and mode-switch transition, and mounted panels after assigning their window fields so `Visible()` effects subscribe reliably).
+
 ## [0.10.0] - 2027-01-01
 
 ### Added
@@ -284,7 +291,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/iamyoki/gopaste/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/iamyoki/gopaste/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/iamyoki/gopaste/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/iamyoki/gopaste/compare/v0.8.1...v0.8.2
