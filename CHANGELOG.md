@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.2] - 2027-01-02
+
+### Changed
+- Aligned GoPaste design tokens, `DESIGN.md`, and UI details against the codebase (`internal/ui/tokens.go` interaction alpha & incognito backdrop tokens, pinned **Clip** row right-padding reservation, `Minimal Mode` kind-bar `MaxWidth` alignment to `240pt`, `Color` formats card `Border` token, `Settings` hotkey recorder `MinWidth: 160pt`, sync passphrase field height `30pt`, and removal of unused `clearConfirmOpen` / `menuClear` state and catalogs).
+- Synced custom `danger` theme colors from Figma (`#B3322B` light / `#DA4949` dark) via root `applyGoPasteTheme` while preserving live OS accent tracking.
+- Localized Simplified Chinese `previewOCRLabel` to `OCR 文本` and aligned Chinese **Clip** / **Pinned Clip** wording in `zh-Hans.yaml` and `GLOSSARY.md` (`剪贴板记录` / `已置顶记录`).
+- Redesigned `README.md` with custom single-row SVG download buttons (macOS/Windows x64 & arm64), a 2×2 **Main Panel** / **Minimal Mode** preview gallery, a collapsible Design System section, and tightened, priority-ordered `Features` bullets.
+
 ## [0.10.1] - 2027-01-01
 
 ### Fixed
@@ -292,6 +300,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
 [Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.10.1...HEAD
+[0.10.2]: https://github.com/iamyoki/gopaste/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/iamyoki/gopaste/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/iamyoki/gopaste/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/iamyoki/gopaste/compare/v0.8.2...v0.9.0

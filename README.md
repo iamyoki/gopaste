@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-macos-arm64.dmg"><img src="docs/assets/download-macos-arm64.svg" alt="Download GoPaste for macOS Apple Silicon (arm64)" width="180" /></a>&nbsp;<a href="https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-macos-x64.dmg"><img src="docs/assets/download-macos-x64.svg" alt="Download GoPaste for macOS Intel (x64)" width="180" /></a>&nbsp;<a href="https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-windows-x64-setup.exe"><img src="docs/assets/download-windows-x64.svg" alt="Download GoPaste for Windows x64" width="180" /></a>&nbsp;<a href="https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-windows-arm64-setup.exe"><img src="docs/assets/download-windows-arm64.svg" alt="Download GoPaste for Windows ARM64" width="180" /></a>
+  <a href="https://github.com/iamyoki/gopaste/releases/download/v0.10.2/gopaste-0.10.2-macos-arm64.dmg"><img src="docs/assets/download-macos-arm64.svg" alt="Download GoPaste for macOS Apple Silicon (arm64)" width="180" /></a>&nbsp;<a href="https://github.com/iamyoki/gopaste/releases/download/v0.10.2/gopaste-0.10.2-macos-x64.dmg"><img src="docs/assets/download-macos-x64.svg" alt="Download GoPaste for macOS Intel (x64)" width="180" /></a>&nbsp;<a href="https://github.com/iamyoki/gopaste/releases/download/v0.10.2/gopaste-0.10.2-windows-x64-setup.exe"><img src="docs/assets/download-windows-x64.svg" alt="Download GoPaste for Windows x64" width="180" /></a>&nbsp;<a href="https://github.com/iamyoki/gopaste/releases/download/v0.10.2/gopaste-0.10.2-windows-arm64-setup.exe"><img src="docs/assets/download-windows-arm64.svg" alt="Download GoPaste for Windows ARM64" width="180" /></a>
 </p>
 
 <p align="center">
@@ -72,14 +72,14 @@
 
 ## Install
 
-Direct downloads for **`v0.10.1`** ([all release assets](https://github.com/iamyoki/gopaste/releases/latest)):
+Direct downloads for **`v0.10.2`** ([all release assets](https://github.com/iamyoki/gopaste/releases/latest)):
 
 | Platform | Download | Notes |
 | --- | --- | --- |
-| macOS (Apple Silicon) | [`gopaste-0.10.1-macos-arm64.dmg`](https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-macos-arm64.dmg) | Also ships `.sha256` & `install.sh` |
-| macOS (Intel) | [`gopaste-0.10.1-macos-x64.dmg`](https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-macos-x64.dmg) | Also ships `.sha256` |
-| Windows (x64) | [`setup.exe`](https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-windows-x64-setup.exe) · [portable `.exe`](https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-windows-x64.exe) | Also ships `.sha256` & `install.ps1` |
-| Windows (ARM64) | [`setup.exe`](https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-windows-arm64-setup.exe) · [portable `.exe`](https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-windows-arm64.exe) | Also ships `.sha256` |
+| macOS (Apple Silicon) | [`gopaste-0.10.2-macos-arm64.dmg`](https://github.com/iamyoki/gopaste/releases/download/v0.10.2/gopaste-0.10.2-macos-arm64.dmg) | Also ships `.sha256` & `install.sh` |
+| macOS (Intel) | [`gopaste-0.10.2-macos-x64.dmg`](https://github.com/iamyoki/gopaste/releases/download/v0.10.2/gopaste-0.10.2-macos-x64.dmg) | Also ships `.sha256` |
+| Windows (x64) | [`setup.exe`](https://github.com/iamyoki/gopaste/releases/download/v0.10.2/gopaste-0.10.2-windows-x64-setup.exe) · [portable `.exe`](https://github.com/iamyoki/gopaste/releases/download/v0.10.2/gopaste-0.10.2-windows-x64.exe) | Also ships `.sha256` & `install.ps1` |
+| Windows (ARM64) | [`setup.exe`](https://github.com/iamyoki/gopaste/releases/download/v0.10.2/gopaste-0.10.2-windows-arm64-setup.exe) · [portable `.exe`](https://github.com/iamyoki/gopaste/releases/download/v0.10.2/gopaste-0.10.2-windows-arm64.exe) | Also ships `.sha256` |
 
 > [!NOTE]
 > GoPaste starts hidden in the menu bar / system tray (with the Dock icon hidden on macOS). On Windows, left-clicking the tray icon opens the **Main Panel** at the bottom-right corner and toggles hide on repeat clicks.
