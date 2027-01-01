@@ -16,8 +16,61 @@
 </p>
 
 <p align="center">
-    Efficient UX / Native / No Webview / Local / Github Sync
+  <a href="https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-macos-arm64.dmg"><img src="https://img.shields.io/badge/macOS_Apple_Silicon-arm64_.dmg-111827?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS arm64" /></a>
+  <a href="https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-macos-x64.dmg"><img src="https://img.shields.io/badge/macOS_Intel-x64_.dmg-4b5563?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS x64" /></a>
+  <a href="https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-windows-x64-setup.exe"><img src="https://img.shields.io/badge/Windows-x64_Setup-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows x64" /></a>
+  <a href="https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-windows-arm64-setup.exe"><img src="https://img.shields.io/badge/Windows-arm64_Setup-0284c7?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows arm64" /></a>
 </p>
+
+<p align="center">
+  <sub>Native · No Webview · Local-first · Optional GitHub Sync · <a href="https://github.com/iamyoki/gopaste/releases/latest">All release files &amp; SHA-256 checksums</a></sub>
+</p>
+
+## Preview
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/main-panel-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/main-panel-light.png" />
+    <img src="docs/assets/main-panel-light.png" alt="GoPaste Main Panel (Standard Mode)" width="820" />
+  </picture>
+</p>
+
+<p align="center"><sub><b>Main Panel · Standard Mode</b> — Translucent floating sidebar with live search, dynamic kind filters, scroll fade, and detail inspector (automatically switches light/dark with GitHub theme)</sub></p>
+
+<table>
+  <tr>
+    <td align="center" width="38%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/minimal-mode-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/assets/minimal-mode-light.png" />
+        <img src="docs/assets/minimal-mode-light.png" alt="GoPaste Minimal Mode" width="300" />
+      </picture><br />
+      <sub><b>Minimal Mode</b> — Borderless dial list with smooth alpha mask fade &amp; floating search</sub>
+    </td>
+    <td align="center" width="62%">
+      <img src="docs/assets/preview-panel-dark.png" alt="GoPaste Preview Panel with Live Text OCR" width="520" /><br />
+      <sub><b>Preview Panel</b> — Image zoom, offline OCR &amp; selectable Live Text overlay</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+  <summary><b>More screenshots: Settings &amp; Design System Components</b></summary>
+  <br />
+  <table align="center">
+    <tr>
+      <td align="center" valign="top" width="34%">
+        <img src="docs/assets/settings-light.png" alt="GoPaste Settings Window" width="280" /><br />
+        <sub><b>Settings</b> — Shortcut recorder, interaction toggles, GitHub Sync &amp; Data retention</sub>
+      </td>
+      <td align="center" valign="top" width="66%">
+        <img src="docs/assets/components.png" alt="GoPaste Design System Components" width="560" /><br />
+        <sub><b>Components</b> — Official Lucide icons, shortcut buttons, switches, Clip rows &amp; OCR card (<a href="DESIGN.md">DESIGN.md</a>)</sub>
+      </td>
+    </tr>
+  </table>
+</details>
 
 ## Features
 
@@ -32,14 +85,14 @@
 
 ## Install
 
-Download the latest build from [GitHub Releases](https://github.com/iamyoki/gopaste/releases/latest):
+Click a button below to download **`v0.10.1`** directly, or browse all assets on [GitHub Releases](https://github.com/iamyoki/gopaste/releases/latest):
 
-| Platform | Artifact |
-| --- | --- |
-| macOS (Apple Silicon) | `gopaste-<version>-macos-arm64.dmg` (plus `.sha256` and `install.sh`) |
-| macOS (Intel) | `gopaste-<version>-macos-x64.dmg` (plus `.sha256`) |
-| Windows (x64) | `gopaste-<version>-windows-x64-setup.exe` or portable `gopaste-<version>-windows-x64.exe` (plus `.sha256` and `install.ps1`) |
-| Windows (ARM64) | `gopaste-<version>-windows-arm64-setup.exe` or portable `gopaste-<version>-windows-arm64.exe` (plus `.sha256`) |
+| Platform | Direct Download | Notes |
+| --- | --- | --- |
+| macOS (Apple Silicon) | [![Download DMG](https://img.shields.io/badge/Download-macOS_arm64_.dmg-111827?logo=apple&logoColor=white)](https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-macos-arm64.dmg) | Also ships `.sha256` & `install.sh` |
+| macOS (Intel) | [![Download DMG](https://img.shields.io/badge/Download-macOS_x64_.dmg-4b5563?logo=apple&logoColor=white)](https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-macos-x64.dmg) | Also ships `.sha256` |
+| Windows (x64) | [![Download Setup](https://img.shields.io/badge/Download-x64_Setup_.exe-0078D4?logo=windows&logoColor=white)](https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-windows-x64-setup.exe) [![Download Portable](https://img.shields.io/badge/Portable-x64_.exe-64748b)](https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-windows-x64.exe) | Also ships `.sha256` & `install.ps1` |
+| Windows (ARM64) | [![Download Setup](https://img.shields.io/badge/Download-arm64_Setup_.exe-0284c7?logo=windows&logoColor=white)](https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-windows-arm64-setup.exe) [![Download Portable](https://img.shields.io/badge/Portable-arm64_.exe-64748b)](https://github.com/iamyoki/gopaste/releases/download/v0.10.1/gopaste-0.10.1-windows-arm64.exe) | Also ships `.sha256` |
 
 > [!NOTE]
 > GoPaste starts hidden in the menu bar / system tray (with the Dock icon hidden on macOS). On Windows, left-clicking the tray icon opens the **Main Panel** at the bottom-right corner and toggles hide on repeat clicks.
