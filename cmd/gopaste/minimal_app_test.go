@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"path/filepath"
 	"strings"
@@ -351,5 +352,211 @@ func TestMinimalModeSettingsSwitchAndCaretCentering(t *testing.T) {
 		if math.Abs(float64(selectedCenterY-400)) > 2 {
 			t.Fatalf("expected Minimal Mode centered selected row aligned to caret midY=400, got %v (frame=%+v)", selectedCenterY, showReq.Frame)
 		}
+	}
+}
+
+func TestNewCaptureSelectsNewClipAcrossModeSwitches(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+	now := time.Date(2024, 1, 1, 8, 0, 0, 0, time.UTC)
+	app, _ := startMinimalTestApp(t, t.TempDir(), seedMinimalClips(now))
+
+	// Open Standard Mode, switch to Minimal Mode, scroll down to row 2 (m3),
+	// then switch back to Standard Mode so minimalPanel stays mounted & hidden
+	// at its scrolled offset.
+	app.HotKey("alt+v")
+	stdPanel := app.Surface("id:main-panel")
+	stdPanel.Press("id:more-menu-btn")
+	stdPanel.Press("id:menu-minimal-mode")
+	app.Advance(150 * time.Millisecond)
+
+	minPanel := app.Surface("id:minimal-panel")
+	minPanel.Key("down")
+	minPanel.Key("down")
+	app.Advance(220 * time.Millisecond)
+	if !minPanel.Find("id:minimal-row-2").Props.Selected {
+		t.Fatal("expected minimal-row-2 selected before switching back")
+	}
+
+	minPanel.RightClick("id:minimal-row-2")
+	app.Advance(50 * time.Millisecond)
+	minPanel.Press("id:minimal-ctx-standard-mode")
+	app.Advance(150 * time.Millisecond)
+
+	// Hide Standard Mode, capture a new Clip, reopen Standard Mode -> row 0 must be selected.
+	app.HotKey("alt+v")
+	app.Advance(50 * time.Millisecond)
+	simulateCopy(app, "fresh clip")
+	app.Advance(250 * time.Millisecond)
+	app.HotKey("alt+v")
+	app.Advance(100 * time.Millisecond)
+
+	row0 := stdPanel.Find("id:clip-row-0")
+	if !row0.Props.Selected || !strings.Contains(row0.Props.Label, "fresh clip") {
+		t.Fatalf("expected Standard Mode row 0 ('fresh clip') selected after new capture, got selected=%v label=%q", row0.Props.Selected, row0.Props.Label)
+	}
+
+	// Switch back to Minimal Mode, navigate to row 2, hide, capture a new Clip -> row 0 selected.
+	stdPanel.Press("id:more-menu-btn")
+	stdPanel.Press("id:menu-minimal-mode")
+	app.Advance(150 * time.Millisecond)
+	minPanel.Key("down")
+	minPanel.Key("down")
+	app.Advance(220 * time.Millisecond)
+	app.HotKey("alt+v")
+	app.Advance(50 * time.Millisecond)
+	simulateCopy(app, "fresh minimal clip")
+	app.Advance(250 * time.Millisecond)
+	app.HotKey("alt+v")
+	app.Advance(100 * time.Millisecond)
+
+	minRow0 := minPanel.Find("id:minimal-row-0")
+	if !minRow0.Props.Selected || !strings.Contains(minRow0.Props.Label, "fresh minimal clip") {
+		t.Fatalf("expected Minimal Mode row 0 ('fresh minimal clip') selected after new capture, got selected=%v label=%q", minRow0.Props.Selected, minRow0.Props.Label)
+	}
+
+	// Reopening Minimal Mode without a new capture keeps the user's selected row.
+	minPanel.Key("down")
+	app.Advance(220 * time.Millisecond)
+	if !minPanel.Find("id:minimal-row-1").Props.Selected {
+		t.Fatal("expected minimal-row-1 selected before hide")
+	}
+	app.HotKey("alt+v")
+	app.Advance(50 * time.Millisecond)
+	app.HotKey("alt+v")
+	app.Advance(100 * time.Millisecond)
+	if !minPanel.Find("id:minimal-row-1").Props.Selected {
+		t.Fatal("expected minimal-row-1 to stay selected when reopening without a new capture")
+	}
+}
+
+func TestScrollToTopOnNewCaptureAndRevealOnModeSwitch(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+	now := time.Date(2024, 1, 1, 8, 0, 0, 0, time.UTC)
+	seeds := make([]clip.Clip, 0, 25)
+	for i := range 25 {
+		txt := fmt.Sprintf("clip-%02d", i)
+		seeds = append(seeds, clip.Clip{
+			ID:        txt,
+			Kind:      clip.KindText,
+			Hash:      clip.ComputeHash(clip.KindText, []byte(txt)),
+			Text:      txt,
+			CreatedAt: now.Add(-time.Duration(i) * time.Minute),
+			UpdatedAt: now.Add(-time.Duration(i) * time.Minute),
+		})
+	}
+	app, _ := startMinimalTestApp(t, t.TempDir(), seeds)
+
+	// Open Standard Mode and navigate down to row 20 (overflowing the viewport).
+	app.HotKey("alt+v")
+	stdPanel := app.Surface("id:main-panel")
+	for range 20 {
+		stdPanel.Key("down")
+	}
+	app.Advance(100 * time.Millisecond)
+	if !stdPanel.Find("id:clip-row-20").Props.Selected {
+		t.Fatal("expected clip-row-20 selected")
+	}
+
+	// Hide and reopen without capturing anything new -> selection and scroll stay at row 20.
+	app.HotKey("alt+v")
+	app.Advance(50 * time.Millisecond)
+	app.HotKey("alt+v")
+	app.Advance(100 * time.Millisecond)
+	if !stdPanel.Exists("id:clip-row-20") || !stdPanel.Find("id:clip-row-20").Props.Selected {
+		t.Fatal("expected clip-row-20 to remain selected and visible when reopening without new capture")
+	}
+
+	// Hide, capture a brand-new Clip, reopen Standard Mode -> row 0 selected and scrolled to top.
+	app.HotKey("alt+v")
+	app.Advance(50 * time.Millisecond)
+	simulateCopy(app, "brand-new-top")
+	app.Advance(100 * time.Millisecond)
+	app.HotKey("alt+v")
+	app.Advance(100 * time.Millisecond)
+	row0 := stdPanel.Find("id:clip-row-0")
+	if !row0.Props.Selected || !strings.Contains(row0.Props.Label, "brand-new-top") {
+		t.Fatalf("expected row 0 ('brand-new-top') selected and visible at top, got selected=%v label=%q", row0.Props.Selected, row0.Props.Label)
+	}
+
+	// Select row 20 in Standard Mode, then switch to Minimal Mode -> minimal-row-20 selected & revealed.
+	for range 20 {
+		stdPanel.Key("down")
+	}
+	app.Advance(100 * time.Millisecond)
+	stdPanel.Press("id:more-menu-btn")
+	stdPanel.Press("id:menu-minimal-mode")
+	app.Advance(250 * time.Millisecond)
+
+	minPanel := app.Surface("id:minimal-panel")
+	if !minPanel.Exists("id:minimal-row-20") || !minPanel.Find("id:minimal-row-20").Props.Selected {
+		t.Fatal("expected minimal-row-20 selected and revealed after switching to Minimal Mode")
+	}
+
+	// Select row 18 in Minimal Mode, then switch back to Standard Mode -> clip-row-18 selected & revealed.
+	minPanel.Key("up")
+	minPanel.Key("up")
+	app.Advance(220 * time.Millisecond)
+	minPanel.RightClick("id:minimal-row-18")
+	app.Advance(50 * time.Millisecond)
+	minPanel.Press("id:minimal-ctx-standard-mode")
+	app.Advance(250 * time.Millisecond)
+
+	if !stdPanel.Exists("id:clip-row-18") || !stdPanel.Find("id:clip-row-18").Props.Selected {
+		t.Fatal("expected clip-row-18 selected and revealed after switching back to Standard Mode")
+	}
+}
+
+func TestColdStartStandardToMinimalModeStaysVisible(t *testing.T) {
+	skipIfUnsupportedTarget(t)
+	now := time.Date(2024, 1, 1, 8, 0, 0, 0, time.UTC)
+	app, _ := startMinimalTestApp(t, t.TempDir(), seedMinimalClips(now))
+
+	displays := []core.DisplayInfo{{
+		ID:           "main",
+		Frame:        core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1440, Height: 900}},
+		VisibleFrame: core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1440, Height: 860}},
+	}}
+	env := func(lc core.Lifecycle) core.Environment {
+		return core.Environment{
+			OS:        core.OSWindows,
+			Idiom:     core.IdiomDesktop,
+			Locale:    "en-US",
+			Lifecycle: lc,
+			Displays:  displays,
+		}
+	}
+
+	// Cold start in Standard Mode (minimalPanel is nil), open Standard Mode, switch to Minimal Mode.
+	app.HotKey("alt+v")
+	stdPanel := app.Surface("id:main-panel")
+	stdPanel.Press("id:more-menu-btn")
+	stdPanel.Press("id:menu-minimal-mode")
+
+	// Immediately simulate the hidden native HWND's initial LifecycleBackground report
+	// or transient deactivation while switching panels; Minimal Mode must stay visible.
+	app.SetEnvironment(env(core.LifecycleBackground))
+	minPanel := app.Surface("id:minimal-panel")
+	reqs := minPanel.Window()
+	var lastVisAction nsgotest.WindowAction
+	for i := len(reqs) - 1; i >= 0; i-- {
+		switch reqs[i].Action {
+		case nsgotest.WindowShow, nsgotest.WindowOrderFront, nsgotest.WindowHide:
+			lastVisAction = reqs[i].Action
+		}
+		if lastVisAction != "" {
+			break
+		}
+	}
+	if lastVisAction != nsgotest.WindowShow && lastVisAction != nsgotest.WindowOrderFront {
+		t.Fatalf("expected minimalPanel to remain visible during cold-start mode switch, got last visibility action %q (all=%+v)", lastVisAction, reqs)
+	}
+
+	// Once Minimal Mode activates, the mode-switch guard clears immediately so
+	// subsequent blur-hide still works even within the guard timeout window.
+	app.SetEnvironment(env(core.LifecycleActive))
+	app.Advance(20 * time.Millisecond)
+	app.SetEnvironment(env(core.LifecycleInactive))
+	if act := lastWindowAction(minPanel.Window()); act != nsgotest.WindowHide {
+		t.Fatalf("expected minimalPanel to blur-hide after activation, got last action %v", act)
 	}
 }

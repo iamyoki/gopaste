@@ -7,6 +7,7 @@ import (
 	"context"
 	_ "embed"
 	"strconv"
+	"time"
 	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -191,6 +192,8 @@ type App struct {
 	kindTabRefs               map[clip.Kind]*core.Ref
 	applyingPaste             bool
 	applyPasteSeq             uint64
+	switchingMode             bool
+	switchModeStop            func() bool
 	panelWidth                *core.Signal[float32]
 	panelHeight               *core.Signal[float32]
 	panelMoved                *core.Signal[bool]
@@ -206,6 +209,10 @@ type App struct {
 	stopPanelRestore          func() bool
 	stopFocusCapture          func() bool
 	minimalProgrammaticScroll bool
+	minimalLastScrollY        float64
+	minimalHasScrollY         bool
+	pendingScrollToTop        bool
+	pendingRevealSelected     bool
 	stopMinimalScrollGuard    func() bool
 	panelBlurHiddenAt         int64
 
@@ -263,6 +270,7 @@ func (a *App) Mount(cx *core.Scope) {
 
 	a.settingsWriter = newSettingsWriter(a.settingsStore)
 	cx.Cleanup(func() {
+		a.endSwitchingMode()
 		a.settingsWriter.flush()
 		if a.incognitoStore != nil {
 			_ = a.incognitoStore.Close()
@@ -291,7 +299,10 @@ func (a *App) Mount(cx *core.Scope) {
 	// (and its SetWindowPos call) whenever panelFramed is true, leaving WS_POPUP
 	// Acrylic stuck on its opaque #545454 fallback. showMainPanelWithFrame restores
 	// the saved position via ShowAt instead.
-	a.mainPanel = desktop.OpenPanel(cx, panelOpts, a.mainPanelView)
+	a.mainPanel = desktop.OpenPanel(cx, panelOpts, nil)
+	if a.mainPanel != nil {
+		a.mainPanel.Mount(a.mainPanelView)
+	}
 	configureMainPanelWindow(a.mainPanel)
 	if prefs.MinimalMode {
 		a.ensureMinimalPanel()
@@ -355,7 +366,10 @@ func (a *App) ensureMinimalPanel() *desktop.Window {
 		Floating:    true,
 		HideOnBlur:  false,
 		Key:         "gopaste-minimal",
-	}, a.minimalPanelView)
+	}, nil)
+	if a.minimalPanel != nil {
+		a.minimalPanel.Mount(a.minimalPanelView)
+	}
 	return a.minimalPanel
 }
 
@@ -388,6 +402,39 @@ func (a *App) anyMainPanelVisible() bool {
 	return false
 }
 
+const modeSwitchBlurGuardDuration = 400 * time.Millisecond
+
+func (a *App) beginSwitchingMode() {
+	if a == nil {
+		return
+	}
+	a.switchingMode = true
+	if a.switchModeStop != nil {
+		a.switchModeStop()
+		a.switchModeStop = nil
+	}
+	if a.root != nil && !a.root.Disposed() {
+		a.switchModeStop = a.root.AfterFunc(modeSwitchBlurGuardDuration, func() {
+			if a.root == nil || a.root.Disposed() {
+				return
+			}
+			a.switchingMode = false
+			a.switchModeStop = nil
+		})
+	}
+}
+
+func (a *App) endSwitchingMode() {
+	if a == nil {
+		return
+	}
+	a.switchingMode = false
+	if a.switchModeStop != nil {
+		a.switchModeStop()
+		a.switchModeStop = nil
+	}
+}
+
 func (a *App) setMinimalMode(on bool) {
 	if a == nil || a.settings == nil || a.minimalMode == nil {
 		return
@@ -410,8 +457,12 @@ func (a *App) setMinimalMode(on bool) {
 	a.minimalMenuOpen.Set(false)
 	a.clearConfirmOpen.Set(false)
 	a.closePreviewPanelNoFocus()
+	a.pendingRevealSelected = true
 	st.prefs.Set(cur)
 	a.minimalMode.Set(on)
+	if wasVisible {
+		a.beginSwitchingMode()
+	}
 	if on {
 		a.ensureMinimalPanel()
 	}
@@ -533,6 +584,7 @@ func (a *App) showMainPanel() {
 }
 
 func (a *App) hidePanels() {
+	a.endSwitchingMode()
 	a.endApplyingPaste()
 	a.cancelPendingFocusCapture()
 	a.closePreviewPanelNoFocus()
@@ -748,17 +800,37 @@ func (a *App) bindMainPanelLifecycle(cx *core.Scope, win func() *desktop.Window)
 	})
 	// Edge-guard blur-hide: read Visible untracked and only hide on Active -> inactive transitions.
 	prevLC := core.Untracked(cx, cx.Env().Lifecycle)
+	hadNative := core.Untracked(cx, func() bool {
+		_, ok := desktop.NativeWindow(cx)
+		return ok
+	})
 	cx.Effect(func() {
 		lc := cx.Env().Lifecycle()
+		hasNative := core.Untracked(cx, func() bool {
+			_, ok := desktop.NativeWindow(cx)
+			return ok
+		})
+		// A lazily opened panel inherits app.reported.Lifecycle (often
+		// LifecycleActive while another panel is open) until the platform
+		// creates its hidden native window and reports its initial
+		// LifecycleBackground environment. Ignore that initial attach report.
+		justAttached := !hadNative && hasNative
+		hadNative = hasNative
 		wasActive := prevLC == core.LifecycleActive
 		prevLC = lc
 		if lc == core.LifecycleActive {
+			if !wasActive {
+				w := win()
+				if w != nil && w == a.activeMainPanel() && core.Untracked(cx, w.Visible) {
+					a.endSwitchingMode()
+				}
+			}
 			a.cancelPendingFocusCapture()
 			a.refreshNotificationPermission(cx)
 			a.refreshAccessibilityPermission(cx)
 			return
 		}
-		if !wasActive || a.applyingPaste {
+		if justAttached || !wasActive || a.applyingPaste || a.switchingMode {
 			return
 		}
 		w := win()
@@ -800,6 +872,36 @@ func (a *App) mainPanelView(cx *core.Scope) core.Node {
 		configureMainPanelWindow(a.mainPanel)
 		if vis && !wasVisible {
 			a.searchRef.Blur()
+			if a.pendingScrollToTop {
+				a.pendingScrollToTop = false
+				a.pendingRevealSelected = false
+				wantID := a.selectedID.GetUntracked()
+				a.clipListScrollRef.ScrollTo(core.Point{Y: 0}, false)
+				cx.AfterFunc(0, func() {
+					if cx.Disposed() || a.mainPanel == nil || !core.Untracked(cx, a.mainPanel.Visible) || a.selectedID.GetUntracked() != wantID {
+						return
+					}
+					a.clipListScrollRef.ScrollTo(core.Point{Y: 0}, false)
+				})
+			} else if a.pendingRevealSelected {
+				a.pendingRevealSelected = false
+				idx := a.selectedClipIndex()
+				wantID := a.selectedID.GetUntracked()
+				reveal := func() {
+					if idx == 0 {
+						a.clipListScrollRef.ScrollTo(core.Point{Y: 0}, false)
+					} else {
+						a.clipListRef.RevealIndex(idx, false)
+					}
+				}
+				reveal()
+				cx.AfterFunc(0, func() {
+					if cx.Disposed() || a.mainPanel == nil || !core.Untracked(cx, a.mainPanel.Visible) || a.selectedID.GetUntracked() != wantID {
+						return
+					}
+					reveal()
+				})
+			}
 		}
 		wasVisible = vis
 	})

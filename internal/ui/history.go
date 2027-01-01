@@ -84,9 +84,7 @@ func (a *App) refresh(selectFirst bool) {
 	}
 	if selectFirst {
 		a.selectedID.Set(items[0].ID)
-		if a.isMinimalMode() {
-			a.scrollMinimalToIndex(0, false)
-		}
+		a.revealFirstClipRow()
 		return
 	}
 	cur := a.selectedID.GetUntracked()
@@ -104,6 +102,17 @@ func (a *App) refresh(selectFirst bool) {
 	}
 }
 
+func (a *App) selectedClipIndex() int {
+	list := a.clips.GetUntracked()
+	cur := a.selectedID.GetUntracked()
+	for i, c := range list {
+		if c.ID == cur {
+			return i
+		}
+	}
+	return 0
+}
+
 func (a *App) handleCaptured(in clip.CaptureInput) {
 	if a.svc == nil {
 		return
@@ -115,6 +124,9 @@ func (a *App) handleCaptured(in clip.CaptureInput) {
 			a.anyMainPanelVisible() &&
 			a.selectedID.GetUntracked() != "" {
 			selectFirst = false
+		}
+		if selectFirst && !a.anyMainPanelVisible() {
+			a.pendingScrollToTop = true
 		}
 		a.refresh(selectFirst)
 		a.scheduleSync()
@@ -194,8 +206,11 @@ func (a *App) scrollMinimalToIndex(idx int, animated bool) {
 		a.stopMinimalScrollGuard()
 		a.stopMinimalScrollGuard = nil
 	}
+	targetY := float64(idx) * minimalRowStep
+	a.minimalLastScrollY = targetY
+	a.minimalHasScrollY = true
 	a.minimalProgrammaticScroll = true
-	a.minimalListScrollRef.ScrollTo(core.Point{Y: core.Points(float64(idx) * minimalRowStep)}, animated)
+	a.minimalListScrollRef.ScrollTo(core.Point{Y: core.Points(targetY)}, animated)
 	if a.root != nil && !a.root.Disposed() {
 		a.root.Run(func() {
 			a.stopMinimalScrollGuard = a.root.AfterFunc(180*time.Millisecond, func() {
@@ -226,14 +241,7 @@ func (a *App) moveSelectionKeepFocus(delta int) {
 	if len(list) == 0 {
 		return
 	}
-	cur := a.selectedID.GetUntracked()
-	idx := 0
-	for i, c := range list {
-		if c.ID == cur {
-			idx = i
-			break
-		}
-	}
+	idx := a.selectedClipIndex()
 	next := (idx + delta + len(list)) % len(list)
 	nextID := list[next].ID
 	a.selectedID.Set(nextID)

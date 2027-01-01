@@ -307,16 +307,21 @@ func (a *App) minimalPanelView(cx *core.Scope) core.Node {
 		vis := a.minimalPanel != nil && a.minimalPanel.Visible()
 		if vis && !wasVisible {
 			a.minimalSearchRef.Blur()
-			if list := a.clips.GetUntracked(); len(list) > 0 {
-				cur := a.selectedID.GetUntracked()
-				idx := 0
-				for i, c := range list {
-					if c.ID == cur {
-						idx = i
-						break
-					}
-				}
+			idx := a.selectedClipIndex()
+			if a.pendingScrollToTop {
+				idx = 0
+			}
+			a.pendingScrollToTop = false
+			a.pendingRevealSelected = false
+			if len(a.clips.GetUntracked()) > 0 {
+				wantID := a.selectedID.GetUntracked()
 				a.scrollMinimalToIndex(idx, false)
+				cx.AfterFunc(0, func() {
+					if cx.Disposed() || a.minimalPanel == nil || !core.Untracked(cx, a.minimalPanel.Visible) || a.selectedID.GetUntracked() != wantID {
+						return
+					}
+					a.scrollMinimalToIndex(idx, false)
+				})
 			}
 		}
 		wasVisible = vis
@@ -504,14 +509,28 @@ func (a *App) minimalClipList(cx *core.Scope) core.Node {
 			Mask:   minimalDialScrollMask(),
 		},
 		OnScroll: func(ev core.ScrollEvent) {
+			oy := float64(ev.Offset.Y)
 			if a.minimalProgrammaticScroll {
+				a.minimalLastScrollY = oy
+				a.minimalHasScrollY = true
 				return
 			}
+			if !a.isMinimalMode() || a.minimalPanel == nil || !core.Untracked(cx, a.minimalPanel.Visible) {
+				a.minimalLastScrollY = oy
+				a.minimalHasScrollY = true
+				return
+			}
+			if !a.minimalHasScrollY || math.Abs(oy-a.minimalLastScrollY) < 0.5 {
+				a.minimalLastScrollY = oy
+				a.minimalHasScrollY = true
+				return
+			}
+			a.minimalLastScrollY = oy
+			a.minimalHasScrollY = true
 			list := a.clips.GetUntracked()
 			if len(list) == 0 {
 				return
 			}
-			oy := float64(ev.Offset.Y)
 			idx := min(max(int(math.Round(oy/minimalRowStep)), 0), len(list)-1)
 			if list[idx].ID != a.selectedID.GetUntracked() {
 				a.selectedID.Set(list[idx].ID)
