@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2027-01-01
+
+### Added
+- Optional **Minimal Mode / 极简模式** (`Settings.MinimalMode`, default off), switchable from Settings → **Interaction**, the system tray menu, the **Standard Mode** More menu, or the **Minimal Mode** right-click menu (no mode-toggle hotkey): a lazily opened transparent frameless dial panel (`372×376pt`, `gopaste-minimal`) hiding the detail pane while preserving `Space` **Preview Panel**; features a centered dial-snapping virtualized `core.Scroll` + `core.List` (`NoBounces`, `SnapToInterval: 48pt`, clamped discrete mouse-wheel notch stepping, generous `22%` top/bottom fade mask, neutral **Preview Panel**-matched semantic tokens, vivid accent border with low-chroma OS-accent fallback, progressively lighter borderless unselected cards, macOS native behind-window frosted glass via `BackdropRegular`/`BackdropThin`, `Image` rows hiding **OCR Text**, click-blank dismissal, same-width hidden-until-typing IME-safe search bar, and **Standard Mode**'s reused **Clip Kind** toolbar above-right with `1.5s` delayed hide on All), documented in `GLOSSARY.md`, `DESIGN.md`, `PRODUCT.md`, `README.md`, and ADR-0011.
+
+### Changed
+- Documented caret-anchored **Main Panel** behavior and aligned the Settings window height (`478bf0a`), deduplicated shared panel lifecycle effects (`bindMainPanelLifecycle`), added MCP `set_mode` automation support, and recorded verified NSGo v0.8.0 transparent-panel/menu/wheel gotchas in `docs/agents/nsgo-gotchas.md`.
+
+### Fixed
+- Tightened Windows and macOS **Show near text cursor** caret locators so unfocused or non-editable outer containers (`Window`, `Pane`, `Text`, `Button`, read-only `Document` / `AXWebArea`, inactive `TextPattern2::GetCaretRange`, tall non-caret rects, and empty non-input containers) cleanly return `false` and fall back to the mouse pointer instead of anchoring far off-target.
+
 ## [0.9.0] - 2027-01-01
 
 ### Added
@@ -273,7 +284,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/iamyoki/gopaste/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/iamyoki/gopaste/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/iamyoki/gopaste/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/iamyoki/gopaste/compare/v0.8.0...v0.8.1
