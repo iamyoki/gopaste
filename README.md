@@ -57,14 +57,18 @@
 
 ## Features
 
-- **7 Clip Kinds** — Captures Text, Link, Color (with `HEX`/`RGB`/`HSL` copy), Image, Video, Audio, and File locally while skipping sensitive content.
-- **Two modes** — **Standard Mode** with sidebar search, kind filters, and detail pane; **Minimal Mode** as a borderless floating dial list.
-- **Instant Apply** — Press `Enter` to paste straight back into the previous app (or `Shift+Enter` to copy only).
-- **Cursor placement** — Optional summon near the text cursor (or mouse pointer) with automatic screen-edge avoidance.
-- **Quick Preview** — Press `Space` to zoom images, play video/audio, drag files out, or trigger system Quick Look.
-- **Offline OCR & Live Text** — Native on-device OCR (Apple Vision / Windows OCR) with searchable text and selectable overlays on images.
-- **Private GitHub Sync** — Optional sync to your own private repo with incremental commits and optional encryption.
-- **Incognito & Control** — Memory-only private sessions, configurable storage caps (`50 MB`–`Unlimited`), graded cleanup, and `en` / `zh-Hans`.
+- **Standard & Minimal Mode** — Switch between a full sidebar/detail workbench and a borderless floating dial list.
+- **Take over `Win+V` (Windows)** — Optionally replace system clipboard history; press `Enter` to Apply straight back.
+- **Cursor or fixed placement** — Summon near the text cursor (with edge avoidance) or keep a fixed position.
+- **Offline OCR & Live Text** — Native on-device OCR (Apple Vision / Windows OCR) with selectable image overlays.
+- **Weighted fuzzy search** — Fast fuzzy ranking across text, OCR content, and clip kinds.
+- **Space Quick Preview** — Zoom images, play video/audio, or open system Quick Look.
+- **Drag & drop** — Drag images and files directly out into other apps.
+- **Always on top & continuous paste** — Pin the panel above windows and keep it focused for rapid pastes.
+- **Incognito Mode** — Isolated in-memory session with zero disk writes; cleared instantly on exit.
+- **Free GitHub Sync** — Optional multi-device sync via your own private GitHub repository, with optional encryption.
+- **Transparent local storage** — 100% local by default; every data directory is listed with one-click open.
+- **7 Clip Kinds** — Text, Link, Color (`HEX`/`RGB`/`HSL`), Image, Video, Audio, and File (`en` / `zh-Hans`).
 
 ## Install
 
