@@ -1501,14 +1501,21 @@ func TestManualUploadTimestampPerClipAndTooltip(t *testing.T) {
 		// Trigger manual upload -> real per-clip UploadedAt is persisted and displayed.
 		panel.Press("id:action-upload-source")
 		waitForCondition(t, app, 3*time.Second, func() bool {
-			return panel.Exists("id:upload-status") && panel.Find("id:detail-meta-sync-value").Text == "Just now"
-		}, "manual upload persists UploadedAt and updates detail-meta-sync-value")
+			return panel.Exists("id:upload-status") &&
+				panel.Find("id:detail-meta-sync-value").Text == "Just now" &&
+				panel.Exists("id:action-upload-source") &&
+				!panel.Find("id:action-upload-source").Props.Disabled
+		}, "manual upload persists UploadedAt, updates detail-meta-sync-value, and re-enables button")
 
-		// Verify tooltip text on upload button.
-		panel.Hover("id:action-upload-source")
-		app.Advance(600 * time.Millisecond)
+		// Verify tooltip text on upload button (retry hover if an async commit replaces the button).
 		tooltipQuery := `text:"Sync once; only text and images sync automatically"`
-		waitForCondition(t, app, time.Second, func() bool {
+		waitForCondition(t, app, 2*time.Second, func() bool {
+			if panel.Exists(tooltipQuery) {
+				return true
+			}
+			panel.Hover("id:action-upload-source")
+			app.Advance(600 * time.Millisecond)
+			app.Settle()
 			return panel.Exists(tooltipQuery)
 		}, "upload tooltip text")
 		panel.HoverOut()
