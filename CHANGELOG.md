@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.3] - 2027-01-02
+
+### Changed
+- Synced `.impeccable/design.json` sidecar with current `DESIGN.md`, `internal/ui/tokens.go`, and UI components (updated `crimson-down` to `#B3322B` / `#DA4949`, removed unused categorical hues, added custom motion tokens and `Hotkey Recorder`, aligned component snippets and focus rings, and refreshed `designMdFingerprint`).
+- Cleaned up remaining obsolete copy in `DESIGN.md` (`categorical hues`, `cyan focus rings`, and `Clip Kind tints`).
+
+### Fixed
+- Stabilized the manual upload button tooltip test (`TestManualUploadTimestampPerClipAndTooltip`) under async panel rebuilds.
+
 ## [0.10.2] - 2027-01-02
 
 ### Changed
@@ -299,7 +308,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings window for global shortcut recording, retention policy (`Max items` / `Max days`), launch at login, danger-zone clear all, and an app version footer sourced from `core.App().Version`.
 - Release engineering baseline: `nsgo.yaml` single-source versioning, `windows.portable: true` portable executable packaging, `cmd/releasecheck` validation/extractor CLI, and GitHub Actions CI & dual-platform tag release workflows.
 
-[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/iamyoki/gopaste/compare/v0.10.3...HEAD
+[0.10.3]: https://github.com/iamyoki/gopaste/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/iamyoki/gopaste/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/iamyoki/gopaste/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/iamyoki/gopaste/compare/v0.9.0...v0.10.0
