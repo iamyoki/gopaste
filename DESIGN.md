@@ -125,7 +125,7 @@ components:
 
 GoPaste is built as a calm, precision desktop instrument that stays invisible until summoned and gets out of the way the moment a Clip is pasted back. Every surface inherits NSGo's semantic system palette and native popover material so the Main Panel and Preview Panel feel like quiet hardware tools resting on top of macOS and Windows rather than web cards ported into a frame.
 
-Visual hierarchy comes from subtle surface recession, continuous rounded edges, and hairline dividers instead of heavy shadows, decorative gradients, or stacked chrome. Color is strictly functional: one system accent blue anchors primary actions, links, and active input focus, while a tiny set of categorical hues helps developers and designers distinguish Clip Kinds at a glance inside dense history lists.
+Visual hierarchy comes from subtle surface recession, continuous rounded edges, and hairline dividers instead of heavy shadows, decorative gradients, or stacked chrome. Color is strictly functional: one system accent blue anchors primary actions, links, Link / file-like row previews, and active input focus, keeping dense history lists calm and scannable without decorative categorical hues.
 
 Confirmed visual rejections exclude ornate decoration, broad gradients, marketing-style card stacks, purely decorative color, heavy drop shadows, sharp hard-edged corners, and thick borders.
 
@@ -134,7 +134,7 @@ Confirmed visual rejections exclude ornate decoration, broad gradients, marketin
 - Single system accent blue (`#007aff` light / `#0a84ff` dark) paired with neutral graphite ink and hairline opacity rules.
 - Consolidated desktop token scale in `internal/ui/tokens.go`: 4 font sizes / 6 semantic roles, 3 corner radii (`4 / 8 / 12px`), and a strict 4pt spacing grid (`2 / 4 / 8 / 12 / 16 / 20px`).
 - Continuous-curve corners mapped directly to NSGo's `RadiusSmall`, `RadiusControl`, and `RadiusCard`.
-- Keyboard-first cues: subtle keycap glyphs inside action buttons, clear cyan focus rings, and quiet hover states built from low-opacity text tints.
+- Keyboard-first cues: subtle keycap glyphs inside action buttons, clear accent focus rings, and quiet hover states built from low-opacity text tints.
 
 ## Colors
 
@@ -306,6 +306,6 @@ Interactive key-capture pill matching input well styling.
 - **Don't** introduce half-pixel or orphan font sizes (`11px`, `12.5px`, `13.5px`), intermediate radii (`3px`, `6px`, `10px`), or off-grid spacing (`3px`, `5px`, `6px`, `7px`, `10px`, `14px`).
 - **Don't** introduce heavy drop shadows, decorative gradients, or stacked marketing cards inside Main Panel, Preview Panel, or Settings.
 - **Don't** hardcode raw light-only hex colors for chrome, text, or surfaces (breaks dark mode and system contrast).
-- **Don't** add purely decorative accent colors or introduce new hues beyond the established Clip Kind tints and semantic status roles.
+- **Don't** add purely decorative accent colors or introduce new hues beyond the established semantic status roles.
 - **Don't** use sharp `0px` corners on interactive controls/cards or thick (`>= 2px`) structural borders (reserve `2px` strictly for keyboard `FocusRing`).
 - **Don't** display sync chrome or disconnected sync metadata rows inside Main Panel while GitHub Sync is disconnected.

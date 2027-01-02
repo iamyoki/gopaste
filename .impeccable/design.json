@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-27T13:02:00Z",
+  "generatedAt": "2027-01-02T14:13:00Z",
   "title": "Design System: GoPaste",
   "extensions": {
     "colorMeta": {
@@ -277,46 +277,16 @@
       "crimson-down": {
         "role": "semantic",
         "displayName": "Crimson Down",
-        "canonical": "#b4444c",
+        "canonical": "#b3322b",
         "tonalRamp": [
-          "#3d171a",
-          "#5c2327",
-          "#7a2f34",
-          "#993a40",
-          "#b4444c",
-          "#cc6870",
-          "#e58f95",
-          "#f5d0d3"
-        ]
-      },
-      "color-kind-rose": {
-        "role": "categorical",
-        "displayName": "Color Kind Rose",
-        "canonical": "#db2777",
-        "tonalRamp": [
-          "#470b26",
-          "#6b123a",
-          "#911950",
-          "#b82064",
-          "#db2777",
-          "#e85496",
-          "#f472b6",
-          "#fcd2e6"
-        ]
-      },
-      "audio-kind-violet": {
-        "role": "categorical",
-        "displayName": "Audio Kind Violet",
-        "canonical": "#9333ea",
-        "tonalRamp": [
-          "#300f4f",
-          "#481878",
-          "#61219e",
-          "#7a2ac4",
-          "#9333ea",
-          "#aa5cf2",
-          "#c084fc",
-          "#e9d5ff"
+          "#3c0f0d",
+          "#5c1916",
+          "#7a221d",
+          "#962a24",
+          "#b3322b",
+          "#da4949",
+          "#e98888",
+          "#f8d2d2"
         ]
       }
     },
@@ -393,6 +363,21 @@
         "name": "switch-timing",
         "value": "200ms cubic-bezier(0.65, 0, 0.35, 1)",
         "purpose": "Switch thumb slide timing."
+      },
+      {
+        "name": "incognito-backdrop",
+        "value": "220ms ease-in-out",
+        "purpose": "Incognito Mode sidebar backdrop fade transition (respects ReduceMotion)."
+      },
+      {
+        "name": "incognito-badge",
+        "value": "150ms ease-in-out",
+        "purpose": "Incognito Mode footer active button background transition (respects ReduceMotion)."
+      },
+      {
+        "name": "minimal-search",
+        "value": "150ms ease-out",
+        "purpose": "Minimal Mode floating search bar opacity transition (respects ReduceMotion)."
       }
     ],
     "breakpoints": [
@@ -419,9 +404,9 @@
       "name": "Primary Action Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Primary Auto-Paste button in the Main Panel footer with Enter keycap glyph.",
-      "html": "<button class=\"ds-btn-primary\"><span>Paste</span><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"9 10 4 15 9 20\"/><path d=\"M20 4v7a4 4 0 0 1-4 4H4\"/></svg></button>",
-      "css": ".ds-btn-primary { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid #007aff; background: #007aff; color: #ffffff; font: 500 13px/18px system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; transition: background 120ms ease-out; } .ds-btn-primary svg { opacity: 0.8; } .ds-btn-primary:hover { background: #006be0; border-color: #006be0; } .ds-btn-primary:active { background: #005cbf; border-color: #005cbf; } .ds-btn-primary:focus-visible { outline: 2px solid #0891b2; outline-offset: 0; }"
+      "description": "Primary Apply button in the Main Panel footer with Enter keycap glyph.",
+      "html": "<button class=\"ds-btn-primary\"><span>Apply</span><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"9 10 4 15 9 20\"/><path d=\"M20 4v7a4 4 0 0 1-4 4H4\"/></svg></button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid #007aff; background: #007aff; color: #ffffff; font: 500 13px/18px system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; transition: background 120ms ease-out; } .ds-btn-primary svg { opacity: 0.8; } .ds-btn-primary:hover { background: rgba(0, 122, 255, 0.88); border-color: #007aff; } .ds-btn-primary:active { background: rgba(0, 122, 255, 0.78); border-color: #007aff; } .ds-btn-primary:focus-visible { outline: 2px solid rgba(0, 122, 255, 0.55); outline-offset: 0; }"
     },
     {
       "name": "Secondary Action Button",
@@ -429,7 +414,7 @@
       "refersTo": "button-secondary",
       "description": "Outlined Copy-only button in the Main Panel footer with Shift+Enter keycaps.",
       "html": "<button class=\"ds-btn-secondary\"><span>Copy</span><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 18v-6H5l7-7 7 7h-4v6H9z\"/></svg><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"9 10 4 15 9 20\"/><path d=\"M20 4v7a4 4 0 0 1-4 4H4\"/></svg></button>",
-      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid rgba(51, 51, 51, 0.12); background: transparent; color: #333333; font: 500 13px/18px system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; transition: background 120ms ease-out; } .ds-btn-secondary svg { color: rgba(51, 51, 51, 0.55); } .ds-btn-secondary:hover { background: rgba(51, 51, 51, 0.06); } .ds-btn-secondary:active { background: rgba(51, 51, 51, 0.10); } .ds-btn-secondary:focus-visible { outline: 2px solid #0891b2; outline-offset: 0; }"
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid rgba(51, 51, 51, 0.12); background: transparent; color: #333333; font: 500 13px/18px system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; transition: background 120ms ease-out; } .ds-btn-secondary svg { color: rgba(51, 51, 51, 0.55); } .ds-btn-secondary:hover { background: rgba(51, 51, 51, 0.06); } .ds-btn-secondary:active { background: rgba(51, 51, 51, 0.10); } .ds-btn-secondary:focus-visible { outline: 2px solid rgba(0, 122, 255, 0.55); outline-offset: 0; }"
     },
     {
       "name": "Destructive Icon Button",
@@ -437,31 +422,31 @@
       "refersTo": "button-danger-icon",
       "description": "Trash icon button on the left of the Main Panel footer.",
       "html": "<button class=\"ds-btn-danger\" aria-label=\"Delete\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 6h18\"/><path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\"/><path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\"/></svg></button>",
-      "css": ".ds-btn-danger { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; border: none; background: transparent; color: rgba(51, 51, 51, 0.55); cursor: pointer; transition: background 120ms ease-out, color 120ms ease-out; } .ds-btn-danger:hover { background: rgba(180, 68, 76, 0.14); color: #b4444c; } .ds-btn-danger:active { background: rgba(180, 68, 76, 0.22); color: #b4444c; } .ds-btn-danger:focus-visible { outline: 2px solid #0891b2; outline-offset: -2px; }"
+      "css": ".ds-btn-danger { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; border: none; background: transparent; color: rgba(51, 51, 51, 0.55); cursor: pointer; transition: background 120ms ease-out, color 120ms ease-out; } .ds-btn-danger:hover { background: rgba(179, 50, 43, 0.14); color: #b3322b; } .ds-btn-danger:active { background: rgba(179, 50, 43, 0.22); color: #b3322b; } .ds-btn-danger:focus-visible { outline: 2px solid rgba(0, 122, 255, 0.55); outline-offset: -2px; }"
     },
     {
       "name": "Search Bar",
       "kind": "input",
       "refersTo": "search-bar",
       "description": "IME-friendly search input well at the top of the Clip History sidebar.",
-      "html": "<label class=\"ds-search-bar\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/></svg><input type=\"text\" placeholder=\"Search content or kind\" /></label>",
+      "html": "<label class=\"ds-search-bar\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/></svg><input type=\"text\" placeholder=\"Search clips or kinds...\" /></label>",
       "css": ".ds-search-bar { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; border-radius: 8px; border: 1px solid rgba(51, 51, 51, 0.16); background: #fdfdfd; color: rgba(51, 51, 51, 0.55); transition: border-color 120ms ease-out; } .ds-search-bar:focus-within { border-color: #007aff; } .ds-search-bar input { flex: 1; min-width: 0; border: none; background: transparent; color: #333333; font: 400 13px/18px system-ui, -apple-system, 'Segoe UI', sans-serif; outline: none; }"
     },
     {
       "name": "Clip Row",
       "kind": "nav",
       "refersTo": "clip-row",
-      "description": "Scannable Clip History row with source icon, preview text, and hover pin control.",
+      "description": "Scannable Clip History row with source icon, preview text, and overlaid right-edge pin control.",
       "html": "<div class=\"ds-clip-row\" tabindex=\"0\"><span class=\"ds-clip-swatch\"></span><span class=\"ds-clip-text\">#007aff</span><button class=\"ds-clip-pin\" aria-label=\"Pin\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><line x1=\"12\" y1=\"17\" x2=\"12\" y2=\"22\"/><path d=\"M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z\"/></svg></button></div>",
-      "css": ".ds-clip-row { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 8px; background: transparent; color: #333333; font: 400 13px/18px system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; } .ds-clip-row:hover { background: rgba(51, 51, 51, 0.06); } .ds-clip-row:active, .ds-clip-row:focus-visible { background: rgba(51, 51, 51, 0.10); outline: none; } .ds-clip-swatch { width: 16px; height: 16px; border-radius: 4px; background: #007aff; border: 1px solid rgba(51, 51, 51, 0.16); flex-shrink: 0; } .ds-clip-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-clip-pin { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 8px; border: none; background: transparent; color: rgba(51, 51, 51, 0.55); opacity: 0; cursor: pointer; } .ds-clip-row:hover .ds-clip-pin, .ds-clip-row:focus-within .ds-clip-pin { opacity: 1; }"
+      "css": ".ds-clip-row { position: relative; display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 8px; background: transparent; color: #333333; font: 400 13px/18px system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; overflow: hidden; } .ds-clip-row.is-pinned { padding-right: 34px; } .ds-clip-row:hover { background: rgba(51, 51, 51, 0.06); } .ds-clip-row:active, .ds-clip-row:focus-visible { background: rgba(51, 51, 51, 0.10); outline: none; } .ds-clip-swatch { width: 16px; height: 16px; border-radius: 4px; background: #007aff; border: 1px solid rgba(51, 51, 51, 0.12); flex-shrink: 0; } .ds-clip-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-clip-pin { position: absolute; right: 8px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 8px; border: none; background: transparent; color: rgba(51, 51, 51, 0.55); opacity: 0; cursor: pointer; } .ds-clip-row:hover .ds-clip-pin, .ds-clip-row:focus-within .ds-clip-pin, .ds-clip-row.is-pinned .ds-clip-pin { opacity: 1; }"
     },
     {
       "name": "Collapsible OCR Card",
       "kind": "card",
       "refersTo": "ocr-card",
       "description": "Recessed card displaying collapsible offline OCR results beneath media Clips.",
-      "html": "<div class=\"ds-ocr-card\"><button class=\"ds-ocr-toggle\"><svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"9 18 15 12 9 6\"/></svg><svg class=\"ds-ocr-accent\" width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 7V5a2 2 0 0 1 2-2h2\"/><path d=\"M17 3h2a2 2 0 0 1 2 2v2\"/><path d=\"M21 17v2a2 2 0 0 1-2 2h-2\"/><path d=\"M7 21H5a2 2 0 0 1-2-2v-2\"/><path d=\"M7 8h8\"/><path d=\"M7 12h10\"/><path d=\"M7 16h6\"/></svg><span>OCR</span></button></div>",
-      "css": ".ds-ocr-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 8px; background: #f1f1f1; color: #333333; } .ds-ocr-toggle { display: inline-flex; align-items: center; gap: 4px; width: fit-content; padding: 2px 4px; border: none; border-radius: 8px; background: transparent; color: rgba(51, 51, 51, 0.55); font: 600 12px/16px system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; } .ds-ocr-toggle:hover { background: rgba(51, 51, 51, 0.06); } .ds-ocr-toggle:focus-visible { outline: 2px solid #0891b2; outline-offset: 0; } .ds-ocr-accent { color: #007aff; }"
+      "html": "<div class=\"ds-ocr-card\"><button class=\"ds-ocr-toggle\"><svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"9 18 15 12 9 6\"/></svg><svg class=\"ds-ocr-accent\" width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 7V5a2 2 0 0 1 2-2h2\"/><path d=\"M17 3h2a2 2 0 0 1 2 2v2\"/><path d=\"M21 17v2a2 2 0 0 1-2 2h-2\"/><path d=\"M7 21H5a2 2 0 0 1-2-2v-2\"/><path d=\"M7 8h8\"/><path d=\"M7 12h10\"/><path d=\"M7 16h6\"/></svg><span>OCR Text</span></button></div>",
+      "css": ".ds-ocr-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 8px; background: #f1f1f1; color: #333333; } .ds-ocr-toggle { display: inline-flex; align-items: center; gap: 4px; width: fit-content; padding: 2px 4px; border: none; border-radius: 8px; background: transparent; color: rgba(51, 51, 51, 0.55); font: 600 12px/16px system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; } .ds-ocr-toggle:hover { background: rgba(51, 51, 51, 0.06); } .ds-ocr-toggle:focus-visible { outline: 2px solid rgba(0, 122, 255, 0.55); outline-offset: 0; } .ds-ocr-accent { color: #007aff; }"
     },
     {
       "name": "Color Formats Card",
@@ -469,28 +454,36 @@
       "refersTo": "color-formats-card",
       "description": "Copyable HEX/RGB/HSL conversion card for Color Clips.",
       "html": "<div class=\"ds-color-card\"><div class=\"ds-color-row\"><span class=\"ds-color-label\">HEX</span><code class=\"ds-color-val\">#007aff</code></div><div class=\"ds-color-row\"><span class=\"ds-color-label\">RGB</span><code class=\"ds-color-val\">rgb(0, 122, 255)</code></div></div>",
-      "css": ".ds-color-card { border-radius: 12px; background: #f1f1f1; border: 1px solid rgba(51, 51, 51, 0.12); overflow: hidden; } .ds-color-row { display: flex; align-items: center; gap: 8px; padding: 8px 12px; } .ds-color-row + .ds-color-row { border-top: 1px solid rgba(51, 51, 51, 0.12); } .ds-color-label { width: 44px; color: rgba(51, 51, 51, 0.55); font: 400 12px/16px system-ui, -apple-system, 'Segoe UI', sans-serif; } .ds-color-val { color: #373737; font: 400 12px/18px ui-monospace, SFMono-Regular, Consolas, monospace; }"
+      "css": ".ds-color-card { border-radius: 12px; background: #f1f1f1; border: 1px solid rgba(51, 51, 51, 0.16); overflow: hidden; } .ds-color-row { display: flex; align-items: center; gap: 8px; padding: 8px 12px; } .ds-color-row + .ds-color-row { border-top: 1px solid rgba(51, 51, 51, 0.12); } .ds-color-label { width: 44px; color: rgba(51, 51, 51, 0.55); font: 400 12px/16px system-ui, -apple-system, 'Segoe UI', sans-serif; } .ds-color-val { color: #373737; font: 400 12px/18px ui-monospace, SFMono-Regular, Consolas, monospace; }"
+    },
+    {
+      "name": "Hotkey Recorder",
+      "kind": "input",
+      "refersTo": "hotkey-recorder",
+      "description": "Interactive global shortcut capture pill in Settings.",
+      "html": "<button class=\"ds-hotkey-recorder\"><span>Ctrl+Alt+V</span></button>",
+      "css": ".ds-hotkey-recorder { display: inline-flex; align-items: center; justify-content: center; min-width: 160px; height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid rgba(51, 51, 51, 0.16); background: #fdfdfd; color: #333333; font: 500 13px/18px system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; } .ds-hotkey-recorder.is-recording { border-color: #007aff; color: #007aff; } .ds-hotkey-recorder:focus-visible { outline: 2px solid rgba(0, 122, 255, 0.55); outline-offset: 0; } .ds-hotkey-recorder:disabled { opacity: 0.45; color: rgba(51, 51, 51, 0.55); cursor: default; }"
     }
   ],
   "narrative": {
     "northStar": "The Quiet Workbench",
-    "overview": "GoPaste is built as a calm, precision desktop instrument that stays invisible until summoned and gets out of the way the moment a Clip is pasted back. Every surface inherits NSGo's semantic system palette and native popover material so the Main Panel and Preview Panel feel like quiet hardware tools resting on top of macOS and Windows rather than web cards ported into a frame.\n\nVisual hierarchy comes from subtle surface recession, continuous rounded edges, and hairline dividers instead of heavy shadows, decorative gradients, or stacked chrome. Color is strictly functional: one system accent blue anchors primary actions, links, and active input focus, while a tiny set of categorical hues helps developers and designers distinguish Clip Kinds at a glance inside dense history lists.\n\nConfirmed visual rejections exclude ornate decoration, broad gradients, marketing-style card stacks, purely decorative color, heavy drop shadows, sharp hard-edged corners, and thick borders.",
+    "overview": "GoPaste is built as a calm, precision desktop instrument that stays invisible until summoned and gets out of the way the moment a Clip is pasted back. Every surface inherits NSGo's semantic system palette and native popover material so the Main Panel and Preview Panel feel like quiet hardware tools resting on top of macOS and Windows rather than web cards ported into a frame.\n\nVisual hierarchy comes from subtle surface recession, continuous rounded edges, and hairline dividers instead of heavy shadows, decorative gradients, or stacked chrome. Color is strictly functional: one system accent blue anchors primary actions, links, Link / file-like row previews, and active input focus, keeping dense history lists calm and scannable without decorative categorical hues.\n\nConfirmed visual rejections exclude ornate decoration, broad gradients, marketing-style card stacks, purely decorative color, heavy drop shadows, sharp hard-edged corners, and thick borders.",
     "keyCharacteristics": [
       "Native popover translucency (`WindowMaterialPopover`) with restrained, flat tonal layering across Main Panel, Preview Panel, and Settings.",
       "Single system accent blue (`#007aff` light / `#0a84ff` dark) paired with neutral graphite ink and hairline opacity rules.",
       "Consolidated desktop token scale in `internal/ui/tokens.go`: 4 font sizes / 6 semantic roles, 3 corner radii (`4 / 8 / 12px`), and a strict 4pt spacing grid (`2 / 4 / 8 / 12 / 16 / 20px`).",
       "Continuous-curve corners mapped directly to NSGo's `RadiusSmall`, `RadiusControl`, and `RadiusCard`.",
-      "Keyboard-first cues: subtle keycap glyphs inside action buttons, clear cyan focus rings, and quiet hover states built from low-opacity text tints."
+      "Keyboard-first cues: subtle keycap glyphs inside action buttons, clear accent focus rings, and quiet hover states built from low-opacity text tints."
     ],
     "rules": [
       {
         "name": "The One Accent Rule",
-        "body": "Electric Utility Blue is reserved exclusively for interactive intent (primary action, links, active focus border, OCR glyph); never apply it to passive backgrounds or decorative borders.",
+        "body": "Electric Utility Blue is reserved for interactive intent (primary action, links, active focus border, OCR glyph) and the Link / file-like row previews that replace the removed Clip Kind glyphs; never apply it to passive backgrounds, decorative borders, or category toolbar icons.",
         "section": "colors"
       },
       {
         "name": "The Semantic Token Rule",
-        "body": "Views bind semantic `ui.ColorsOf(cx)` roles rather than raw hex literals, with only `Color Kind Rose` and `Audio Kind Violet` explicitly branched on `cx.Dark()` for categorical distinction.",
+        "body": "Views bind semantic `core.Color*` / `ui.Color*` tokens rather than raw hex literals.",
         "section": "colors"
       },
       {
@@ -506,17 +499,17 @@
     ],
     "dos": [
       "Do import and use the shared aliases in `internal/ui/tokens.go` (`spaceMicro`–`spaceXL`, `radiusChip`/`radiusControl`/`radiusCard`, `typeHeading`–`typeCode`) instead of writing raw layout, radius, or font-size literals.",
-      "Do use semantic `ui.ColorsOf(cx)` roles (`Background`, `Surface`, `Inset`, `Field`, `Text`, `Muted`, `Line`, `Border`, `Accent`, `Up`, `Warn`, `Down`, `Info`) so light and dark modes stay synchronized automatically.",
+      "Do use semantic `core.Color*` / `ui.Color*` tokens (`core.ColorBackground`, `core.ColorSurface`, `ui.ColorInset`, `ui.ColorField`, `core.ColorText`, `core.ColorTextMuted`, `ui.ColorLine`, `ui.ColorFieldBorder`, `core.ColorAccent`, `core.ColorSuccess`, `core.ColorWarning`, `ui.ColorDown`) so light and dark modes stay synchronized automatically.",
       "Do apply `core.BorderCurveContinuous` with the three established radii (`4px`, `8px`, `12px`) and `1px` borders.",
       "Do express depth inside panels with `Recessed Well` (`#f1f1f1` / `#282828`) and `1px` `Hairline Mist` dividers rather than card shadows.",
-      "Do reserve `Electric Utility Blue` (`#007aff` / `#0a84ff`) for interactive intent (`Auto-Paste`, links, active focus border, OCR icon) and keep `Color Kind Rose` / `Audio Kind Violet` scoped strictly to categorical Clip Kind marks.",
+      "Do reserve `Electric Utility Blue` (`#007aff` / `#0a84ff`) for interactive intent (`Apply`, links, active focus border, OCR icon) and keep category toolbar icons neutral monochrome.",
       "Do keep `>= 8pt` (`spaceSM`) right-edge scrollbar clearance in `clip-list-content` and `>= 10pt` (`spaceMD = 12pt`) in `detail-scroll-content` so overlay scrollbars remain draggable on Windows."
     ],
     "donts": [
       "Don't introduce half-pixel or orphan font sizes (`11px`, `12.5px`, `13.5px`), intermediate radii (`3px`, `6px`, `10px`), or off-grid spacing (`3px`, `5px`, `6px`, `7px`, `10px`, `14px`).",
       "Don't introduce heavy drop shadows, decorative gradients, or stacked marketing cards inside Main Panel, Preview Panel, or Settings.",
       "Don't hardcode raw light-only hex colors for chrome, text, or surfaces (breaks dark mode and system contrast).",
-      "Don't add purely decorative accent colors or introduce new hues beyond the established Clip Kind tints and semantic status roles.",
+      "Don't add purely decorative accent colors or introduce new hues beyond the established semantic status roles.",
       "Don't use sharp `0px` corners on interactive controls/cards or thick (`>= 2px`) structural borders (reserve `2px` strictly for keyboard `FocusRing`).",
       "Don't display sync chrome or disconnected sync metadata rows inside Main Panel while GitHub Sync is disconnected."
     ]
@@ -524,6 +517,6 @@
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "3fd992375408d2e6009969f68414cfb999c689f62440033eb65df2cea38cf6c3"
+    "digest": "9282b2f3f248ed26fb7a68d8e926272309ad08985090834069e634179ef9b8d1"
   }
 }
